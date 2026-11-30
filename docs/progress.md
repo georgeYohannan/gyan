@@ -36,3 +36,6 @@
   recording" was shown for a bot that sat in the waiting room until the call ended, which is a
   different thing and the only one the person can act on. The provider now reports whether there
   was ever a recording at all.
+- 2026-11-30: Deleted the hand-sent test bot's recording at Recall, and proved by live database
+  check that a repeated finish event cannot fail a note whose recording is already safe — which
+  matters now that an empty recording list is read as "nobody let the bot in".

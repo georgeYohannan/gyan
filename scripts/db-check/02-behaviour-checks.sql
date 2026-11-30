@@ -780,6 +780,22 @@ begin
     raise notice 'FAIL: bot_for_stop gave the wrong id back';
   end if;
 
+  -- 10. A SECOND COPY OF THE SAME "done" EVENT CANNOT UNDO A GOOD NOTE.
+  -- The webhook service retries, and by the second delivery Gyan has already fetched the audio
+  -- AND deleted the service's copy -- so looking again finds no recording, which looks exactly
+  -- like a bot nobody let in. The note must not be failed by that. Written after 2026-11-30,
+  -- when the "nobody let Gyan in" message was added and made this worth proving.
+  perform public.bot_recording_ready(note_c, a_account::text || '/' || note_c::text || '/meeting.mp3',
+    60, 0.0083, 'recall');
+  perform public.fail_bot(note_c, 'Nobody let Gyan into the meeting, so there was nothing to record.');
+  if (select phase from public.meeting_bots where meeting_id = note_c) = 'ready'
+     and (select status from public.meetings where id = note_c) = 'queued'
+     and (select error_message from public.meetings where id = note_c) is null then
+    raise notice 'PASS: a repeated finish event cannot fail a note whose recording is already safe';
+  else
+    raise notice 'FAIL: a repeated finish event undid a good note';
+  end if;
+
   update public.accounts set plan_id = free_plan where id = a_account;
 end $$;
 reset role;
