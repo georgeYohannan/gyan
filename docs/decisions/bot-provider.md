@@ -61,7 +61,7 @@ Pricing page: <https://www.recall.ai/pricing> · Docs: <https://docs.recall.ai/>
 | **Surcharges** | 4-core Zoom bots cost "an additional $0.10/hr". GPU bots "an additional $1/hr". Gyan asks for neither. |
 | **Worth asking for** | A startup programme: "an introductory rate of $0.25 per hour for their first 10,000 hours." That halves the bill. |
 | **Open source** | No. A hosted service only. |
-| **Where it runs** | Four separate deployments, chosen when you sign up and **not changeable afterwards**: `us-west-2`, `us-east-1`, `eu-central-1`, `ap-northeast-1`. Gyan is on **us-east-1 (US East)** — the founder's choice on 2026-11-25, matching the first market and where Supabase and Anthropic already hold data. |
+| **Where it runs** | Four separate deployments, chosen when you sign up and **not changeable afterwards**: `us-west-2`, `us-east-1`, `eu-central-1`, `ap-northeast-1`. Gyan is on **us-west-2 (US West)**, which is where the account was actually made on 2026-11-30. (The plan had said US East; the account wins, because the region cannot be changed.) Either way it is the United States, which is the first market and where Supabase and Anthropic already hold data. **A key from one region is refused by another**, so this has to match the account exactly. |
 
 **Why it was chosen first.** It is the only one of the four that is a finished product rather than a
 project: all three platforms are production-supported, the webhook events are documented and
@@ -183,7 +183,7 @@ that it cannot run even one bot reliably.
 | Choice | Decided | Why |
 |---|---|---|
 | Which provider first | **Recall.ai** | Already decided before this document. The most finished of the four. |
-| Which region | **US East** (`us-east-1`) | First market is the United States; Supabase and Anthropic already hold data there. **Not changeable later without a new Recall account.** |
+| Which region | **US West** (`us-west-2`) | Where the account was made, 2026-11-30. The first market is the United States and Supabase and Anthropic already hold data there, so either US region told the same story. **Not changeable later without a new Recall account.** |
 | How long Recall keeps a recording | **24 hours** | Gyan downloads it and deletes Recall's copy within seconds. 24 hours is the backstop if that delete ever fails, and leaves a day to recover by hand. |
 | Who may send a bot | **Nobody, until the switch is turned on per account by hand** | The consent wording has not been through a lawyer. |
 | Free plan bot hours | **0** | A bot costs real money per minute and the free plan has to have a floor. |

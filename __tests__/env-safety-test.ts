@@ -54,8 +54,12 @@ describe('secrets safety', () => {
 
   test('.env.example names the two meeting-bot secrets and has no values for them', () => {
     const example = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
-    expect(example).toMatch(/^MEETING_BOT_API_KEY=$/m);
-    expect(example).toMatch(/^MEETING_BOT_WEBHOOK_SECRET=$/m);
+    // EXPO_ in the file you fill in, no prefix on the server secret you copy it into -- the same
+    // shape as EXPO_DEEPGRAM_KEY -> DEEPGRAM_API_KEY and EXPO_SMTP_PASSWORD -> SMTP_PASSWORD.
+    expect(example).toMatch(/^EXPO_MEETING_BOT_KEY=$/m);
+    expect(example).toMatch(/^EXPO_MEETING_BOT_WEBHOOK_SECRET=$/m);
+    // And never the vendor's name, so a swap does not change a setting name.
+    expect(example).not.toMatch(/^EXPO_RECALL|^RECALL_/m);
   });
 
   test('the meeting-bot secrets never appear in app code, and the app never reads them', () => {

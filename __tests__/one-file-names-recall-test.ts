@@ -73,7 +73,9 @@ describe('the provider layer is real, not decoration', () => {
     const vendorish = [
       // Addresses.
       /recall\.ai/i,
-      /us-east-1\./i,
+      // Every region they run, not just the one Gyan is on, so moving between them cannot
+      // quietly leave a host name somewhere it should never have been.
+      /\b(us-west-2|us-east-1|eu-central-1|ap-northeast-1)\./i,
       /api\/v1\/bot/i,
       // The service's own words for things.
       /\bsvix\b/i,
@@ -98,9 +100,9 @@ describe('the provider layer is real, not decoration', () => {
 
   test('the secrets are named for the JOB, not the vendor, so a swap keeps the same names', () => {
     const example = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
-    expect(example).toMatch(/^MEETING_BOT_API_KEY=$/m);
-    expect(example).toMatch(/^MEETING_BOT_WEBHOOK_SECRET=$/m);
-    expect(example).not.toMatch(/^RECALL_/m);
+    expect(example).toMatch(/^EXPO_MEETING_BOT_KEY=$/m);
+    expect(example).toMatch(/^EXPO_MEETING_BOT_WEBHOOK_SECRET=$/m);
+    expect(example).not.toMatch(/^EXPO_RECALL|^RECALL_/m);
     const bot = fs.readFileSync(path.join(root, 'supabase/functions/bot/index.ts'), 'utf8');
     expect(bot).toContain("Deno.env.get('MEETING_BOT_API_KEY')");
     const webhook = fs.readFileSync(path.join(root, 'supabase/functions/bot-webhook/index.ts'), 'utf8');

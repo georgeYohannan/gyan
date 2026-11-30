@@ -18,18 +18,20 @@ built, and the things I could not check.
 
 ## Part 1: what you need to do once
 
-### 1. Make a Recall.ai account — in the **US East** region
+### 1. Your Recall.ai account — **done, and Gyan now points at US West**
 
-Go to <https://www.recall.ai/> and sign up on the **Pay As You Go** plan.
+You have made the account on the **Pay As You Go** plan, in the **US West (`us-west-2`)** region.
 
-**The region matters and cannot be changed later.** Recall runs four completely separate
-services, and an account belongs to one of them for ever — moving means a new account and a new
-key. You chose **US East**, which is what Gyan is built for.
+**Gyan was originally pointed at US East, and that is now fixed.** It mattered: Recall runs four
+completely separate services, and a key made in one region is simply refused by another. Had it
+been left, every call would have come back refused and **nothing on the screen would have said
+why** — the feature would have looked built and been dead. It was one line in one file, which is
+exactly what the rest of this feature was shaped to make easy.
 
-When you sign up, make sure the dashboard you end up in is the **US East / `us-east-1`** one. If
-you land somewhere else, do not carry on — tell me and I will change the one line that sets it.
+**The region cannot be changed later.** If you ever need a different one, it means a new Recall
+account and a new key — so stay on this one.
 
-**You should see:** a dashboard, and under Developers → API Keys, a key you can copy.
+Nothing for you to do here. Carry on at step 2 with the key from **Developers → API Keys**.
 
 **What it costs:** $0.50 for each hour a bot is in a call, billed by the second. Your first
 **5 hours are free**. There is no monthly minimum. Worth asking them about: they offer a startup
@@ -37,7 +39,11 @@ rate of $0.25 an hour for the first 10,000 hours, which would halve it.
 
 ### 2. Give Gyan the key, without it ever going through chat
 
-In your terminal, in the project folder. **Type it, do not paste it anywhere else:**
+You have put the key in `.env.local`. **Nothing reads that file for this** — it is only a safe
+place to keep the value while you copy it. The thing that is actually read is a **server secret**,
+which lives at Supabase and never comes near the app.
+
+In your terminal, in the project folder:
 
 ```
 supabase secrets set MEETING_BOT_API_KEY=paste-your-key-here
@@ -45,8 +51,14 @@ supabase secrets set MEETING_BOT_API_KEY=paste-your-key-here
 
 **You should see** `Finished supabase secrets set.`
 
-The name is deliberately not "RECALL" — it says what the key is *for*, so that if Gyan ever moves
-to a different bot service, nothing about your setup has to change.
+**One tidying-up job, optional.** You called the line in `.env.local` `EXPO_RECALL_KEY`. Every
+other key in that file is named for the *job* rather than the company — `EXPO_DEEPGRAM_KEY`,
+`EXPO_SMTP_PASSWORD` — and `.env.example` now calls this one **`EXPO_MEETING_BOT_KEY`**. Renaming
+your line to match costs you one word and means the two files agree the next time you look. It
+changes nothing either way, because nothing reads it.
+
+The server secret's name is deliberately not "RECALL" either: it says what the key is *for*, so
+if Gyan ever moves to a different bot service, nothing about your setup has to change.
 
 ### 3. Make the webhook secret, and tell Recall where to send events
 
@@ -58,6 +70,8 @@ Workspace Secret**. Copy what it gives you — it starts with `whsec_`.
 ```
 supabase secrets set MEETING_BOT_WEBHOOK_SECRET=whsec_paste-it-here
 ```
+
+(In `.env.local`, the matching holding place is `EXPO_MEETING_BOT_WEBHOOK_SECRET`.)
 
 **Second, the address.** In the Recall dashboard, go to the **Webhooks** tab and **Add Endpoint**,
 with this address:

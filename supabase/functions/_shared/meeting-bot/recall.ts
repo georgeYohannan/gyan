@@ -33,12 +33,18 @@ import {
 // ---------------------------------------------------------------------------
 
 /**
- * US East. Recall runs four completely separate services and the region is fixed when the account
- * is made -- it CANNOT be changed later without a new account and a new key. The founder chose US
- * East on 2026-11-25: the first market is the United States, and Supabase and Anthropic already
- * hold data there, so there is one story to tell rather than three.
+ * US WEST, because that is where the founder's account really is (2026-11-30).
+ *
+ * Recall runs four completely separate services -- us-west-2, us-east-1, eu-central-1 and
+ * ap-northeast-1 -- and an account belongs to ONE of them for good. Their own pages say every
+ * resource "must be accessed from the same region in which they were created", so a key from one
+ * region is simply refused by another. There is no clever failure here: every single call comes
+ * back 401 and nothing on screen would say why.
+ *
+ * The plan said US East on 2026-11-25. The account was made in US West, so this is the one line
+ * that changes, which is the whole point of everything else in this file being here.
  */
-const BASE = 'https://us-east-1.recall.ai';
+const BASE = 'https://us-west-2.recall.ai';
 
 /** What goes in ai_usage.provider. */
 const NAME = 'recall';

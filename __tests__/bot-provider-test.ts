@@ -307,6 +307,24 @@ describe('making the bot leave, and deleting its copy', () => {
   });
 });
 
+describe('THE REGION MATCHES THE ACCOUNT THAT REALLY EXISTS', () => {
+  test('every call goes to us-west-2, which is where the founder\'s account is', async () => {
+    // Recall runs four completely separate services and a key from one is simply refused by
+    // another -- 401 on every call, with nothing on screen saying why. The plan said US East;
+    // the account was made in US West on 2026-11-30. This test is a change detector ON PURPOSE:
+    // if somebody edits that line, it fails and sends them to read docs/decisions.md rather than
+    // letting the whole feature go quietly dead.
+    const { go, calls } = fakeFetch({ body: { id: 'bot-1' } });
+    await provider.startBot({ ...request, fetcher: go });
+    await provider.stopBot({ externalId: 'bot-1', apiKey: KEY, fetcher: go });
+    await provider.findAudio({ externalId: 'bot-1', apiKey: KEY, fetcher: go });
+    await provider.deleteRecording({ externalId: 'bot-1', apiKey: KEY, fetcher: go });
+
+    expect(calls).toHaveLength(4);
+    for (const call of calls) expect(call.url.startsWith('https://us-west-2.recall.ai/')).toBe(true);
+  });
+});
+
 describe('what the rest of Gyan is told about the service', () => {
   test('it has a name for the cost rows, and a price per hour', () => {
     expect(provider.name).toBe('recall');
