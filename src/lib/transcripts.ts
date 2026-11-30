@@ -3,12 +3,13 @@
  * The Deepgram key is never here. It lives only on the server.
  */
 import type { Status } from '@/components/ui/status-badge';
+import type { Source } from '@/lib/notes';
 import { getSupabase } from '@/lib/supabase';
 
 export type NoteDetail = {
   id: string;
   title: string | null;
-  source: 'upload' | 'phone' | 'bot' | 'text';
+  source: Source;
   status: Status;
   error_message: string | null;
   created_at: string;
@@ -28,6 +29,10 @@ export type TranscriptLine = {
 
 const STATUS_FROM_DB: Record<string, Status> = {
   uploading: 'Uploading',
+  joining: 'Joining',
+  waiting: 'In waiting room',
+  recording: 'Recording',
+  processing: 'Getting the recording',
   queued: 'Queued',
   transcribing: 'Transcribing',
   summarizing: 'Summarizing',
@@ -77,4 +82,21 @@ export async function startTranscription(meetingId: string): Promise<void> {
   // 409 means it already started (for example a double tap). That is fine.
   if (response?.status === 409) return;
   throw new Error(error.message ?? 'transcribe_failed');
+}
+
+/**
+ * Listens to the recording again, in a language somebody has named.
+ *
+ * This is the whole of "Transcribe again as Malayalam". It costs money and it throws away the
+ * summary, the action items and every translation of this note, so the screen asks first.
+ *
+ * A 409 is NOT swallowed here, unlike above. On the ordinary path a double tap means the job is
+ * already running and there is nothing to say. Here it means the note is not in a state that can
+ * be done again -- somebody else started one, or it is mid-flight -- and the person is owed that.
+ */
+export async function transcribeAgain(meetingId: string, language: string): Promise<void> {
+  const { error } = (await getSupabase().functions.invoke('transcribe', {
+    body: { meeting_id: meetingId, language },
+  })) as { error: { message?: string } | null };
+  if (error) throw new Error(error.message ?? 'transcribe_failed');
 }

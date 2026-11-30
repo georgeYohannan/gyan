@@ -40,6 +40,40 @@ describe('Deepgram request', () => {
     expect(url.searchParams.get('mip_opt_out')).toBe('true');
   });
 
+  test('A NAMED LANGUAGE TURNS DETECTION OFF, because the two cannot both be sent', () => {
+    // This is the whole of "Transcribe again as Malayalam". Deepgram's language-detection page
+    // says detection "will override the `language` option specified", so sending both would
+    // quietly ignore the language somebody just paid to choose. Checked 2026-11-30.
+    const url = new URL(buildListenUrl('nova-3', 'ml'));
+    expect(url.searchParams.get('language')).toBe('ml');
+    expect(url.searchParams.has('detect_language')).toBe(false);
+    // Everything else is exactly as it always was.
+    expect(url.searchParams.get('model')).toBe('nova-3');
+    expect(url.searchParams.get('diarize_model')).toBe('latest');
+    expect(url.searchParams.get('utterances')).toBe('true');
+    expect(url.searchParams.get('smart_format')).toBe('true');
+    expect(url.searchParams.get('mip_opt_out')).toBe('true');
+  });
+
+  test('and NOTHING changes for anybody who never names one', () => {
+    // The ordinary path must be untouched: detection on, no language parameter at all.
+    for (const nothing of [undefined, null, '', '   ']) {
+      const url = new URL(buildListenUrl('nova-3', nothing));
+      expect(url.searchParams.get('detect_language')).toBe('true');
+      expect(url.searchParams.has('language')).toBe(false);
+    }
+  });
+
+  test('a named language is remembered even though nothing detected it', async () => {
+    // With detection off there is no `detected_language` in the answer. Without the fallback
+    // the note would lose the very thing somebody chose, and the screen would say nothing.
+    const noDetection = { ...twoPeople, results: { ...twoPeople.results, channels: [{}] } };
+    const fetcher = jest.fn().mockResolvedValue(okResponse(noDetection));
+    const result = await transcribeUrl('https://example.test/a.mp3', 'FAKE-KEY', 'nova-3', fetcher, 'ml');
+    expect(result.language).toBe('ml');
+    expect(new URL(String(fetcher.mock.calls[0][0])).searchParams.get('language')).toBe('ml');
+  });
+
   test('every single request carries the opt-out, not just the first', async () => {
     // A per-request setting is only worth anything if it is on every request. This checks
     // the address really sent, rather than the one the builder makes.

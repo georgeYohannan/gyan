@@ -56,13 +56,35 @@ describe('the list of languages', () => {
     expect(languageFor('ja')).toMatchObject({ nativeName: '日本語', script: 'system', rtl: false });
   });
 
-  test('Arabic is the only language that reads right to left', () => {
-    expect(LANGUAGES.filter((l) => l.rtl).map((l) => l.code)).toEqual(['ar']);
+  test('Arabic and Urdu are the languages that read right to left', () => {
+    expect(LANGUAGES.filter((l) => l.rtl).map((l) => l.code).sort()).toEqual(['ar', 'ur']);
   });
 
-  test('Japanese, Chinese and Korean use the device’s own font', () => {
-    // Their font files are about 17 MB each, far too big to ship inside the app.
-    expect(LANGUAGES.filter((l) => l.script === 'system').map((l) => l.code).sort()).toEqual(['ja', 'ko', 'zh']);
+  test('the scripts Gyan ships no font for use the device’s own', () => {
+    // Their font files are about 17 MB each, far too big to ship inside the app. Seven Indian
+    // scripts joined the three CJK ones on 2026-11-30, under the same rule.
+    expect(LANGUAGES.filter((l) => l.script === 'system').map((l) => l.code).sort()).toEqual(
+      ['bn', 'gu', 'ja', 'kn', 'ko', 'ml', 'pa', 'ta', 'te', 'zh'],
+    );
+  });
+
+  test('the languages that DO have a bundled font are on it, not on the device’s', () => {
+    // Marathi is Devanagari, which Hindi already loads; Urdu is Arabic script, which Arabic
+    // already loads. Neither should have been left to the device by mistake.
+    expect(LANGUAGES.find((l) => l.code === 'mr')?.script).toBe('devanagari');
+    expect(LANGUAGES.find((l) => l.code === 'ur')?.script).toBe('arabic');
+  });
+
+  test('EVERY language Gyan offers is one the transcriber can hear', () => {
+    // Checked against Deepgram's Nova-3 monolingual table on 2026-11-30. Offering a language in
+    // Transcribe again that Nova-3 cannot hear would be a promise Gyan cannot keep.
+    const novaThreeMonolingual = [
+      'en', 'es', 'hi', 'fr', 'ar', 'ja', 'de', 'pt', 'it', 'nl', 'ko', 'zh', 'ru', 'tr', 'pl',
+      'sv', 'ml', 'ta', 'te', 'kn', 'mr', 'bn', 'gu', 'pa', 'ur',
+    ];
+    for (const language of LANGUAGES) {
+      expect(novaThreeMonolingual).toContain(language.code);
+    }
   });
 
   test('everybody starts on English', () => {

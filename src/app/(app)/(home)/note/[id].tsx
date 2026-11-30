@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { Pressable, ScrollView, View } from 'react-native';
 
 import { HelpButton } from '@/components/help/help-button';
+import { BotLive } from '@/components/notes/bot-live';
 import { ChatBody } from '@/components/notes/chat-body';
 
 import { LanguagePicker } from '@/components/notes/language-picker';
@@ -16,7 +17,7 @@ import { Heading } from '@/components/ui/heading';
 import { ActionMenu, type ActionItem as MenuItem } from '@/components/ui/action-menu';
 import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
-import { StatusBadge } from '@/components/ui/status-badge';
+import { BOT_LIVE_STATUSES, isWorking, StatusBadge } from '@/components/ui/status-badge';
 import { ScriptText } from '@/components/ui/script-text';
 import { TabBar } from '@/components/ui/tab-bar';
 import { baseCode, languageName, sameLanguage } from '@/constants/languages';
@@ -29,6 +30,7 @@ import {
   SUGGESTED,
   type ChatSource,
 } from '@/lib/chat';
+import { getBotState, MESSAGES as BOT_MESSAGES, stopBot, type BotState } from '@/lib/meeting-bot';
 import { listPassages, type Passage } from '@/lib/passages';
 import { noteTitle } from '@/lib/notes';
 import {
@@ -39,7 +41,15 @@ import {
   type ActionItem,
   type Summary,
 } from '@/lib/summaries';
-import { formatTime, getNote, listSegments, startTranscription, type NoteDetail, type TranscriptLine } from '@/lib/transcripts';
+import {
+  formatTime,
+  getNote,
+  listSegments,
+  startTranscription,
+  transcribeAgain,
+  type NoteDetail,
+  type TranscriptLine,
+} from '@/lib/transcripts';
 import { useProfile } from '@/lib/profile';
 import {
   getSavedTranslation,
@@ -106,7 +116,7 @@ async function fetchState(id: string): Promise<Load> {
   }
 }
 
-const BUSY = ['Uploading', 'Queued', 'Transcribing', 'Summarizing'];
+// The one list, in src/components/ui/status-badge.tsx, so a new status cannot be missed here.
 const POLL_MS = 3000;
 
 /** Note detail: a Summary tab, a Transcript tab, and the side chat. Mind map comes later. */
@@ -134,7 +144,11 @@ export default function NoteDetailScreen() {
 
   const { languageCode, setLanguage } = useProfile();
   /** Which picker is open, if either. */
-  const [picker, setPicker] = useState<'mine' | 'translate'>();
+  const [picker, setPicker] = useState<'mine' | 'translate' | 'redo'>();
+  /** The language somebody picked for Transcribe again, waiting to be confirmed. */
+  const [redoLanguage, setRedoLanguage] = useState<string>();
+  const [redoing, setRedoing] = useState(false);
+  const [redoFailed, setRedoFailed] = useState(false);
   /** The translation held for each tab. Each tab translates its own words. */
   const [translated, setTranslated] = useState<Partial<Record<Tab, TabTranslation>>>({});
   /** Tabs where the person has asked to see the original words again. */
@@ -144,6 +158,10 @@ export default function NoteDetailScreen() {
   const [translateError, setTranslateError] = useState<string>();
   /** A quiet note, such as "already in that language". Not a problem, so not red. */
   const [translateNote, setTranslateNote] = useState<string>();
+  /** The meeting bot behind this note, when it came from one. */
+  const [bot, setBot] = useState<BotState>();
+  const [stopping, setStopping] = useState(false);
+  const [stopMessage, setStopMessage] = useState<{ text: string; bad: boolean }>();
 
   const pageRef = useRef<ComponentRef<typeof ScrollView>>(null);
   /** How far down the page each transcript line starts, so we can scroll to it. */
@@ -176,10 +194,43 @@ export default function NoteDetailScreen() {
   // While the note is still being made, check again every few seconds.
   const status = load.state === 'ready' ? load.note.status : undefined;
   useEffect(() => {
-    if (!status || !BUSY.includes(status)) return;
+    if (!status || !isWorking(status)) return;
     const t = setInterval(() => refresh('quiet'), POLL_MS);
     return () => clearInterval(t);
   }, [status, refresh]);
+
+  // The bot behind this note, if there is one. Asked for alongside the note rather than inside
+  // fetchState, because every other note in Gyan has no bot and must not pay for the question.
+  const fromBot = load.state === 'ready' && load.note.source === 'bot';
+  const botLive = !!status && BOT_LIVE_STATUSES.includes(status);
+  useEffect(() => {
+    if (!id || !fromBot) {
+      setBot(undefined);
+      return;
+    }
+    let alive = true;
+    getBotState(id).then((next) => {
+      if (alive) setBot(next);
+    });
+    // Asked again on every status change, so the panel keeps up with the three-second poll
+    // without a second timer of its own.
+    return () => {
+      alive = false;
+    };
+  }, [id, fromBot, status]);
+
+  /** Makes the bot leave the call now. */
+  async function stopTheBot() {
+    if (!id || stopping) return;
+    setStopping(true);
+    setStopMessage(undefined);
+    const result = await stopBot(id);
+    setStopping(false);
+    setStopMessage({ text: result.message, bad: !result.ok });
+    // The service's own "call ended" event is what moves the note on, so there is nothing to
+    // write here -- only one place ever changes a phase. A quiet re-read picks it up.
+    if (result.ok) await refresh('quiet');
+  }
 
   /** Starts a step on the server: the transcript, or the summary. */
   async function start(step: 'transcript' | 'summary') {
@@ -194,6 +245,26 @@ export default function NoteDetailScreen() {
       setStartError(true);
     }
     setStarting(false);
+  }
+
+  /**
+   * Listens to the recording again, in the language somebody named.
+   *
+   * It costs money and it throws away the summary, the action items and every translation of
+   * this note, which is why nothing happens here until the confirm panel has been through.
+   */
+  async function redo() {
+    if (!id || !redoLanguage) return;
+    setRedoing(true);
+    setRedoFailed(false);
+    try {
+      await transcribeAgain(id, redoLanguage);
+      setRedoLanguage(undefined);
+      await refresh('quiet');
+    } catch {
+      setRedoFailed(true);
+    }
+    setRedoing(false);
   }
 
   /** Ticks one action item, and puts it back if saving did not work. */
@@ -270,6 +341,13 @@ export default function NoteDetailScreen() {
   const canTranslate = tab === 'Summary' ? !!summary : tab === 'Transcript' ? canAsk : false;
   // There is only something worth emailing once the note is finished and has a summary.
   const canSendRecap = load.state === 'ready' && load.note.status === 'Ready' && !!summary;
+  // Transcribe again needs a recording to listen to and a finished note to replace. Both
+  // conditions are checked again in SQL; this only decides whether to show the control.
+  const canRedo =
+    load.state === 'ready' &&
+    !isText &&
+    (load.note.status === 'Ready' || load.note.status === 'Failed') &&
+    canAsk;
   /** The language the words on this tab are already in. */
   const originalLanguage =
     tab === 'Summary'
@@ -457,6 +535,14 @@ export default function NoteDetailScreen() {
               <StatusBadge status={load.note.status} />
             </View>
 
+            {/* Only while the bot is still in the call. Once the recording is Gyan's own this
+                would be saying something that had stopped being true. A failed bot needs nothing
+                here: its plain reason is already on the note, in the same place every other
+                failure puts one. */}
+            {bot && botLive ? (
+              <BotLive bot={bot} stopping={stopping} message={stopMessage} onStop={stopTheBot} />
+            ) : null}
+
             <View style={{ gap: Spacing.two }}>
               {/* Two things on this line, not six. The tabs, and everything that is not
                   reading the note. Four pills and two tabs used to share it, and on a phone
@@ -516,6 +602,21 @@ export default function NoteDetailScreen() {
                 translation={showingTranslation ? (tabTranslation?.content as TranscriptTranslation) : undefined}
                 translationLanguage={tabTranslation?.language}
                 translationBar={translationBar}
+                redo={
+                  // Only a note with a recording and words to compare against. A pasted-text
+                  // note has nothing to listen to, and a note still being worked on would have
+                  // its own job pulled out from under it.
+                  canRedo
+                    ? {
+                        open: () => setPicker('redo'),
+                        language: redoLanguage,
+                        confirm: redo,
+                        cancel: () => setRedoLanguage(undefined),
+                        busy: redoing,
+                        failed: redoFailed,
+                      }
+                    : undefined
+                }
               />
             ) : !canAsk || !id ? (
               <GlassPanel>
@@ -587,6 +688,19 @@ export default function NoteDetailScreen() {
         busyCode={translateBusy}
         helpId="translation"
       />
+      <LanguagePicker
+        title="What language was spoken?"
+        hint="Gyan listens to the recording again and writes it down in this language."
+        selected={load.state === 'ready' ? (load.note.spoken_language ?? '') : ''}
+        visible={picker === 'redo'}
+        onPick={(code) => {
+          setPicker(undefined);
+          setRedoFailed(false);
+          setRedoLanguage(baseCode(code));
+        }}
+        onClose={() => setPicker(undefined)}
+        helpId="transcript"
+      />
     </View>
   );
 }
@@ -651,6 +765,7 @@ function TranscriptTab({
   translation,
   translationLanguage,
   translationBar,
+  redo,
 }: {
   note: NoteDetail;
   lines: TranscriptLine[];
@@ -666,6 +781,19 @@ function TranscriptTab({
   translationLanguage?: string;
   /** Goes above the lines: the "Translated by AI" label and the Show original button. */
   translationBar?: React.ReactNode;
+  /**
+   * Transcribe again. Undefined when there is nothing to do it to: a pasted-text note has no
+   * recording, and a note still being worked on would have its own job pulled out from under it.
+   */
+  redo?: {
+    open: () => void;
+    /** The language chosen and waiting to be confirmed. Undefined means nothing is pending. */
+    language?: string;
+    confirm: () => void;
+    cancel: () => void;
+    busy: boolean;
+    failed: boolean;
+  };
 }) {
   const hasWords = lines.length > 0 || passages.length > 0;
   // A note that failed while writing its summary still has its words. Keep showing them, and
@@ -696,11 +824,13 @@ function TranscriptTab({
     const text =
       note.status === 'Uploading'
         ? 'Your file is still on its way.'
-        : note.status === 'Queued'
-          ? 'Your note is waiting for its turn.'
-          : note.status === 'Summarizing'
-            ? 'The words are being read for the summary.'
-            : 'Gyan is turning the talking into text. This usually takes a minute or two.';
+        : note.status === 'Getting the recording'
+          ? 'Your call has ended. Gyan is collecting the recording, then it writes down the talking.'
+          : note.status === 'Queued'
+            ? 'Your note is waiting for its turn.'
+            : note.status === 'Summarizing'
+              ? 'The words are being read for the summary.'
+              : 'Gyan is turning the talking into text. This usually takes a minute or two.';
     return (
       <GlassPanel accessibilityLabel={`Transcript is not ready. Status: ${note.status}`}>
         <Heading level={3}>No transcript yet</Heading>
@@ -750,7 +880,8 @@ function TranscriptTab({
       ) : null}
       {note.spoken_language ? (
         <Body small color="textSecondary">
-          Spoken language: {note.spoken_language}
+          {/* A name, not a code. Nobody should have to know that `ml` is Malayalam. */}
+          Spoken language: {languageName(note.spoken_language)}
         </Body>
       ) : null}
       <View>
@@ -782,6 +913,47 @@ function TranscriptTab({
           />
         ))}
       </View>
+
+      {redo ? (
+        <View style={{ gap: Spacing.two }}>
+          <Body small color="textSecondary">
+            Wrong language? Gyan works out what was spoken by itself, and it cannot always tell.
+          </Body>
+          <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+            <Button
+              testID="transcript-redo"
+              label="Transcribe again as…"
+              variant="secondary"
+              onPress={redo.open}
+            />
+          </View>
+          {redo.language ? (
+            <GlassPanel accessibilityLabel={`Transcribe this again in ${languageName(redo.language)}?`}>
+              <Heading level={3}>Transcribe this again in {languageName(redo.language)}?</Heading>
+              <Body color="textSecondary">
+                This listens to the recording again, so it costs money. The transcript, the summary
+                and the action items you have now will be replaced, and any translations of this
+                note will be thrown away. Your chat questions are kept.
+              </Body>
+              <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+                <Button
+                  testID="transcript-redo-confirm"
+                  label={`Yes, listen again in ${languageName(redo.language)}`}
+                  variant="secondary"
+                  loading={redo.busy}
+                  onPress={redo.confirm}
+                />
+                <Button label="Cancel" variant="secondary" onPress={redo.cancel} />
+              </View>
+            </GlassPanel>
+          ) : null}
+          {redo.failed ? (
+            <Body small color="danger" accessibilityRole="alert">
+              We could not start that. Check your internet and try again.
+            </Body>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

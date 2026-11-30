@@ -9,12 +9,27 @@ export type TranscriptResult = {
   audioSeconds: number;
 };
 
-/** The web address to call, with every setting we chose. The key is NOT in the address. */
-export function buildListenUrl(model: string): string {
+/**
+ * The web address to call, with every setting we chose. The key is NOT in the address.
+ *
+ * `language` is the whole of "Transcribe again as Malayalam". When it is given, Gyan TELLS
+ * Deepgram what to listen for and switches detection off, because their language-detection page
+ * says detection "will override the `language` option specified" -- so sending both would
+ * silently ignore the choice somebody just paid for.
+ *
+ * Detection is still the default, and still right for most people: it covers 35 languages and
+ * needs nobody to think. It simply cannot find Malayalam, Tamil, Telugu, Kannada, Bengali,
+ * Gujarati, Punjabi or Urdu, none of which are on its list, although Nova-3 transcribes all of
+ * them perfectly well once told. Checked on developers.deepgram.com on 2026-11-30.
+ */
+export function buildListenUrl(model: string, language?: string | null): string {
+  const wanted = (language ?? '').trim();
   const params = new URLSearchParams({
     model,
     diarize_model: 'latest', // speaker labels ("diarize=true" is deprecated)
-    detect_language: 'true', // finds the spoken language
+    ...(wanted === ''
+      ? { detect_language: 'true' } // finds the spoken language, when it knows it
+      : { language: wanted }), // somebody told us, so do not let detection overrule them
     utterances: 'true', // one line per speaker turn, with start and end times
     smart_format: 'true', // punctuation and tidy numbers
 
@@ -65,7 +80,7 @@ export function messageForStatus(status: number): string {
 }
 
 /** Turns Deepgram's answer into our transcript lines. Speakers 0, 1, 2 become "Speaker 1", "Speaker 2", "Speaker 3". */
-export function parseDeepgram(body: unknown): TranscriptResult {
+export function parseDeepgram(body: unknown, asked?: string | null): TranscriptResult {
   const r = body as DeepgramResponse;
   const utterances = r?.results?.utterances ?? [];
   const segments: Segment[] = utterances
@@ -80,7 +95,11 @@ export function parseDeepgram(body: unknown): TranscriptResult {
 
   const duration = r?.metadata?.duration;
   const audioSeconds = typeof duration === 'number' && duration > 0 ? duration : segments[segments.length - 1].end_ms / 1000;
-  return { segments, language: r?.results?.channels?.[0]?.detected_language ?? null, audioSeconds };
+  // With detection off there is no `detected_language` to read, so the language that was asked
+  // for is the language it is. Without this the note would lose the very thing somebody chose.
+  const detected = r?.results?.channels?.[0]?.detected_language ?? null;
+  const language = detected ?? ((asked ?? '').trim() || null);
+  return { segments, language, audioSeconds };
 }
 
 /** What Deepgram cost for this much audio. */
@@ -97,10 +116,11 @@ export async function transcribeUrl(
   apiKey: string,
   model: string,
   fetcher: typeof fetch = fetch,
+  language?: string | null,
 ): Promise<TranscriptResult> {
   let res: Response;
   try {
-    res = await fetcher(buildListenUrl(model), {
+    res = await fetcher(buildListenUrl(model, language), {
       method: 'POST',
       headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: audioUrl }),
@@ -115,5 +135,5 @@ export async function transcribeUrl(
   } catch {
     throw new TranscribeError(MESSAGES.unknown);
   }
-  return parseDeepgram(json);
+  return parseDeepgram(json, language);
 }
