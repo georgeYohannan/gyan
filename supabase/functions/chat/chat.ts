@@ -55,6 +55,15 @@ const LANGUAGE_NAMES: Record<string, string> = {
   tr: 'Turkish',
   pl: 'Polish',
   sv: 'Swedish',
+  ml: 'Malayalam',
+  ta: 'Tamil',
+  te: 'Telugu',
+  kn: 'Kannada',
+  mr: 'Marathi',
+  bn: 'Bengali',
+  gu: 'Gujarati',
+  pa: 'Punjabi',
+  ur: 'Urdu',
 };
 
 /** 'en' -> 'English'. An unknown code is passed through as it is. */

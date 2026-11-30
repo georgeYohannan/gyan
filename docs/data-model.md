@@ -45,7 +45,7 @@ Turn on Row Level Security for every table, and write these rules in plain terms
 All steps run in Supabase server functions, so secret keys never reach the app.
 
 1. The app uploads the file to the private bucket. A server function checks the plan limit, creates the meeting row, and sets the status to Queued.
-2. The server function sends the audio to Deepgram with speaker labels and language detection on. It saves the result as transcript_segments and sets the status to Summarizing.
+2. The server function sends the audio to Deepgram with speaker labels and language detection on. It saves the result as transcript_segments and sets the status to Summarizing. **Detection covers 35 languages and cannot find the rest**, so a note can also be transcribed again in a language somebody names: `public.retranscribe` throws away the transcript, summary, action items, mind map and translations (keeping the chat), and the function sends `language=<code>` with detection off, because Deepgram ignores the language when both are sent. Transcribing again does not count as another meeting; it does write another `ai_usage` row.
 3. Claude writes the summary, decisions, and action items, using the summary prompt below. Claude writes the mind map with the mind map prompt. Both are saved in the user's preferred language.
 4. The transcript is cut into chunks of about 1 to 2 minutes of speech. Each chunk gets an embedding and is saved in chunks, for search and side chat.
 5. The status becomes Ready. Only now does the meeting count toward the monthly limit.

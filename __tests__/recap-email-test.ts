@@ -200,10 +200,12 @@ describe('translated words', () => {
     expect(text).not.toContain(TRANSLATED_LABEL);
   });
 
-  test('Arabic words read right to left, while the page around them does not move', () => {
+  test('Arabic and Urdu words read right to left, while the page around them does not move', () => {
     const arabic = render({ translated: true, language: 'ar' });
     expect(arabic.html).toContain('dir="rtl"');
-    expect(RTL_LANGUAGES).toEqual(['ar']);
+    // Urdu joined on 2026-11-30, with the eight other languages Nova-3 can hear.
+    expect(render({ translated: true, language: 'ur' }).html).toContain('dir="rtl"');
+    expect(RTL_LANGUAGES).toEqual(['ar', 'ur']);
     // English stays the other way round.
     expect(render().html).toContain('dir="ltr"');
     expect(render().html).not.toContain('dir="rtl"');
@@ -296,8 +298,12 @@ describe('plain words when something goes wrong', () => {
 });
 
 describe('languages', () => {
-  test('it knows all 16 languages Gyan offers', () => {
-    expect(Object.keys(LANGUAGE_NAMES)).toHaveLength(16);
+  test('it knows all 25 languages Gyan offers', () => {
+    // 16 until 2026-11-30, when nine Indian languages were added so that a meeting spoken in
+    // one of them could be transcribed and read in it. __tests__/languages-test.ts is what
+    // keeps this list and the app's own in step; this only pins the count.
+    expect(Object.keys(LANGUAGE_NAMES)).toHaveLength(25);
+    expect(languageName('ml')).toBe('Malayalam');
     expect(languageName('hi')).toBe('Hindi');
     expect(languageName('pt-BR')).toBe('Portuguese');
     expect(languageName(null)).toBe('English');

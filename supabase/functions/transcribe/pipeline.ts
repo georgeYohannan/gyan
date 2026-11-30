@@ -38,6 +38,11 @@ export type PipelineOptions = {
    * Undefined means "cannot check", and the note carries on as before.
    */
   readFirstBytes?: (filePath: string) => Promise<Uint8Array | null>;
+  /**
+   * What language to listen for, when somebody has said. Undefined means "work it out", which
+   * is what every ordinary note does. Set only by Transcribe again.
+   */
+  language?: string | null;
 };
 
 /**
@@ -69,7 +74,7 @@ export async function runTranscription(o: PipelineOptions): Promise<boolean> {
     const { data: signed, error: signError } = await o.admin.storage.from(o.bucket).createSignedUrl(o.filePath, o.signedLinkSeconds);
     if (signError || !signed?.signedUrl) throw new TranscribeError(MESSAGES.missing);
 
-    const result = await transcribeUrl(signed.signedUrl, o.deepgramKey, o.model, o.fetcher);
+    const result = await transcribeUrl(signed.signedUrl, o.deepgramKey, o.model, o.fetcher, o.language);
     const { error } = await o.admin.rpc('finish_transcription', {
       p_meeting_id: o.meetingId,
       p_language: result.language,

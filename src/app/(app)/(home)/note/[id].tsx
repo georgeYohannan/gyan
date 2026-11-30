@@ -41,7 +41,15 @@ import {
   type ActionItem,
   type Summary,
 } from '@/lib/summaries';
-import { formatTime, getNote, listSegments, startTranscription, type NoteDetail, type TranscriptLine } from '@/lib/transcripts';
+import {
+  formatTime,
+  getNote,
+  listSegments,
+  startTranscription,
+  transcribeAgain,
+  type NoteDetail,
+  type TranscriptLine,
+} from '@/lib/transcripts';
 import { useProfile } from '@/lib/profile';
 import {
   getSavedTranslation,
@@ -136,7 +144,11 @@ export default function NoteDetailScreen() {
 
   const { languageCode, setLanguage } = useProfile();
   /** Which picker is open, if either. */
-  const [picker, setPicker] = useState<'mine' | 'translate'>();
+  const [picker, setPicker] = useState<'mine' | 'translate' | 'redo'>();
+  /** The language somebody picked for Transcribe again, waiting to be confirmed. */
+  const [redoLanguage, setRedoLanguage] = useState<string>();
+  const [redoing, setRedoing] = useState(false);
+  const [redoFailed, setRedoFailed] = useState(false);
   /** The translation held for each tab. Each tab translates its own words. */
   const [translated, setTranslated] = useState<Partial<Record<Tab, TabTranslation>>>({});
   /** Tabs where the person has asked to see the original words again. */
@@ -235,6 +247,26 @@ export default function NoteDetailScreen() {
     setStarting(false);
   }
 
+  /**
+   * Listens to the recording again, in the language somebody named.
+   *
+   * It costs money and it throws away the summary, the action items and every translation of
+   * this note, which is why nothing happens here until the confirm panel has been through.
+   */
+  async function redo() {
+    if (!id || !redoLanguage) return;
+    setRedoing(true);
+    setRedoFailed(false);
+    try {
+      await transcribeAgain(id, redoLanguage);
+      setRedoLanguage(undefined);
+      await refresh('quiet');
+    } catch {
+      setRedoFailed(true);
+    }
+    setRedoing(false);
+  }
+
   /** Ticks one action item, and puts it back if saving did not work. */
   async function toggleItem(item: ActionItem) {
     setItemError(false);
@@ -309,6 +341,13 @@ export default function NoteDetailScreen() {
   const canTranslate = tab === 'Summary' ? !!summary : tab === 'Transcript' ? canAsk : false;
   // There is only something worth emailing once the note is finished and has a summary.
   const canSendRecap = load.state === 'ready' && load.note.status === 'Ready' && !!summary;
+  // Transcribe again needs a recording to listen to and a finished note to replace. Both
+  // conditions are checked again in SQL; this only decides whether to show the control.
+  const canRedo =
+    load.state === 'ready' &&
+    !isText &&
+    (load.note.status === 'Ready' || load.note.status === 'Failed') &&
+    canAsk;
   /** The language the words on this tab are already in. */
   const originalLanguage =
     tab === 'Summary'
@@ -563,6 +602,21 @@ export default function NoteDetailScreen() {
                 translation={showingTranslation ? (tabTranslation?.content as TranscriptTranslation) : undefined}
                 translationLanguage={tabTranslation?.language}
                 translationBar={translationBar}
+                redo={
+                  // Only a note with a recording and words to compare against. A pasted-text
+                  // note has nothing to listen to, and a note still being worked on would have
+                  // its own job pulled out from under it.
+                  canRedo
+                    ? {
+                        open: () => setPicker('redo'),
+                        language: redoLanguage,
+                        confirm: redo,
+                        cancel: () => setRedoLanguage(undefined),
+                        busy: redoing,
+                        failed: redoFailed,
+                      }
+                    : undefined
+                }
               />
             ) : !canAsk || !id ? (
               <GlassPanel>
@@ -634,6 +688,19 @@ export default function NoteDetailScreen() {
         busyCode={translateBusy}
         helpId="translation"
       />
+      <LanguagePicker
+        title="What language was spoken?"
+        hint="Gyan listens to the recording again and writes it down in this language."
+        selected={load.state === 'ready' ? (load.note.spoken_language ?? '') : ''}
+        visible={picker === 'redo'}
+        onPick={(code) => {
+          setPicker(undefined);
+          setRedoFailed(false);
+          setRedoLanguage(baseCode(code));
+        }}
+        onClose={() => setPicker(undefined)}
+        helpId="transcript"
+      />
     </View>
   );
 }
@@ -698,6 +765,7 @@ function TranscriptTab({
   translation,
   translationLanguage,
   translationBar,
+  redo,
 }: {
   note: NoteDetail;
   lines: TranscriptLine[];
@@ -713,6 +781,19 @@ function TranscriptTab({
   translationLanguage?: string;
   /** Goes above the lines: the "Translated by AI" label and the Show original button. */
   translationBar?: React.ReactNode;
+  /**
+   * Transcribe again. Undefined when there is nothing to do it to: a pasted-text note has no
+   * recording, and a note still being worked on would have its own job pulled out from under it.
+   */
+  redo?: {
+    open: () => void;
+    /** The language chosen and waiting to be confirmed. Undefined means nothing is pending. */
+    language?: string;
+    confirm: () => void;
+    cancel: () => void;
+    busy: boolean;
+    failed: boolean;
+  };
 }) {
   const hasWords = lines.length > 0 || passages.length > 0;
   // A note that failed while writing its summary still has its words. Keep showing them, and
@@ -797,7 +878,8 @@ function TranscriptTab({
       ) : null}
       {note.spoken_language ? (
         <Body small color="textSecondary">
-          Spoken language: {note.spoken_language}
+          {/* A name, not a code. Nobody should have to know that `ml` is Malayalam. */}
+          Spoken language: {languageName(note.spoken_language)}
         </Body>
       ) : null}
       <View>
@@ -829,6 +911,47 @@ function TranscriptTab({
           />
         ))}
       </View>
+
+      {redo ? (
+        <View style={{ gap: Spacing.two }}>
+          <Body small color="textSecondary">
+            Wrong language? Gyan works out what was spoken by itself, and it cannot always tell.
+          </Body>
+          <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+            <Button
+              testID="transcript-redo"
+              label="Transcribe again as…"
+              variant="secondary"
+              onPress={redo.open}
+            />
+          </View>
+          {redo.language ? (
+            <GlassPanel accessibilityLabel={`Transcribe this again in ${languageName(redo.language)}?`}>
+              <Heading level={3}>Transcribe this again in {languageName(redo.language)}?</Heading>
+              <Body color="textSecondary">
+                This listens to the recording again, so it costs money. The transcript, the summary
+                and the action items you have now will be replaced, and any translations of this
+                note will be thrown away. Your chat questions are kept.
+              </Body>
+              <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+                <Button
+                  testID="transcript-redo-confirm"
+                  label={`Yes, listen again in ${languageName(redo.language)}`}
+                  variant="secondary"
+                  loading={redo.busy}
+                  onPress={redo.confirm}
+                />
+                <Button label="Cancel" variant="secondary" onPress={redo.cancel} />
+              </View>
+            </GlassPanel>
+          ) : null}
+          {redo.failed ? (
+            <Body small color="danger" accessibilityRole="alert">
+              We could not start that. Check your internet and try again.
+            </Body>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

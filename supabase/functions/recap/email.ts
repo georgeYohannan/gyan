@@ -44,10 +44,19 @@ export const LANGUAGE_NAMES: Record<string, string> = {
   tr: 'Turkish',
   pl: 'Polish',
   sv: 'Swedish',
+  ml: 'Malayalam',
+  ta: 'Tamil',
+  te: 'Telugu',
+  kn: 'Kannada',
+  mr: 'Marathi',
+  bn: 'Bengali',
+  gu: 'Gujarati',
+  pa: 'Punjabi',
+  ur: 'Urdu',
 };
 
 /** The languages written from right to left. Only the translated words turn around, not the page. */
-export const RTL_LANGUAGES = ['ar'];
+export const RTL_LANGUAGES = ['ar', 'ur'];
 
 /** 'en-GB' -> 'en'. Used to tell two languages apart without the country part. */
 export function baseCode(code: string | null | undefined): string {

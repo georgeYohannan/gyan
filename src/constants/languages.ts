@@ -46,6 +46,21 @@ export const LANGUAGES: readonly Language[] = [
   { code: 'tr', name: 'Turkish', nativeName: 'Türkçe', script: 'plex', rtl: false },
   { code: 'pl', name: 'Polish', nativeName: 'Polski', script: 'plex', rtl: false },
   { code: 'sv', name: 'Swedish', nativeName: 'Svenska', script: 'plex', rtl: false },
+
+  // Added 2026-11-30, after a Malayalam meeting came back as English nonsense. Nova-3 can
+  // hear every one of these; its automatic detection cannot, which is why Transcribe again
+  // exists. Marathi rides on the Devanagari font already loaded for Hindi and Urdu on the
+  // Arabic one; the rest use the device's own font, the same choice Japanese, Chinese and
+  // Korean got on 2026-11-18, because seven more font files is not a trade worth making.
+  { code: 'ml', name: 'Malayalam', nativeName: 'മലയാളം', script: 'system', rtl: false },
+  { code: 'ta', name: 'Tamil', nativeName: 'தமிழ்', script: 'system', rtl: false },
+  { code: 'te', name: 'Telugu', nativeName: 'తెలుగు', script: 'system', rtl: false },
+  { code: 'kn', name: 'Kannada', nativeName: 'ಕನ್ನಡ', script: 'system', rtl: false },
+  { code: 'mr', name: 'Marathi', nativeName: 'मराठी', script: 'devanagari', rtl: false },
+  { code: 'bn', name: 'Bengali', nativeName: 'বাংলা', script: 'system', rtl: false },
+  { code: 'gu', name: 'Gujarati', nativeName: 'ગુજરાતી', script: 'system', rtl: false },
+  { code: 'pa', name: 'Punjabi', nativeName: 'ਪੰਜਾਬੀ', script: 'system', rtl: false },
+  { code: 'ur', name: 'Urdu', nativeName: 'اردو', script: 'arabic', rtl: true },
 ] as const;
 
 /** The language everybody starts on. The database column has the same default. */

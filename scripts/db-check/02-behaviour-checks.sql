@@ -899,3 +899,121 @@ select case when public.meeting_minutes_allowed() = 60
             then 'PASS: the app is told the limit, so it can refuse a long file before uploading'
             else 'FAIL: got ' || coalesce(public.meeting_minutes_allowed()::text, 'null') end as result;
 reset role; reset request.jwt.claim.sub;
+
+-- --- 21. transcribing a finished note again, in a named language (prompt 15) ---
+--
+-- Deepgram works the spoken language out by itself, and its detection covers 35 languages.
+-- Malayalam is not one of them, so a Malayalam meeting came back as English nonsense on
+-- 2026-11-30. retranscribe is how somebody puts that right.
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  other uuid := 'bbbbbbbb-0000-4000-8000-000000000002';
+  wrong_note uuid := 'dddddddd-0000-4000-8000-00000000d001';
+  text_note uuid := 'dddddddd-0000-4000-8000-00000000d002';
+  busy_note uuid := 'dddddddd-0000-4000-8000-00000000d003';
+  chat_thread uuid := 'dddddddd-0000-4000-8000-00000000d0a1';
+  counted_before integer;
+begin
+  -- A finished note, with everything a finished note has.
+  insert into public.meetings (id, account_id, created_by, source, status, file_path,
+                               spoken_language, search_transcript, search_summary)
+  values (wrong_note, a_account, person, 'upload', 'ready',
+          a_account::text || '/' || wrong_note::text || '/talk.mp3', 'en', 'nonsense', 'nonsense');
+  insert into public.transcript_segments (meeting_id, speaker_label, start_ms, end_ms, text)
+  values (wrong_note, 'Speaker 1', 0, 1000, 'Shall we not very much');
+  insert into public.summaries (meeting_id, language, overview)
+  values (wrong_note, 'en', 'A summary of nonsense.');
+  insert into public.action_items (meeting_id, text) values (wrong_note, 'Nonsense to do');
+  insert into public.translations (meeting_id, kind, source_id, language, content)
+  values (wrong_note, 'transcript', wrong_note, 'es', '{"lines":["tonterias"]}');
+  -- The person's OWN words, which must survive.
+  insert into public.chat_threads (id, meeting_id, account_id, user_id)
+  values (chat_thread, wrong_note, a_account, person);
+  insert into public.chat_messages (thread_id, role, content)
+  values (chat_thread, 'user', 'What did we decide?');
+
+  counted_before := coalesce((select meetings_used from public.usage where account_id = a_account), 0);
+
+  -- A stranger cannot touch it.
+  begin
+    perform public.retranscribe(wrong_note, other, 'ml');
+    raise notice 'FAIL: a stranger transcribed somebody else''s note again';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: only somebody on the account can transcribe a note again';
+  end;
+
+  -- Neither can an empty language.
+  begin
+    perform public.retranscribe(wrong_note, person, '   ');
+    raise notice 'FAIL: a nameless language was accepted';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a nameless language is refused';
+  end;
+
+  -- A pasted-text note has no recording to listen to again.
+  insert into public.meetings (id, account_id, created_by, source, status)
+  values (text_note, a_account, person, 'text', 'ready');
+  begin
+    perform public.retranscribe(text_note, person, 'ml');
+    raise notice 'FAIL: a note with no recording was transcribed again';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a note with no recording cannot be transcribed again';
+  end;
+
+  -- Nor can a note that is mid-flight, so two taps cannot race each other.
+  insert into public.meetings (id, account_id, created_by, source, status, file_path)
+  values (busy_note, a_account, person, 'upload', 'transcribing',
+          a_account::text || '/' || busy_note::text || '/talk.mp3');
+  begin
+    perform public.retranscribe(busy_note, person, 'ml');
+    raise notice 'FAIL: a note already being transcribed was started again';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a note that is already being worked on is left alone';
+  end;
+
+  -- And now the real thing.
+  perform public.retranscribe(wrong_note, person, 'ml');
+
+  if (select status from public.meetings where id = wrong_note) = 'transcribing'
+     and (select spoken_language from public.meetings where id = wrong_note) = 'ml' then
+    raise notice 'PASS: the note goes back to being transcribed, in the language that was named';
+  else
+    raise notice 'FAIL: the note did not go back to being transcribed in the named language';
+  end if;
+
+  if not exists (select 1 from public.transcript_segments where meeting_id = wrong_note)
+     and not exists (select 1 from public.summaries where meeting_id = wrong_note)
+     and not exists (select 1 from public.action_items where meeting_id = wrong_note)
+     and not exists (select 1 from public.translations where meeting_id = wrong_note) then
+    raise notice 'PASS: everything built from the wrong words is thrown away';
+  else
+    raise notice 'FAIL: something built from the wrong words survived';
+  end if;
+
+  -- THE ONE THAT MATTERS MOST. Gyan may throw away its own output; it may not throw away
+  -- somebody's writing because a setting was wrong.
+  if exists (select 1 from public.chat_messages cm where cm.thread_id = chat_thread
+             and cm.content = 'What did we decide?') then
+    raise notice 'PASS: the questions the person asked are kept';
+  else
+    raise notice 'FAIL: somebody''s own chat questions were deleted';
+  end if;
+
+  if (select search_transcript from public.meetings where id = wrong_note) is null
+     and (select search_summary from public.meetings where id = wrong_note) is null then
+    raise notice 'PASS: the note can no longer be found by words it does not contain';
+  else
+    raise notice 'FAIL: the old words are still in the search index';
+  end if;
+
+  -- The meeting was counted when it first finished. Mishearing somebody's language must not
+  -- cost them a second meeting out of their monthly allowance.
+  if coalesce((select meetings_used from public.usage where account_id = a_account), 0) = counted_before then
+    raise notice 'PASS: transcribing again does NOT count as another meeting';
+  else
+    raise notice 'FAIL: transcribing again counted a second meeting';
+  end if;
+end $$;
+reset role;

@@ -13,6 +13,7 @@ import {
   pickKey,
   underRateLimit,
 } from '../_shared/guard.ts';
+import { isLanguageWeOffer } from '../translate/translate.ts';
 import { runTranscription } from './pipeline.ts';
 import { DEEPGRAM_MODEL, DEEPGRAM_USD_PER_MINUTE, SIGNED_LINK_SECONDS } from './settings.ts';
 
@@ -41,15 +42,26 @@ Deno.serve(async (req) => {
 
   let meetingId: string | undefined;
   let bodyUserId: string | undefined;
+  let language: string | undefined;
   try {
     const body = (await req.json()) ?? {};
     meetingId = body.meeting_id;
     bodyUserId = body.user_id;
+    // Only "Transcribe again" sends this. Everything else leaves it out and the spoken language
+    // is worked out as it always has been.
+    language = typeof body.language === 'string' ? body.language.trim() : undefined;
   } catch {
     /* handled below */
   }
   // The old check here was /^[0-9a-f-]{36}$/i, which accepted thirty-six dashes.
   if (!meetingId || !UUID.test(meetingId)) return reply({ error: 'bad_request' }, 400);
+
+  // A language Gyan does not offer is refused HERE, before a rate limit is spent, before a row
+  // is deleted and long before Deepgram is paid. isLanguageWeOffer is the same check the
+  // translate function has used since prompt 8, so the two can never drift apart.
+  if (language !== undefined && !isLanguageWeOffer(language)) {
+    return reply({ error: 'bad_language' }, 400);
+  }
 
   const admin = createClient(url, secretKey, { auth: { persistSession: false } });
 
@@ -102,14 +114,22 @@ Deno.serve(async (req) => {
     if (e instanceof RateLimited) return reply({ ok: false, message: RATE_LIMIT_MESSAGE }, 429);
     throw e;
   }
-  const { data: claimed, error: claimError } = await admin
-    .rpc('claim_transcription', { p_meeting_id: meetingId, p_user_id: userId })
-    .single<{ file_path: string }>();
+  // TWO DOORS, and which one is used is decided by whether a language was named.
+  //
+  //   claim_transcription -- a note that has never been transcribed. Counts the meeting.
+  //   retranscribe        -- a note that already has words, being done again in a named
+  //                          language. Does NOT count the meeting a second time, and throws
+  //                          away the summary, action items and translations the old words made.
+  const { data: claimed, error: claimError } = await (language === undefined
+    ? admin.rpc('claim_transcription', { p_meeting_id: meetingId, p_user_id: userId })
+    : admin.rpc('retranscribe', { p_meeting_id: meetingId, p_user_id: userId, p_language: language })
+  ).single<{ file_path: string }>();
   if (claimError || !claimed) {
     const m = claimError?.message ?? '';
     if (m.includes('wrong_status')) return reply({ error: 'already_started' }, 409);
     if (m.includes('limit_reached')) return reply({ error: 'limit_reached' }, 402);
     if (m.includes('no_audio')) return reply({ error: 'no_audio' }, 400);
+    if (m.includes('bad_language')) return reply({ error: 'bad_language' }, 400);
     return reply({ error: 'not_allowed' }, 403);
   }
 
@@ -127,6 +147,7 @@ Deno.serve(async (req) => {
     // path can be checked against it before a link is made with the service key.
     accountId: accountId ?? undefined,
     signedLinkSeconds: SIGNED_LINK_SECONDS,
+    language,
     // Reads JUST the first few thousand bytes, so the real kind of the file can be worked
     // out before it is sent to a paid service.
     //

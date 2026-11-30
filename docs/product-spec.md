@@ -79,6 +79,7 @@ Every note moves through these statuses. The app shows the current one with a pr
 ## Translation rules
 
 - The transcript stays in the language people spoke. Translations are separate saved copies.
+- Gyan works the spoken language out by itself, and cannot always tell: its detection knows 35 languages. When it gets one wrong, **Transcribe again as…** under the transcript listens to the recording again in a language you name. It costs money, asks first, and replaces the summary and to-dos as well. Your chat questions are kept. Added 2026-11-30.
 - Every translation is labeled "Translated by AI" and has a "Show original" toggle.
 - Each translation is saved once per note and language, so the same request is never paid for twice.
 - Chat answers are written in the user's preferred language by default. The user can ask for another language in the chat.

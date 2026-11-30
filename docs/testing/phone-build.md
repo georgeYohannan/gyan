@@ -21,19 +21,40 @@ the entire point of doing it.
 Expo Go is a free app made by Expo. It runs your app inside itself, so there is nothing to build
 and nothing to install beyond the one app from the store.
 
-Every library Gyan uses is included in Expo Go, so this should simply work. If something is
-missing, Part 2 is the answer.
+### The one command that matters: `--go`
+
+**Run `npx expo start --go`, not `npx expo start`.** Those two extra letters are the difference
+between this working and not working, and getting it wrong gives a confusing error rather than a
+helpful one.
+
+Here is why. When `expo-dev-client` is in the project — and it is, since 22 November 2026, when
+EAS was set up — the Expo documentation says plainly:
+
+> `npx expo start` automatically launches the app in a development build if `expo-dev-client` is
+> installed in the project. Otherwise, it launches the app in Expo Go.
+
+So plain `npx expo start` prints a QR code holding `gyan://?__expo_url=...`. That is a private
+address only a **built** copy of Gyan can answer. An iPhone Camera has no app registered for
+`gyan://`, so it refuses with **"No usable data found."** Nothing is broken; the camera is being
+handed a key to a lock that is not on your phone.
+
+`--go` prints `exp://192.168.x.x:8081` instead, which Expo Go does answer.
+
+You can also press **`s`** in the terminal at any time to switch between the two.
 
 ### 1. Put Expo Go on your phone
 
 Search for **Expo Go** in the App Store (iPhone) or Google Play (Android) and install it.
+
+**The iPhone Camera cannot open an `exp://` link unless Expo Go is already installed.** If you
+scan before installing it, you get the same "No usable data found." Install first, scan second.
 
 ### 2. Start Gyan on your Mac
 
 In Terminal, in the `gyan` folder:
 
 ```
-npx expo start
+npx expo start --go
 ```
 
 A square pattern of black and white dots — a QR code — appears in the terminal.
@@ -42,6 +63,19 @@ A square pattern of black and white dots — a QR code — appears in the termin
 
 - **iPhone:** open the Camera app and point it at the QR code. Tap the notification that appears.
 - **Android:** open Expo Go, tap **Scan QR code**, and point it at the code.
+
+If the QR will not scan, you can type the address into Expo Go by hand. It is printed above the
+QR code and looks like `exp://192.168.86.47:8081`.
+
+### Will Expo Go actually run Gyan?
+
+It should. This was checked on 25 November 2026 rather than assumed: `@expo/ui`,
+`expo-glass-effect`, `nativewind` and `expo-symbols` are all listed in **package.json** but
+**none of them is imported anywhere in `src/`** — they are leftovers from the Expo starter.
+Everything Gyan really uses (Expo Router, Reanimated, Gesture Handler, Screens, Safe Area
+Context, Async Storage and the `expo-*` modules) ships inside Expo Go.
+
+If Expo Go does show a missing-module error anyway, Part 2 is the answer.
 
 Gyan loads on your phone. It is talking to your **test** Supabase project, the same one the web
 app uses, so your notes and your login are the ones you already have.
@@ -93,6 +127,13 @@ Run the command above yourself only after you change the app and want a new buil
 
 **You should see:** Gyan's icon on your home screen. Opening it shows a developer screen first.
 Run `npx expo start --dev-client` on your Mac and the app connects to it.
+
+**That build still works after the redesign, and does not need rebuilding.** A development build
+only has to be remade when the *native* side changes — a new package with native code, or a
+change to **app.json**. Checked on 25 November 2026: neither **package.json** nor **app.json**
+has changed by a single character since that build was made. The whole of prompt 13 was
+JavaScript, and a development build downloads its JavaScript from your Mac every time it opens.
+So the Android phone will show the new five-tab bar, the new Home and Ask without any new build.
 
 ### 7. iPhone: what it needs from you first
 
@@ -174,9 +215,26 @@ yet. Notes get in by **upload** or **pasted text**.
 **The meeting bot does not exist.** Sending a bot to Zoom, Google Meet or Teams is in the
 product plan and is not built.
 
-**Nothing here has been tested by me on a phone.** I set the build up and checked that the
-JavaScript bundles correctly for Android, but I have no phone. Everything in Part 3 is a thing I
-expect to work and cannot prove.
+**Nothing here has been tested by me on a phone.** I have no phone and no simulator.
+
+What I *can* prove, and did on 25 November 2026, is that the redesigned code **compiles** for
+both platforms. I started the dev server and asked it for the exact bundle a real device asks
+for, for iOS and for Android:
+
+```
+ios      HTTP 200   11,073,739 bytes
+android  HTTP 200   11,420,609 bytes
+```
+
+That matters more than it sounds. Several files in Gyan are **native-only and the web has never
+once loaded them** — `src/components/app-tabs.tsx`, with the five-tab bar built on
+`expo-router/native-tabs`, is the main one. A broken import there would have been invisible to
+all 261 browser scripts and would have shown up as a white screen the first time you opened the
+app. It compiles.
+
+Compiling is not running. It proves no module is missing and no import is wrong. It proves
+nothing about whether text sits under the notch, whether the keyboard covers the chat box, or
+whether a tap lands. That is still Part 3, and still yours to do.
 
 **The app icon and splash screen have never been seen on a device.** They are set up, but how
 they actually look on a home screen is unknown until you look.

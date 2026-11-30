@@ -39,3 +39,8 @@
 - 2026-11-30: Deleted the hand-sent test bot's recording at Recall, and proved by live database
   check that a repeated finish event cannot fail a note whose recording is already safe — which
   matters now that an empty recording list is read as "nobody let the bot in".
+- 2026-11-30: A transcript in the wrong language can be put right. Deepgram's automatic detection
+  knows 35 languages and not Malayalam, so a Malayalam meeting came back as English nonsense.
+  "Transcribe again as..." under the transcript listens again in a language you name. Gyan now
+  offers 25 languages rather than 16, including nine Indian ones, and says "Spoken language:
+  English" rather than "en". Transcribing again costs money but does not count a second meeting.

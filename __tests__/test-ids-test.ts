@@ -95,6 +95,9 @@ const EXACT = [
   'note-language',
   'note-translate',
   'note-send-recap',
+  // Transcribe again, which costs money, so it is two presses and never one.
+  'transcript-redo',
+  'transcript-redo-confirm',
   // Panels, which all close the same way.
   'filters-backdrop',
   'language-backdrop',

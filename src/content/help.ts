@@ -451,6 +451,16 @@ export const HELP: Record<string, HelpEntry> = {
         ],
       },
       {
+        heading: 'If the transcript is in the wrong language',
+        items: [
+          'Gyan works out what language was spoken by itself. It cannot always tell.',
+          'When it guesses wrong the words look like nonsense, because Gyan wrote the sounds down in the wrong language.',
+          'Tap Transcribe again as\u2026 under the transcript and pick the right language.',
+          'This listens to the recording again, so it costs money and asks you first.',
+          'The summary and the to-dos are written again from the new words. Your chat questions are kept.',
+        ],
+      },
+      {
         heading: 'If your note says Failed',
         items: [
           'Read the message on the note. It says what went wrong.',
@@ -485,7 +495,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-transcript-390.png'),
-        alt: 'The Transcript tab of a note on a phone. Under the tabs a quiet line says Spoken language: en, then each line of the conversation: the speaker name in small spaced capitals with the time beside it, the words underneath, and a hairline between one line and the next.',
+        alt: 'The Transcript tab of a note on a phone. Under the tabs a quiet line says Spoken language: English, then each line of the conversation: the speaker name in small spaced capitals with the time beside it, the words underneath, and a hairline between one line and the next.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
