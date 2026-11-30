@@ -111,7 +111,7 @@ Site: <https://attendee.dev/> · Pricing: <https://attendee.dev/pricing.html> ·
 | **Per hour** | **"Five hours free, then $0.50 per hour. Volume discounts available down to $0.35 per hour."** |
 | **Open source** | **No, and this is the thing to understand.** It is the **Elastic Licence 2.0**, which is not an open-source licence. It says plainly: "You may not provide the software to third parties as a hosted or managed service." Running it for Gyan's own use is allowed. Reselling it is not. |
 | **Self-host** | Yes for development (`docker compose`, about five minutes). For real use, their README is blunt: "The correct way to run Attendee in production is with Kubernetes, where each bot runs in its own isolated pod," and the default launcher is "not suitable for production". |
-| **Platforms** | Zoom, Google Meet, Teams, and Webex in the docs. **Zoom needs your own Zoom Meeting SDK app**, and "Zoom bots must be approved by Zoom to join external meetings" — the same hurdle Recall has. |
+| **Platforms** | Zoom, Google Meet, Teams, and Webex in the docs. **Zoom needs your own Zoom Meeting SDK app**, and "Zoom bots must be approved by Zoom to join external meetings". This is a real difference from Recall, which ships its own: with Attendee, Zoom is paperwork you have to do. |
 | **Audio** | Yes. `GET /api/v1/bots/{id}/recording` "Returns a short-lived S3 URL for the recording of the bot". Audio-only is a configurable recording type. |
 
 **Maturity.** 816 stars, 5,345 commits, last commit the same day this was written. Actively built,
@@ -174,7 +174,7 @@ that it cannot run even one bot reliably.
 |---|---|
 | **Google Meet** | **Yes.** Somebody has to let the bot in from the waiting room, and it has to be somebody signed in to the host's Google Workspace — Recall says "Any signed in participant in the host's Google Workspace can let the bot in", so not only the host. If the host has turned knocking off entirely, the bot cannot even ask. |
 | **Microsoft Teams** | **Usually.** The organiser's meeting-access settings can block outside participants, which blocks the bot. Teams enforces its own 30-minute waiting-room limit. A channel meeting cannot receive the consent chat message. |
-| **Zoom** | **No.** Recall needs Zoom SDK credentials configured in their dashboard, and their own error text says: "Bots using unapproved Zoom credentials can only join meetings hosted in the workspace of the user that created the credentials." **So Zoom needs a Zoom Marketplace app submitted and approved by Zoom** before it works for any customer. This is true of Attendee too. It is the single biggest piece of unavoidable paperwork in this feature. |
+| **Zoom** | **Yes, as far as their pages say** — and this was researched wrongly the first time, on 2026-11-25. Recall's Zoom overview and FAQ both say a bot **"only require[s] a meeting URL"** with "no additional setup or configuration needed". The approval errors (`zoom_sdk_app_not_published`) are real, but nothing documents when they apply, and the wording points at an account that supplied **its own** Zoom app rather than using Recall's. **The separate, certain catch: Zoom bots record by asking the host for local recording permission**, which Meet and Teams do not, and the host has 60 seconds to say yes. Attendee, by contrast, really does need your own Zoom app — its README says so outright. |
 
 ---
 

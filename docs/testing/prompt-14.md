@@ -31,13 +31,30 @@ exactly what the rest of this feature was shaped to make easy.
 **The region cannot be changed later.** If you ever need a different one, it means a new Recall
 account and a new key — so stay on this one.
 
-Nothing for you to do here. Carry on at step 2 with the key from **Developers → API Keys**.
+Nothing for you to do here. Carry on at step 2.
+
+**The one page you do NOT need.** The "Platform setup" screen in the Recall dashboard, which
+lists Google Meet and Microsoft Teams and says no setup is required, is a different thing from
+the key. It is telling you the truth and there is nothing to do on it — a link is enough for all
+three platforms. The key and the webhook secret live under **Developers**, not under platforms.
 
 **What it costs:** $0.50 for each hour a bot is in a call, billed by the second. Your first
 **5 hours are free**. There is no monthly minimum. Worth asking them about: they offer a startup
 rate of $0.25 an hour for the first 10,000 hours, which would halve it.
 
 ### 2. Give Gyan the key, without it ever going through chat
+
+**Two values come FROM Recall. They both go INTO Supabase.** Nothing is "set up" at Recall
+beyond copying them out — Recall gives you the values, and two terminal commands put them where
+Gyan reads them. (The exception is the webhook *address*, in step 3, which really is typed into
+Recall.)
+
+**Where the key is:**
+
+<https://us-west-2.recall.ai/dashboard/developers/api-keys>
+
+That is the US West dashboard, which is the one your account is on. In the sidebar it is
+**Developers → API Keys & Secrets**.
 
 You have put the key in `.env.local`. **Nothing reads that file for this** — it is only a safe
 place to keep the value while you copy it. The thing that is actually read is a **server secret**,
@@ -64,8 +81,12 @@ if Gyan ever moves to a different bot service, nothing about your setup has to c
 
 Recall tells Gyan what the bot is doing by calling a web address of ours. Two things to set up.
 
-**First, the secret.** In the Recall dashboard: **Developers → API Keys & Secrets → Create
-Workspace Secret**. Copy what it gives you — it starts with `whsec_`.
+**First, the secret.** On the SAME page as the key:
+
+<https://us-west-2.recall.ai/dashboard/developers/api-keys>
+
+Scroll to **Getting your verification secrets** and press **Create Workspace Secret**. Copy what
+it gives you — it starts with `whsec_`.
 
 ```
 supabase secrets set MEETING_BOT_WEBHOOK_SECRET=whsec_paste-it-here
@@ -73,8 +94,12 @@ supabase secrets set MEETING_BOT_WEBHOOK_SECRET=whsec_paste-it-here
 
 (In `.env.local`, the matching holding place is `EXPO_MEETING_BOT_WEBHOOK_SECRET`.)
 
-**Second, the address.** In the Recall dashboard, go to the **Webhooks** tab and **Add Endpoint**,
-with this address:
+**Second, the address.** This is a different page:
+
+<https://us-west-2.recall.ai/dashboard/webhooks/>
+
+Press **Add Endpoint** on the right, paste the address below, and press **Create**. There is no
+list of events to tick — Recall sends everything for the workspace, which is what Gyan wants.
 
 ```
 https://ofnspnobzesxmyqjxzad.supabase.co/functions/v1/bot-webhook
@@ -87,6 +112,19 @@ https://ofnspnobzesxmyqjxzad.supabase.co/functions/v1/bot-webhook
 **If you skip the secret**, every message from Recall is refused and no note ever moves past
 "Joining". That is deliberate: the signature is the only thing proving a message really came from
 Recall, so no signature means no.
+
+### 3b. Put a card on the Recall account
+
+A Pay As You Go account spends from a **prepaid balance**, and their billing page says plainly:
+"You will not be able to deploy new bots ... until you add credits."
+
+In the Recall sidebar: **Billing → Payment Method**, then **Billing Portal**, which opens Stripe.
+Adding a card turns on automatic top-up, and it may charge a small starting amount straight away.
+
+**Whether the advertised "first 5 hours free" works with no card at all is not documented
+anywhere**, and neither is the message a bot request comes back with when the balance is empty.
+So: if your very first bot is refused and nothing else explains it, **look at Billing → Payment
+Method before looking anywhere else.**
 
 ### 4. Push the database and the functions
 
@@ -262,8 +300,10 @@ This is the one that spends money — a few pence.
 29. **Send a bot and never let it in.** After ten minutes it gives up, and the note ends as
     **Failed** saying "Nobody let Gyan into the meeting."
 
-30. **Send a bot to a Zoom link.** It will fail, with "Gyan cannot join Zoom calls yet." That is
-    correct for now — see Part 5.
+30. **Send a bot to a Zoom call you host.** This is genuinely untested, so it is worth doing
+    early. Expect to do **two** things, not one: let the bot in from the waiting room, and then
+    **accept Zoom's pop-up asking to allow recording** — you have about a minute. If no pop-up
+    appears, your Zoom account may have local recording switched off, and the note will say so.
 
 31. **Set `bot_hours_per_month` to 0** on your plan in the dashboard and try again. You should be
     refused with a friendly message, with no code change anywhere. **That is the promise this
@@ -276,12 +316,20 @@ This is the one that spends money — a few pence.
 
 ## Part 5: what is deliberately not built, and what I could not check
 
-**Zoom does not work for anybody but you, yet, and that is paperwork rather than code.** Recall
-needs Zoom SDK credentials in their dashboard, and to join meetings outside your own Zoom account
-the Zoom app has to be **submitted to Zoom and approved**. Until then, Recall's own error says
-bots "can only join meetings hosted in the workspace of the user that created the credentials".
-Gyan handles all three platforms; a Zoom failure comes back as a plain message. The other
-open-source bot services have exactly the same hurdle, so it is not a reason to prefer one.
+**Zoom: I told you this would not work, and I was wrong.** Recall's own Zoom pages say a bot
+"only require[s] a meeting URL" with "no additional setup or configuration needed", so a Zoom
+link should work like the other two. I had reasoned from an error code about Zoom app approval
+instead of from the page about Zoom, and a failure mode is not a default. Corrected on
+2026-11-30.
+
+**The real catch on Zoom is different, and I had missed it.** A Zoom bot records by asking the
+**host** for local recording permission — a pop-up the host has **60 seconds** to accept. Google
+Meet and Teams have nothing like that. So on Zoom there are two moments somebody has to act: let
+the bot in, and then allow it to record. If the host ignores the second one, the bot sits in the
+call recording nothing and the note ends as Failed saying so.
+
+**Still untested against a real Zoom call.** That is the docs' word, not mine. Step 30 is you
+finding out.
 
 **No calendar auto-join.** Still a written decision (2026-11-21): a bot that joins by default
 records people who never agreed to it, and the person running it often does not realise which

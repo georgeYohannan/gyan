@@ -191,7 +191,8 @@ describe('a failure said in plain words', () => {
     ['meeting_ended', 'already ended'],
     ['meeting_not_started', 'never started'],
     ['timeout_exceeded_in_call_recording', 'longest length your plan allows'],
-    ['zoom_sdk_credentials_missing', 'cannot join Zoom calls yet'],
+    ['zoom_sdk_credentials_missing', 'ours to put right'],
+    ['zoom_local_recording_disabled', 'somebody has to approve the request to record'],
     ['google_meet_knocking_disabled', 'turned off letting new people in'],
   ])('%s says "%s"', (subCode, words) => {
     expect(reasonForSubCode('fatal', subCode)).toContain(words);

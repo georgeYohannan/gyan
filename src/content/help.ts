@@ -330,7 +330,7 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Google Meet: somebody signed in to the host\u2019s Google Workspace has to admit it, so often only the host or a co-host sees the request.',
           'Microsoft Teams: somebody has to admit it from the lobby. If the organiser has blocked outside people, Gyan cannot join at all.',
-          'Zoom: Gyan cannot join Zoom calls yet. That needs an app approved by Zoom first.',
+          'Zoom: a link is enough, but the host has to approve the request to record. Zoom records differently from the other two.',
         ],
       },
       {

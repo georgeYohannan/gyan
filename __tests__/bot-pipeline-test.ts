@@ -138,13 +138,13 @@ describe('sending a bot', () => {
       db,
       provider: fakeProvider({
         startBot: async () => {
-          throw new ProviderError('Gyan cannot join Zoom calls yet.');
+          throw new ProviderError('That link did not work. Check you pasted the whole invitation link.');
         },
       }),
     });
-    expect(result).toMatchObject({ ok: false, message: 'Gyan cannot join Zoom calls yet.' });
+    expect(result).toMatchObject({ ok: false, message: 'That link did not work. Check you pasted the whole invitation link.' });
     expect(calls.map((c) => c.name)).toEqual(['start_bot_note', 'fail_bot']);
-    expect(calls[1].args.p_reason).toBe('Gyan cannot join Zoom calls yet.');
+    expect(calls[1].args.p_reason).toBe('That link did not work. Check you pasted the whole invitation link.');
   });
 
   test('a problem that is not the service saying no still fails the note, with plain words', async () => {

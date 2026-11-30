@@ -218,13 +218,20 @@ const PHASE_FOR_CODE: Record<string, BotPhase> = {
 export function reasonForSubCode(code: string, subCode: string | null): string {
   const sub = subCode ?? '';
 
-  // Zoom needs its own app, submitted to Zoom and approved, before it can join anybody else's
-  // meeting. Until that is done this is the commonest failure there is, so it says so plainly.
-  if (sub.startsWith('zoom_sdk_') || sub === 'zoom_web_disallowed' || sub === 'zoom_bot_blocked') {
-    return 'Gyan cannot join Zoom calls yet. Google Meet and Microsoft Teams work now.';
+  // A Zoom credentials problem at the bot service. Their own Zoom pages say a bot "only
+  // require[s] a meeting URL", and these codes only appear for an account that has supplied its
+  // own Zoom app -- so if this ever shows up it is ours to fix, not the person's, and the words
+  // say so rather than sending them off to configure something they have no access to.
+  if (sub.startsWith('zoom_sdk_') || sub === 'zoom_invalid_signature') {
+    return 'Gyan could not join that Zoom call. This one is ours to put right, not yours.';
   }
-  if (sub.startsWith('zoom_local_recording') || sub === 'zoom_local_recording_denied') {
-    return 'The Zoom host did not allow recording.';
+  if (sub === 'zoom_web_disallowed' || sub === 'zoom_bot_blocked' || sub === 'zoom_account_blocked') {
+    return 'Zoom would not let Gyan into that call. The host\u2019s Zoom settings block outside apps.';
+  }
+  // Zoom bots record by asking the host for local recording permission, which is a real step
+  // that Meet and Teams do not have. The host has 60 seconds to say yes.
+  if (sub.startsWith('zoom_local_recording')) {
+    return 'The Zoom host did not allow recording. In Zoom, somebody has to approve the request to record.';
   }
   if (sub === 'google_meet_knocking_disabled') {
     return 'The host has turned off letting new people in, so Gyan could not even ask to join.';
