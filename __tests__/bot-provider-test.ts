@@ -240,44 +240,48 @@ describe('finding the recording', () => {
     // something to build on. Any of these must work.
     for (const name of ['audio_mixed', 'audio_mixed_mp3', 'mixed_audio', 'audio']) {
       expect(audioFromBot(withShortcut(name, 'mp3'))).toEqual({
-        url: 'https://files.example/a',
-        contentType: 'audio/mpeg',
-        seconds: 600,
+        audio: { url: 'https://files.example/a', contentType: 'audio/mpeg', seconds: 600 },
+        everRecorded: true,
       });
     }
   });
 
   test('works out how long the recording is from the two times on it', () => {
-    expect(audioFromBot(withShortcut('audio_mixed', 'mp3'))?.seconds).toBe(600);
+    expect(audioFromBot(withShortcut('audio_mixed', 'mp3')).audio?.seconds).toBe(600);
   });
 
   test('says nothing rather than guessing when the times are missing', () => {
     const noTimes = {
       recordings: [{ media_shortcuts: { audio_mixed: { format: 'mp3', data: { download_url: 'https://x/a' } } } }],
     };
-    expect(audioFromBot(noTimes)?.seconds).toBeNull();
+    expect(audioFromBot(noTimes).audio?.seconds).toBeNull();
   });
 
   test('IGNORES A VIDEO, deliberately, rather than handing over a file too big to store', () => {
     // Gyan switched video off. If one turned up anyway it could be hundreds of megabytes, which
     // would not fit the bucket and would not finish inside the time a server function gets.
     // Failing with a plain message is the better outcome than a mystery timeout.
-    expect(audioFromBot(withShortcut('video_mixed', 'mp4'))).toBeNull();
+    expect(audioFromBot(withShortcut('video_mixed', 'mp4')).audio).toBeNull();
   });
 
   test('ignores a format whose container we were never told', () => {
     // `raw` lands here on purpose: their pages never say what container it is.
-    expect(audioFromBot(withShortcut('audio_mixed', 'raw'))).toBeNull();
+    expect(audioFromBot(withShortcut('audio_mixed', 'raw')).audio).toBeNull();
   });
 
   test('ignores a shortcut with no download link on it yet', () => {
     const notReady = { recordings: [{ media_shortcuts: { audio_mixed: { format: 'mp3', data: {} } } }] };
-    expect(audioFromBot(notReady)).toBeNull();
+    expect(audioFromBot(notReady).audio).toBeNull();
+    // There WAS a recording, so this is not the waiting-room failure.
+    expect(audioFromBot(notReady).everRecorded).toBe(true);
   });
 
-  test('and answers nothing at all for a bot with no recordings', () => {
-    expect(audioFromBot({})).toBeNull();
-    expect(audioFromBot({ recordings: [] })).toBeNull();
+  test('AND SAYS A BOT NEVER RECORDED, which is a different failure from a lost recording', () => {
+    // This is the shape of a bot that sat in the waiting room until the call ended around it,
+    // seen for real on 2026-11-30. The person is owed "nobody let Gyan in", not "could not get
+    // the recording", because only one of those is something they can do anything about.
+    expect(audioFromBot({})).toEqual({ audio: null, everRecorded: false });
+    expect(audioFromBot({ recordings: [] })).toEqual({ audio: null, everRecorded: false });
   });
 });
 

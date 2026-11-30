@@ -20,6 +20,7 @@
 import {
   BOT_MESSAGES,
   ProviderError,
+  type AudioLookup,
   type BotPhase,
   type FoundAudio,
   type MeetingBotProvider,
@@ -488,22 +489,25 @@ async function findAudio(o: {
   externalId: string;
   apiKey: string;
   fetcher?: typeof fetch;
-}): Promise<FoundAudio | null> {
+}): Promise<AudioLookup> {
   const go = o.fetcher ?? fetch;
+  // Nothing was learned, so nothing is claimed: everRecorded stays false only when the service
+  // actually answered and said there was no recording.
+  const unknown: AudioLookup = { audio: null, everRecorded: true };
   let res: Response;
   try {
     res = await go(`${BASE}/api/v1/bot/${encodeURIComponent(o.externalId)}/`, {
       headers: { Authorization: `Token ${o.apiKey}` },
     });
   } catch {
-    return null;
+    return unknown;
   }
   if (!res.ok) {
     await logRefusal('handing over the recording', res);
-    return null;
+    return unknown;
   }
   const answer = (await res.json().catch(() => null)) as { recordings?: unknown } | null;
-  if (!answer) return null;
+  if (!answer) return unknown;
   return audioFromBot(answer);
 }
 
@@ -520,8 +524,12 @@ async function findAudio(o: {
  * could be hundreds of megabytes, which would not fit our bucket and would not finish inside the
  * time a server function gets. Failing with a plain message is the better outcome.
  */
-export function audioFromBot(bot: { recordings?: unknown }): FoundAudio | null {
+export function audioFromBot(bot: { recordings?: unknown }): AudioLookup {
   const recordings = Array.isArray(bot.recordings) ? bot.recordings : [];
+  // NO RECORDINGS AT ALL is the shape of a bot that sat in the waiting room until the call ended
+  // around it. Seen for real on 2026-11-30: status_changes went joining_call, in_waiting_room,
+  // call_ended, done, and `recordings` was an empty list.
+  const everRecorded = recordings.length > 0;
   for (const recording of recordings) {
     const row = recording as {
       media_shortcuts?: Record<string, unknown>;
@@ -544,10 +552,10 @@ export function audioFromBot(bot: { recordings?: unknown }): FoundAudio | null {
       // A shortcut with no format we know is skipped rather than guessed at. `raw` lands here on
       // purpose: their pages never say what container it is, and Gyan never asks for it.
       if (!contentType) continue;
-      return { url, contentType, seconds: lengthOf(row) };
+      return { audio: { url, contentType, seconds: lengthOf(row) }, everRecorded };
     }
   }
-  return null;
+  return { audio: null, everRecorded };
 }
 
 /** How long the recording is, when the two timestamps are both there. */

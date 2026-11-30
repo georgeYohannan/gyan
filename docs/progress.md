@@ -32,3 +32,7 @@
   `exclude_host`, which the bot service requires and documents nowhere. Fixed and pinned by a
   test. A refusal by the bot service now answers 502 rather than 500, so it stops reading as a
   Gyan crash.
+- 2026-11-30: A bot nobody admits now says so. "The call finished but Gyan could not get the
+  recording" was shown for a bot that sat in the waiting room until the call ended, which is a
+  different thing and the only one the person can act on. The provider now reports whether there
+  was ever a recording at all.

@@ -327,6 +327,16 @@ required. Fixed, and pinned by a test so it cannot be dropped again.
 **The key is never in that log.** It travels in the request Gyan sends, never in the reply Recall
 sends back, so the log line is safe to paste to me.
 
+#### If the note fails saying nobody let Gyan in
+
+That is not a bug. The bot reached the waiting room, nobody admitted it, and the call ended around
+it. Recall's record of such a bot goes `joining_call → in_waiting_room → call_ended → done` with an
+empty list of recordings, and Gyan now says so in those words.
+
+**Watch out for two bots with nearly the same name.** If a test bot was sent by hand as well as by
+Gyan, the admit box shows both, and admitting the wrong one leaves Gyan's own bot waiting outside.
+Gyan's bot is the one with your name in brackets: **gyan Notetaker (Your Name)**.
+
 #### A free check that the key and the region are right
 
 This asks Recall for a list of your bots. It sends no bot and costs nothing. Run it in your

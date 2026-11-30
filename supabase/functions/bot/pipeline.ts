@@ -199,10 +199,15 @@ export async function runBotRecording(o: RecordingOptions): Promise<RecordingRes
     apiKey: o.apiKey,
     fetcher: o.fetcher,
   });
-  if (!found) {
-    await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: BOT_MESSAGES.noAudio });
-    return { ok: false, message: BOT_MESSAGES.noAudio };
+  if (!found.audio) {
+    // Two different failures, and the person is owed the right one. A bot that never recorded was
+    // never let in; saying "could not get the recording" sends somebody hunting for a bug in Gyan
+    // when all that happened is that nobody pressed Admit.
+    const reason = found.everRecorded ? BOT_MESSAGES.noAudio : BOT_MESSAGES.neverAdmitted;
+    await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: reason });
+    return { ok: false, message: reason };
   }
+  const audio = found.audio;
 
   const path = `${o.accountId}/${o.noteId}/${RECORDING_FILE_NAME}`;
   // Built from two ids, so it cannot be wrong -- and checked anyway, because the check costs
@@ -213,18 +218,18 @@ export async function runBotRecording(o: RecordingOptions): Promise<RecordingRes
   }
 
   const go = o.fetcher ?? fetch;
-  let audio: ArrayBuffer;
+  let bytes: ArrayBuffer;
   try {
     // The link is pre-signed by the service and must be fetched WITHOUT our key on it.
-    const res = await go(found.url);
+    const res = await go(audio.url);
     if (!res.ok) throw new Error('download_failed');
-    audio = await res.arrayBuffer();
+    bytes = await res.arrayBuffer();
   } catch {
     await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: BOT_MESSAGES.noAudio });
     return { ok: false, message: BOT_MESSAGES.noAudio };
   }
 
-  const uploaded = await o.files.upload(path, audio, found.contentType);
+  const uploaded = await o.files.upload(path, bytes, audio.contentType);
   if (uploaded.error) {
     // The commonest reason is the bucket's 50 MB limit, which a very long call can pass.
     const message =
@@ -233,7 +238,7 @@ export async function runBotRecording(o: RecordingOptions): Promise<RecordingRes
     return { ok: false, message };
   }
 
-  const seconds = found.seconds ?? o.fallbackSeconds ?? 0;
+  const seconds = audio.seconds ?? o.fallbackSeconds ?? 0;
   const ready = await o.db.rpc('bot_recording_ready', {
     p_meeting_id: o.noteId,
     p_file_path: path,

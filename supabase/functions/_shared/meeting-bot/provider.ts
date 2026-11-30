@@ -87,6 +87,20 @@ export type FoundAudio = {
   seconds: number | null;
 };
 
+/**
+ * The answer to "where is the recording?".
+ *
+ * There are TWO ways to have no audio and they are not the same thing to the person waiting:
+ * the bot recorded and Gyan could not fetch it, or the bot never recorded at all because nobody
+ * admitted it. Saying "could not get the recording" for the second is a lie that sends somebody
+ * looking for a bug in Gyan. Found out the hard way on 2026-11-30.
+ */
+export type AudioLookup = {
+  audio: FoundAudio | null;
+  /** False when the bot sat in the waiting room and the call ended around it. */
+  everRecorded: boolean;
+};
+
 export type MeetingBotProvider = {
   /** Goes in ai_usage.provider, so the admin page can see who was paid. */
   readonly name: string;
@@ -104,8 +118,8 @@ export type MeetingBotProvider = {
    * check out, and the caller then does nothing at all.
    */
   verifyEvent(o: { headers: Headers; rawBody: string; secret: string; now?: Date }): Promise<ProviderEvent | null>;
-  /** Where to fetch the finished audio. Null when there is none to be had. */
-  findAudio(o: { externalId: string; apiKey: string; fetcher?: typeof fetch }): Promise<FoundAudio | null>;
+  /** Where to fetch the finished audio, and whether there was ever a recording at all. */
+  findAudio(o: { externalId: string; apiKey: string; fetcher?: typeof fetch }): Promise<AudioLookup>;
   /** Delete the service's own copy of the recording, now that Gyan has its own. */
   deleteRecording(o: { externalId: string; apiKey: string; fetcher?: typeof fetch }): Promise<void>;
 };
@@ -138,6 +152,8 @@ export const BOT_MESSAGES = {
   couldNotStart: 'Gyan could not send a bot to that call just now. Please try again.',
   couldNotStop: 'Gyan could not reach the bot to stop it. It will leave by itself when the call ends.',
   noAudio: 'The call finished but Gyan could not get the recording.',
+  neverAdmitted:
+    'Nobody let Gyan into the meeting, so there was nothing to record. Somebody already in the call has to admit it from the waiting room.',
   tooLong: 'That call was longer than your plan allows for one note.',
   notFound: 'Gyan could not find that bot.',
   alreadyFinished: 'That bot has already finished.',

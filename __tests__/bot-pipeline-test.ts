@@ -9,6 +9,7 @@
  * 2026-11-20. See __mocks__/supabase-answer.ts.
  */
 import { answer } from '../__mocks__/supabase-answer';
+import { BOT_MESSAGES } from '../supabase/functions/_shared/meeting-bot/provider';
 import { costFor, messageForCode, runBotRecording, runStartBot, statusForCode } from '../supabase/functions/bot/pipeline';
 import type { MeetingBotProvider } from '../supabase/functions/_shared/meeting-bot/provider';
 import { ProviderError } from '../supabase/functions/_shared/meeting-bot/provider';
@@ -40,7 +41,10 @@ function fakeProvider(over: Partial<MeetingBotProvider> = {}): MeetingBotProvide
     startBot: async () => ({ externalId: 'bot-1' }),
     stopBot: async () => undefined,
     verifyEvent: async () => ({ kind: 'ignore', why: 'not used here' }),
-    findAudio: async () => ({ url: 'https://files.example/a', contentType: 'audio/mpeg', seconds: 600 }),
+    findAudio: async () => ({
+      audio: { url: 'https://files.example/a', contentType: 'audio/mpeg', seconds: 600 },
+      everRecorded: true,
+    }),
     deleteRecording: async () => undefined,
     ...over,
   };
@@ -312,10 +316,32 @@ describe('taking in the recording', () => {
       ...options(),
       db,
       files: f.files,
-      provider: fakeProvider({ findAudio: async () => null }),
+      provider: fakeProvider({ findAudio: async () => ({ audio: null, everRecorded: true }) }),
     });
     expect(result.ok).toBe(false);
     expect(calls.map((c) => c.name)).toEqual(['fail_bot']);
+    expect(f.uploads).toEqual([]);
+    // It DID record, so the reason is about the recording.
+    expect(calls[0].args.p_reason).toBe(BOT_MESSAGES.noAudio);
+  });
+
+  test('A BOT NOBODY LET IN says exactly that, and does not blame the recording', async () => {
+    // The real failure of 2026-11-30: the bot sat in the waiting room, the call ended around it,
+    // and the note said "could not get the recording" -- which sent somebody looking for a bug in
+    // Gyan when all that had happened is that nobody pressed Admit.
+    const { db, calls } = fakeDb();
+    const f = files();
+    const result = await runBotRecording({
+      ...options(),
+      db,
+      files: f.files,
+      provider: fakeProvider({ findAudio: async () => ({ audio: null, everRecorded: false }) }),
+    });
+    if (result.ok) throw new Error('the note should have failed');
+    expect(result.message).toBe(BOT_MESSAGES.neverAdmitted);
+    expect(calls[0].args.p_reason).toBe(BOT_MESSAGES.neverAdmitted);
+    // Says what to do differently, which "could not get the recording" never did.
+    expect(result.message).toMatch(/waiting room/i);
     expect(f.uploads).toEqual([]);
   });
 
@@ -389,7 +415,10 @@ describe('taking in the recording', () => {
       db,
       files: f.files,
       provider: fakeProvider({
-        findAudio: async () => ({ url: 'https://files.example/a', contentType: 'audio/mpeg', seconds: null }),
+        findAudio: async () => ({
+          audio: { url: 'https://files.example/a', contentType: 'audio/mpeg', seconds: null },
+          everRecorded: true,
+        }),
       }),
     });
     expect(calls.find((c) => c.name === 'bot_recording_ready')?.args.p_recording_seconds).toBe(300);
@@ -421,7 +450,10 @@ describe('a recording of unknown length still costs what it cost', () => {
       db,
       files: uploaded,
       provider: fakeProvider({
-        findAudio: async () => ({ url: 'https://files.example/a', contentType: 'audio/mpeg', seconds: null }),
+        findAudio: async () => ({
+          audio: { url: 'https://files.example/a', contentType: 'audio/mpeg', seconds: null },
+          everRecorded: true,
+        }),
       }),
       noteId: NOTE,
       accountId: ACCOUNT,
