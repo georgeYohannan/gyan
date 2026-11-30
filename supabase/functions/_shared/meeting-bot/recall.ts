@@ -97,10 +97,11 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
       // If a recording ever comes back with a video artifact anyway, nothing breaks -- findAudio
       // below only ever takes audio.
       video_mixed_mp4: null,
-      // NO `transcript` FIELD AT ALL. Their transcription is opt-in and costs $0.15 an hour;
-      // Deepgram already does that job and Gyan already pays for it. Leaving this out is what
-      // makes sure the recording never goes through a second speech service.
-      transcript: null,
+      // NO `transcript` FIELD AT ALL, which is what the key being absent below means. Their
+      // transcription is opt-in and costs $0.15 an hour; Deepgram already does that job and Gyan
+      // already pays for it. Their schema defaults this to null, so leaving the key out is what
+      // makes sure the recording never goes through a second speech service. It used to be sent
+      // as an explicit null, which their schema allows but their pages never show (2026-11-30).
       // Their copy is deleted by Gyan within seconds of storing its own. This is the backstop if
       // that delete ever fails. The founder chose 24 hours on 2026-11-25. Omitting the field would
       // mean "keep it indefinitely", which is their default since June 2025.
@@ -140,6 +141,7 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
   }
 
   if (!res.ok) {
+    await logRefusal('sending a bot', res);
     // 507 means their pool of ready bots is empty just now, which is worth trying again for.
     throw new ProviderError(messageForStartStatus(res.status), res.status === 507 || res.status >= 500);
   }
@@ -151,6 +153,27 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
   return { externalId: answer.id };
 }
 
+/**
+ * THE SERVICE'S OWN WORDS, into the function log and nowhere else.
+ *
+ * Without this the only thing anybody ever sees is Gyan's polite sentence, so a refusal that
+ * really means "your balance is empty" or "that field is not allowed" is indistinguishable from a
+ * bad meeting link -- which is exactly how an hour was lost on 2026-11-30. The body goes to the
+ * log and never to a screen: it is their wording, not Gyan's, and the person in the app cannot act
+ * on it anyway. The key travels in the REQUEST, never in the reply, so there is nothing secret in
+ * what is written down. Truncated, because an error page from whatever sits in front of their API
+ * can be a whole page of HTML.
+ */
+async function logRefusal(what: string, res: Response): Promise<void> {
+  let body = '(no body)';
+  try {
+    body = (await res.text()).slice(0, 400) || '(empty body)';
+  } catch {
+    // Nothing to add; the status is still worth having.
+  }
+  console.error(`bot service refused ${what}: HTTP ${res.status} ${body}`);
+}
+
 /** Plain words for a refusal, with no code in them for anybody to argue about. */
 export function messageForStartStatus(status: number): string {
   if (status === 401 || status === 403) {
@@ -159,6 +182,11 @@ export function messageForStartStatus(status: number): string {
   }
   if (status === 400 || status === 422) {
     return 'Gyan could not join that call. Check the link is the whole invitation link and that the meeting has not been cancelled.';
+  }
+  if (status === 402) {
+    // Gyan's account at the bot service is out of credit. That is ours to fix and theirs to wait
+    // for, so the message says nothing about billing -- the log line above names it exactly.
+    return BOT_MESSAGES.couldNotStart;
   }
   if (status === 429) {
     return 'Gyan is sending a lot of bots just now. Please try again in a minute.';
@@ -184,6 +212,7 @@ async function stopBot(o: { externalId: string; apiKey: string; fetcher?: typeof
   }
   // 400 here usually means the bot has already gone, which is the outcome being asked for.
   if (!res.ok && res.status !== 400 && res.status !== 404) {
+    await logRefusal('stopping a bot', res);
     throw new ProviderError(BOT_MESSAGES.couldNotStop, res.status >= 500);
   }
 }
@@ -463,7 +492,10 @@ async function findAudio(o: {
   } catch {
     return null;
   }
-  if (!res.ok) return null;
+  if (!res.ok) {
+    await logRefusal('handing over the recording', res);
+    return null;
+  }
   const answer = (await res.json().catch(() => null)) as { recordings?: unknown } | null;
   if (!answer) return null;
   return audioFromBot(answer);
@@ -543,6 +575,7 @@ async function deleteRecording(o: {
   });
   // 409 means there was nothing left to delete, which is the outcome being asked for.
   if (!res.ok && res.status !== 404 && res.status !== 409) {
+    await logRefusal('deleting its copy of the recording', res);
     throw new ProviderError('Gyan could not delete its copy of the recording at the bot service.');
   }
 }

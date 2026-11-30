@@ -62,7 +62,9 @@ describe('sending a bot', () => {
     // Not merely absent: explicitly null, because video is on by default at the service.
     expect(sent.recording_config.video_mixed_mp4).toBeNull();
     // THE IMPORTANT ONE. Their transcription costs $0.15 an hour and Gyan does not want it.
-    expect(sent.recording_config.transcript).toBeNull();
+    // The key is ABSENT rather than null: their schema defaults it to null, and sending an
+    // explicit null is a shape their own pages never show (2026-11-30).
+    expect(Object.keys(sent.recording_config)).not.toContain('transcript');
   });
 
   test('tells the service to delete its own copy after a day', async () => {

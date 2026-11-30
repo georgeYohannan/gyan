@@ -295,6 +295,48 @@ This is the one that spends money — a few pence.
 28. Go to **Settings → Plan and usage**. **Meeting bot hours this month** should have gone up by
     about the length of your call.
 
+### If it says "Gyan could not join that call"
+
+That sentence means **Recall refused the request before any call was joined.** It is not proof
+that the link is wrong, and it is not proof that the meeting ended. Recall sent back a reason and,
+until 2026-11-30, Gyan threw that reason away and showed you a guess. It no longer does: the
+reason now goes into the function log, in Recall's own words.
+
+To read it:
+
+1. Deploy the fixed function: `supabase functions deploy bot`
+2. Try the meeting link again, so it fails once more with the logging in place.
+3. Open **Supabase dashboard → Edge Functions → bot → Logs**.
+4. Look for a line beginning **`bot service refused sending a bot: HTTP`**. Everything after the
+   number is Recall's own wording.
+
+The log line is the whole answer. Some of what it may say:
+
+| What the log says | What it means |
+|---|---|
+| `HTTP 402` | Recall's balance is empty. Add a card — step 3b. |
+| `HTTP 401` | The key is wrong, missing, or from a different region. Step 2. |
+| `HTTP 400` and a field name | Gyan is sending Recall something it does not accept. Mine to fix — send me the line. |
+| `HTTP 507` | Recall has no bot free this second. Try again. |
+
+**The key is never in that log.** It travels in the request Gyan sends, never in the reply Recall
+sends back, so the log line is safe to paste to me.
+
+#### A free check that the key and the region are right
+
+This asks Recall for a list of your bots. It sends no bot and costs nothing. Run it in your
+terminal, in the gyan folder:
+
+```bash
+KEY=$(grep -m1 '^EXPO_RECALL_KEY=' .env.local | cut -d= -f2- | tr -d '\r\"')
+curl -s -o /dev/null -w 'HTTP %{http_code}\n' \
+  -H "Authorization: Token $KEY" \
+  'https://us-west-2.recall.ai/api/v1/bot/?limit=1'
+```
+
+**HTTP 200** means the key is good and the region is right. **HTTP 401** means one of those two is
+wrong. The command prints only the number, never the key.
+
 ### Things worth trying once each
 
 29. **Send a bot and never let it in.** After ten minutes it gives up, and the note ends as
