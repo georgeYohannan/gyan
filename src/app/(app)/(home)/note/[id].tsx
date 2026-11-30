@@ -824,11 +824,13 @@ function TranscriptTab({
     const text =
       note.status === 'Uploading'
         ? 'Your file is still on its way.'
-        : note.status === 'Queued'
-          ? 'Your note is waiting for its turn.'
-          : note.status === 'Summarizing'
-            ? 'The words are being read for the summary.'
-            : 'Gyan is turning the talking into text. This usually takes a minute or two.';
+        : note.status === 'Getting the recording'
+          ? 'Your call has ended. Gyan is collecting the recording, then it writes down the talking.'
+          : note.status === 'Queued'
+            ? 'Your note is waiting for its turn.'
+            : note.status === 'Summarizing'
+              ? 'The words are being read for the summary.'
+              : 'Gyan is turning the talking into text. This usually takes a minute or two.';
     return (
       <GlassPanel accessibilityLabel={`Transcript is not ready. Status: ${note.status}`}>
         <Heading level={3}>No transcript yet</Heading>

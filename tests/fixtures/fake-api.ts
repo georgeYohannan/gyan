@@ -501,6 +501,9 @@ export const DEFAULTS: FakeData = {
     { phase: 'joining', status: 'joining' },
     { phase: 'waiting', status: 'waiting' },
     { phase: 'recording', status: 'recording' },
+    // The call has ended and the service is handing the audio over. Its own status since
+    // 2026-11-30; it used to be shown as Recording, on a call that had already finished.
+    { phase: 'processing', status: 'processing' },
     { phase: 'ready', status: 'ready' },
   ],
   // Keep notes for ever, summaries allowed in email, and the 30 minutes the founder chose.

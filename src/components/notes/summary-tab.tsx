@@ -191,11 +191,13 @@ export function SummaryTab({
             ? 'Gyan is waiting to be let into the call. Nothing is recorded until somebody admits it.'
             : note.status === 'Recording'
               ? 'Gyan is in the call. The summary is written when the call ends.'
-              : note.status === 'Queued'
-                ? 'Your note is waiting for its turn.'
-                : note.status === 'Transcribing'
-                  ? 'Gyan is turning the talking into text first.'
-                  : 'Gyan is reading your note and writing the summary. This usually takes less than a minute.';
+              : note.status === 'Getting the recording'
+                ? 'Your call has ended. Gyan is collecting the recording, then it writes the summary.'
+                : note.status === 'Queued'
+                  ? 'Your note is waiting for its turn.'
+                  : note.status === 'Transcribing'
+                    ? 'Gyan is turning the talking into text first.'
+                    : 'Gyan is reading your note and writing the summary. This usually takes less than a minute.';
     const stuck = note.status === 'Summarizing' && waitedLong;
     return (
       <GlassPanel accessibilityLabel={`Summary is not ready. Status: ${note.status}`}>

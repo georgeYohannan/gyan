@@ -82,6 +82,7 @@ const STATUS_TO_DB: Record<Status, string> = {
   Joining: 'joining',
   'In waiting room': 'waiting',
   Recording: 'recording',
+  'Getting the recording': 'processing',
   Queued: 'queued',
   Transcribing: 'transcribing',
   Summarizing: 'summarizing',

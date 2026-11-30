@@ -285,6 +285,23 @@ test('while recording, the note says it is in the call and offers to stop', asyn
   await expect(byId(page, 'note-bot-stop')).toBeVisible();
 });
 
+test('AFTER THE CALL ENDS it says Getting the recording, not Recording', async ({ page }) => {
+  // The founder watched a finished call say "Recording" on 2026-11-30 and reasonably thought
+  // something was stuck. The bot is handing the audio over; nobody is being recorded.
+  await installFakes(page, {
+    ...ON,
+    notes: botNote('processing'),
+    botPhases: [{ phase: 'processing', status: 'processing' }],
+  });
+  await signIn(page);
+  await gotoApp(page, '/note/77777777-7777-4777-8777-777777777777');
+
+  await expect(page.getByLabel('Status: Getting the recording', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Status: Recording', { exact: true })).toBeHidden();
+  // The call is over, so there is nothing left to stop.
+  await expect(byId(page, 'note-bot-stop')).toBeHidden();
+});
+
 test('and the note really does move on by itself, without being reloaded', async ({ page }) => {
   // Only the END is asserted, because the states in between go past on their own. What this
   // proves is the thing that matters: nobody has to press anything for a note to finish.
@@ -295,6 +312,7 @@ test('and the note really does move on by itself, without being reloaded', async
       { phase: 'joining', status: 'joining' },
       { phase: 'waiting', status: 'waiting' },
       { phase: 'recording', status: 'recording' },
+      { phase: 'processing', status: 'processing' },
       { phase: 'ready', status: 'ready' },
     ],
   });
@@ -451,6 +469,30 @@ for (const size of [PHONE, DESKTOP]) {
     await gotoApp(page, '/note/77777777-7777-4777-8777-777777777777');
 
     await expect(byId(page, 'note-bot-live')).toBeVisible();
+    await expectNoSideScroll(page);
+  });
+
+  test(`and the longest status word fits at ${size.width} pixels`, async ({ page }) => {
+    // "Getting the recording" is the longest of the ten status words by some way, and it lands
+    // on a note row and a note page beside a title. A badge that wraps or pushes the page
+    // sideways would be a worse problem than the wrong word it replaced.
+    await page.setViewportSize(size);
+    await installFakes(page, {
+      ...ON,
+      notes: [
+        { ...noteRow({ id: '77777777-7777-4777-8777-777777777777', title: null, status: 'processing' }), source: 'bot' },
+      ],
+      botPhases: [{ phase: 'processing', status: 'processing' }],
+    });
+    await signIn(page);
+
+    // On Home, beside a title.
+    await expect(page.getByLabel('Status: Getting the recording', { exact: true }).first()).toBeVisible();
+    await expectNoSideScroll(page);
+
+    // And on the note itself.
+    await gotoApp(page, '/note/77777777-7777-4777-8777-777777777777');
+    await expect(page.getByLabel('Status: Getting the recording', { exact: true })).toBeVisible();
     await expectNoSideScroll(page);
   });
 }

@@ -42,7 +42,9 @@ export const PHASE_LABEL: Record<BotPhase, string> = {
   joining: 'Joining',
   waiting: 'In waiting room',
   recording: 'Recording',
-  processing: 'Recording',
+  // Its own word since 2026-11-30. The call has ended and the service is handing the audio over,
+  // which is not the same thing as still recording somebody.
+  processing: 'Getting the recording',
   ready: 'Ready',
   failed: 'Failed',
 };

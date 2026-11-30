@@ -14,12 +14,17 @@ import { Body } from './body';
  *
  * "In waiting room" is three words rather than one because it is the one state where the person
  * has something to DO: go and let the bot in.
+ *
+ * "Getting the recording" is the stretch after a call has ended, while the bot service puts the
+ * audio together and hands it over. It was shown as "Recording" until 2026-11-30, which told
+ * somebody their finished call was still being recorded.
  */
 export const STATUSES = [
   'Uploading',
   'Joining',
   'In waiting room',
   'Recording',
+  'Getting the recording',
   'Queued',
   'Transcribing',
   'Summarizing',
@@ -35,6 +40,7 @@ const look: Record<Status, { fill: string; border: string; text: 'text' | 'link'
   Joining: { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   'In waiting room': { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   Recording: { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
+  'Getting the recording': { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   Queued: { fill: Colors.glass, border: Colors.glassBorder, text: 'text' },
   Transcribing: { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   Summarizing: { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
@@ -55,6 +61,7 @@ export const WORKING_STATUSES: readonly Status[] = [
   'Joining',
   'In waiting room',
   'Recording',
+  'Getting the recording',
   'Queued',
   'Transcribing',
   'Summarizing',

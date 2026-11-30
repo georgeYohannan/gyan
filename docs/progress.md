@@ -44,3 +44,5 @@
   "Transcribe again as..." under the transcript listens again in a language you name. Gyan now
   offers 25 languages rather than 16, including nine Indian ones, and says "Spoken language:
   English" rather than "en". Transcribing again costs money but does not count a second meeting.
+- 2026-11-30: A finished call no longer says "Recording". The stretch where the bot hands the
+  audio over has its own status, "Getting the recording", in the badge, on both tabs and in Help.
