@@ -28,3 +28,7 @@
   function log (never to a screen, and the key is never in them), `transcript` is omitted rather
   than sent as an explicit null, and 402 is named as "out of credit". `docs/testing/prompt-14.md`
   gained a section on reading that log, plus a free check that the key and region are right.
+- 2026-11-30: Found why every bot was refused. The chat notice's `on_participant_join` needs
+  `exclude_host`, which the bot service requires and documents nowhere. Fixed and pinned by a
+  test. A refusal by the bot service now answers 502 rather than 500, so it stops reading as a
+  Gyan crash.

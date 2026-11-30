@@ -202,6 +202,8 @@ describe('which answer the app gets', () => {
     ['limit_reached', 402],
     ['bad_platform', 400],
     ['no_consent', 400],
+    // The bot service refusing is not Gyan crashing, and the status says so.
+    ['provider_refused', 502],
     ['something_else', 500],
   ])('%s answers %i', (code, status) => {
     expect(statusForCode(code)).toBe(status);

@@ -85,6 +85,10 @@ export function statusForCode(code: string): number {
     return 402;
   }
   if (code.includes('bad_platform') || code.includes('bad_request') || code.includes('no_consent')) return 400;
+  // The bot service said no. That is not Gyan failing, and a 500 in the log made it look like a
+  // crash for a whole evening on 2026-11-30. 502 is what "the thing behind me refused" means, and
+  // the reason itself is in the function log beside it.
+  if (code.includes('provider_refused')) return 502;
   return 500;
 }
 

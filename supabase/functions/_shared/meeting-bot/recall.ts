@@ -117,7 +117,13 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
       on_bot_join: { send_to: 'everyone', message: request.consentMessage },
       // Recall warns that somebody who joins AFTER the first message never sees it. So it is said
       // again to each person who arrives.
-      on_participant_join: { message: request.consentMessage },
+      //
+      // `exclude_host` is REQUIRED here, which their documentation does not say anywhere: it is
+      // listed as an ordinary parameter beside `message`, and leaving it out gets the whole
+      // request refused with 400 `{"chat":{"on_participant_join":{"exclude_host":["This field is
+      // required."]}}}`. Found the hard way on 2026-11-30. False, because the host is a person in
+      // the meeting like any other and is owed the same notice.
+      on_participant_join: { message: request.consentMessage, exclude_host: false },
     },
   };
 

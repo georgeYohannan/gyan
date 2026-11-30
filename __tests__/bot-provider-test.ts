@@ -95,7 +95,13 @@ describe('sending a bot', () => {
     const sent = JSON.parse(String(calls[0].init?.body));
     expect(sent.chat.on_bot_join).toEqual({ send_to: 'everyone', message: request.consentMessage });
     // Somebody who joins after the first message never sees it, so it is said again.
-    expect(sent.chat.on_participant_join).toEqual({ message: request.consentMessage });
+    // `exclude_host` is REQUIRED by the service and documented nowhere. Omitting it had every
+    // single bot refused with a 400 until 2026-11-30, so this assertion is the thing that stops
+    // it being quietly dropped again. False: the host is owed the notice like everybody else.
+    expect(sent.chat.on_participant_join).toEqual({
+      message: request.consentMessage,
+      exclude_host: false,
+    });
   });
 
   test('carries the note id, so an event can be matched before the bot has an id of its own', async () => {

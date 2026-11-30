@@ -319,6 +319,11 @@ The log line is the whole answer. Some of what it may say:
 | `HTTP 400` and a field name | Gyan is sending Recall something it does not accept. Mine to fix — send me the line. |
 | `HTTP 507` | Recall has no bot free this second. Try again. |
 
+**Found this way on 2026-11-30:** every bot was refused with
+`{"chat":{"on_participant_join":{"exclude_host":["This field is required."]}}}`. Recall's own
+documentation lists `exclude_host` as an ordinary optional parameter and never says it is
+required. Fixed, and pinned by a test so it cannot be dropped again.
+
 **The key is never in that log.** It travels in the request Gyan sends, never in the reply Recall
 sends back, so the log line is safe to paste to me.
 
