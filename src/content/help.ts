@@ -401,19 +401,24 @@ export const HELP: Record<string, HelpEntry> = {
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        source: require('../../docs/help/images/record-meeting-silent-390.png'),
-        alt: 'The Record meeting screen on a phone when Gyan is not hearing anything, in a glass panel headed Not recording yet. Two rows of sixteen small grey blocks are labelled You and The meeting, both unlit, with no Heard beside either. A red line reads Gyan cannot hear anything yet. Say something, and make sure the call is not muted. Then press Check again. Under it a blue Check again button and a glass Stop sharing button. There is no timer, because nothing is being recorded.',
+        source: require('../../docs/help/images/record-meeting-listening-390.png'),
+        alt: 'The Record meeting screen on a phone while Gyan listens, in a glass panel headed Listening. Two rows of sixteen small blocks are labelled You and The meeting. One block of the You row is lit blue, the rest are grey, and neither row is marked Heard yet. Under them a line reads Say something, and make sure the call is not muted. Gyan starts the timer once it can hear you both. There is no timer and no Stop button, because nothing is being recorded.',
       },
-      // TWO PICTURES ARE MISSING HERE, DELIBERATELY: a recording in progress, at both widths.
-      //
-      // They cannot be taken on a machine whose test browser produces no sound. Chromium's fake
-      // audio device is not dependable -- it was measured working earlier on this project's own
-      // machine (a captured tab read 0.477) and silent later the same day with nothing changed --
-      // and without sound the app correctly refuses to start recording, so there is nothing to
-      // photograph. The generator for them is in tests/screenshots.spec.ts and skips itself when
-      // the browser is silent, so `npm run e2e:shots` makes them the moment it can. Adding a
-      // blank placeholder instead was the alternative and was turned down: a picture that shows
-      // nothing teaches somebody nothing, and it would have looked finished.
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-silent-390.png'),
+        alt: 'The same panel on a phone when the meeting tab is silent, now headed Not recording yet. The You meter has one block lit blue and is marked Heard in green; The meeting meter is entirely grey with no Heard beside it. A red line reads Gyan can hear you, but nothing from the meeting tab. Check the call is not muted, and that you shared the meeting\u2019s tab and not this one. Under it a blue Check again button and a glass Stop sharing button. There is no timer, because nothing is being recorded.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-recording-390.png'),
+        alt: 'A recording in progress on a phone. A small burnt orange dot sits beside 0:05, set large in the heading typeface. Below it two meters: You, with nine of its sixteen blocks lit blue and the word Heard in green at the right, and The meeting, unlit at this instant but also marked Heard because sound has arrived from it. Then a quiet line reading Saved so far: 0:05, an orange Stop recording button, a glass Tell the meeting button, and a line saying Tell the meeting copies one sentence you can paste into the meeting chat.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-recording-1280.png'),
+        alt: 'The same recording on a wide web window, with the navigation as a sidebar on the left. Both meters are lit blue across nine of their sixteen blocks and both are marked Heard in green, so sound is arriving from the microphone and the meeting at once. The Stop recording and Tell the meeting buttons sit side by side at the width of their own words rather than stretched across the page.',
+      },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-meeting-unfinished-390.png'),

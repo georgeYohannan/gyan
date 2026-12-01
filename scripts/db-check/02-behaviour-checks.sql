@@ -1205,3 +1205,91 @@ begin
   end if;
 end $$;
 reset role;
+
+\echo '--- 23. a browser recording really goes through the pipeline (prompt 14.6 fix) ---'
+-- THE CHECK THAT WAS MISSING, and the reason the founder found this instead of a test.
+--
+-- Section 22 proves a joined recording reaches Queued, "exactly like an upload", and stops
+-- there. It never asked the next question: is it then TREATED like one? It was not --
+-- claim_transcription keeps its own list of which sources have audio and 'browser' was not on
+-- it, so every browser recording sat at Queued for ever. The bot round made the same change to
+-- the same function and did write this check; this round did not.
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  note uuid := '99999999-0000-4000-8000-00000000aa01';
+  claimed record;
+begin
+  -- Section 22 left this note Queued with its joined file. Carry on from exactly there.
+  if (select status from public.meetings where id = note) <> 'queued' then
+    raise notice 'FAIL: the browser note is not queued, so this check cannot run';
+    return;
+  end if;
+
+  begin
+    select * into claimed from public.claim_transcription(note, person);
+    -- The joined file, inside this note's own folder and nowhere else.
+    if claimed.file_path like (a_account::text || '/' || note::text || '/%')
+       and claimed.account_id = a_account then
+      raise notice 'PASS: a browser recording can be transcribed like any other recording';
+    else
+      raise notice 'FAIL: the wrong file was handed to the transcriber (%)', claimed.file_path;
+    end if;
+  exception when sqlstate 'P0001' then
+    -- Reported and then stopped. Without the return, everything below runs against a note that
+    -- was never claimed and the whole file dies on the next call, which hides the one line that
+    -- says what actually went wrong.
+    raise notice 'FAIL: claim_transcription refuses a browser recording';
+    return;
+  end;
+
+  if (select status from public.meetings where id = note) = 'transcribing' then
+    raise notice 'PASS: and the note really moves on to Transcribing';
+  else
+    raise notice 'FAIL: the note did not move to Transcribing';
+  end if;
+
+  -- All the way to Ready, so nothing further down the line has its own source list either.
+  perform public.finish_transcription(note, 'en', 120, 0.01,
+    '[{"speaker":"Speaker 1","start_ms":0,"end_ms":2000,"text":"Hello from the browser."}]'::jsonb);
+  if (select status from public.meetings where id = note) = 'summarizing' then
+    raise notice 'PASS: a browser transcript is accepted and the note moves on to Summarizing';
+  else
+    raise notice 'FAIL: finish_transcription did not accept a browser recording (status is %)',
+      (select status from public.meetings where id = note);
+  end if;
+
+  -- AND IT COUNTS AS A MEETING, the same as an upload. Counted at Ready, so get it there.
+  perform public.claim_summary(note, person);
+  perform public.finish_summary(
+    note, 'en', 'Test web recording', 'An overview.',
+    '["A key point."]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 100, 0.02);
+  if (select status from public.meetings where id = note) = 'ready' then
+    raise notice 'PASS: a browser recording reaches Ready like any other note';
+  else
+    raise notice 'FAIL: a browser recording did not reach Ready (status is %)',
+      (select status from public.meetings where id = note);
+  end if;
+  if coalesce((select meetings_used from public.usage where account_id = a_account), 0) = 1 then
+    raise notice 'PASS: and it counts as exactly one meeting, the same as an upload';
+  else
+    raise notice 'FAIL: a browser recording counted % meetings',
+      coalesce((select meetings_used from public.usage where account_id = a_account), 0);
+  end if;
+
+  -- And "Transcribe again as..." works on one too, which copies the same source rule.
+  begin
+    perform public.retranscribe(note, person, 'Malayalam');
+    if (select spoken_language from public.meetings where id = note) = 'Malayalam'
+       and (select status from public.meetings where id = note) = 'transcribing' then
+      raise notice 'PASS: a browser recording can be transcribed again in a named language';
+    else
+      raise notice 'FAIL: retranscribe did not set the language it was asked for';
+    end if;
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: retranscribe refuses a browser recording';
+  end;
+end $$;
+reset role;

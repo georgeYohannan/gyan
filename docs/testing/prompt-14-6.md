@@ -182,25 +182,17 @@ capture another app's sound. Gyan says so on screen rather than letting you find
 
 ---
 
-## Two things the automatic tests could not cover on my machine
+## One thing worth knowing about the automatic tests
 
-Worth knowing before you read any "all tests pass" claim.
+Nine of the twenty browser scripts for this feature need the test browser to make a sound, and
+Chromium's fake microphone is not dependable: partway through building this it went silent, and
+those scripts **skipped themselves, saying so with the number they measured**, rather than
+passing quietly. After your machine restarted it came back and all twenty ran.
 
-1. **Nine of the twenty browser scripts for this feature skipped themselves**, not failed. They are
-   the ones that need the test browser to make a sound, and the test browser on this machine
-   stopped producing any audio partway through the work — measured working earlier in the day and
-   silent later, with no code changed. Without sound Gyan correctly refuses to record, so those
-   scripts cannot pass. They say so with the number they measured rather than quietly passing.
-   The eleven that need no sound ran: the consent gate, a tab shared without its audio, the
-   unsupported browser, the monthly limit, and finishing an interrupted recording. If you run
-   `npm run e2e` on a machine whose Chrome can make a noise, all twenty should run.
+If you ever see "skipped" against them, that is what it means. It is about the test browser, not
+about Gyan. The eleven that need no sound run everywhere.
 
-2. **Two help pictures are missing** — a recording in progress, at both widths — for the same
-   reason. `npm run e2e:shots` will make them the moment the test browser can produce sound. The
-   other eight, including both level meters and the silent-tab warning, are real.
-
-Neither of these says anything about whether the feature works on your machine. **Part 4 of this
-document is the real test**, and it is the one that matters.
+**Part 4 of this document is still the real test**, and it is the one that matters.
 
 ## If something goes wrong
 

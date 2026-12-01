@@ -66,20 +66,31 @@
   behind. One recording counts as **1 meeting**, the same as an upload, and **does not touch
   meeting bot hours**; your plan's longest-meeting limit stops it and writes up what it has rather
   than failing it. **1,825 unit tests, 121 live database checks (20 new) and 320 browser scripts
-  pass**. The browser scripts drive the **real** screen capture, the real mixing and the real
-  recorder rather than a stand-in — measured before being relied on. **Three things are honestly
-  not covered, and are written down rather than glossed:** the box the browser puts up asking which
-  tab to share is drawn outside the page, so no script and no screenshot can reach it; **nobody has
-  run this against a real two-person call**, so how well it tells speakers apart is the one result
-  the checklist asks you to fill in; and **nine of the twenty new browser scripts skipped rather
-  than ran**, because this machine's test browser stopped producing any sound partway through the
-  work — measured working earlier in the day and silent later with no code changed — and without
-  sound Gyan correctly refuses to record. They say so with the number they measured instead of
-  passing quietly, and the eleven that need no sound ran everywhere. Two help pictures are missing
-  for the same reason and are marked as missing rather than filled with a blank. Expect
+  pass**, with all twenty of the new browser scripts running. They drive the **real** screen
+  capture, the real mixing and the real recorder rather than a stand-in. **Two things are honestly
+  not covered:** the box the browser puts up asking which tab to share is drawn outside the page,
+  so no script and no screenshot can reach it, and **how well it tells speakers apart has not been
+  measured against a real call** — that is the one result the checklist asks you to fill in. Expect
   it worse than a bot's, because this is one mixed track rather than one stream per person. Three
   real bugs were found by the new tests before you ever saw them: a database call that applied
   cleanly and then refused every piece at runtime, a resumed recording that uploaded the same
   piece twice and so tripped the length limit early, and the screen ignoring the server's own
   verdict on that limit. Needs you to run `supabase db push` and
   `supabase functions deploy join-recording` — no new keys — see docs/testing/prompt-14-6.md.
+- 2026-12-01: **A browser recording could never be transcribed, and the founder found it on the
+  first real call.** Everything up to that point worked — the tab was recorded, the pieces were
+  joined, the note was made — and then it sat at **Queued** saying "waiting for its turn", which
+  was true and would have stayed true for ever. The door that starts a transcript keeps its own
+  list of which sources have audio, and `browser` was never added to it, so the note was refused
+  with "no audio" and pressing **Start now** failed the same way. One line in two database
+  functions; "Transcribe again as…" had the identical hole. **The test that would have caught it
+  is the one this round did not write**: yesterday's check ends at "the note is queued, exactly
+  like an upload" and stops there, where the meeting-bot round made the same change to the same
+  function and went on to check that a bot note can really be transcribed. That check now exists
+  for browser recordings and goes all the way to Ready, proving it counts as exactly one meeting
+  and can be transcribed again in a named language. Reverting the fix makes it fail. **127 live
+  database checks (6 new), 1,826 unit tests and all 20 browser scripts pass** — the nine that need
+  the test browser to make a sound ran this time, after the machine restarted, including the one
+  that drives the real screen capture end to end. The two help pictures that were missing for the
+  same reason are now generated and in the help. Needs you to run `supabase db push` again — no
+  function redeploy, no new keys.
