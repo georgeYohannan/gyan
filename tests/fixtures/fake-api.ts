@@ -154,6 +154,35 @@ export type FakeData = {
   /** A plain message stop_bot answers with instead of stopping. */
   botStopProblem?: string;
 
+  // --- recording a meeting from the browser (prompt 14.6) -------------------------------------
+  /**
+   * The longest one note may be, in minutes, as start_browser_recording hands it back.
+   *
+   * 60 is the Free plan's real number. A script that wants to watch the limit bite sets it to
+   * something small rather than waiting an hour.
+   */
+  recordMaxMinutes?: number;
+  /** A plain message start_browser_recording refuses with, such as the monthly limit. */
+  recordStartError?: string;
+  /** The answer record_recording_part gives: a number means "you have passed the limit". */
+  recordOverLimit?: number;
+  /** Makes join-recording answer "there was nothing to write up". */
+  recordNoParts?: boolean;
+  /** A plain message join-recording refuses with. */
+  recordJoinProblem?: string;
+  /**
+   * How many of the first piece uploads fail before one works.
+   *
+   * This is what an interrupted upload looks like from the app's side: the piece is kept on the
+   * computer and tried again, and the recording carries on regardless.
+   */
+  recordUploadFailures?: number;
+  /**
+   * Recordings left behind by a tab that closed, as browser_recordings hands them back. Drives
+   * the "Finish it" offer on Home.
+   */
+  unfinishedRecordings?: { meeting_id: string; parts_uploaded: number; seconds_recorded: number; title: string }[];
+
   /**
    * The words INSIDE a note, keyed by note id, for searching (prompt 12). A note that is not in
    * here is still searchable by its title, which is why every script written before prompt 12
@@ -506,6 +535,10 @@ export const DEFAULTS: FakeData = {
     { phase: 'processing', status: 'processing' },
     { phase: 'ready', status: 'ready' },
   ],
+  // Recording from the browser: the Free plan's real length limit, nothing left unfinished, and
+  // every upload working. A script turns each of those around one at a time.
+  recordMaxMinutes: 60,
+  unfinishedRecordings: [],
   // Keep notes for ever, summaries allowed in email, and the 30 minutes the founder chose.
   privacy: { retention_days: null, email_summaries: true, inactivity_minutes: 30 },
   // A believable few days of activity, all made up. Newest first, as the database returns it.
@@ -708,6 +741,8 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
    */
   let botNoteId = BOT_NOTE_ID;
   let botAsked = 0;
+  /** How many piece uploads have been refused so far, for driving an interrupted upload. */
+  let partUploadsFailed = 0;
   await page.route('**/functions/v1/**', async (route) => {
     const name = new URL(route.request().url()).pathname.split('/').pop() ?? '';
     let body: unknown;
@@ -718,6 +753,21 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     }
     recorder.functionCalls.push({ name, body });
     const status = data.functionStatus?.[name] ?? 202;
+
+    // JOINING A BROWSER RECORDING. The real function reads the pieces back out of the bucket
+    // with the service key and writes one file; here the pieces were only ever recorded by the
+    // fake storage route above, so this stands in for the joining and the note is simply queued.
+    if (name === 'join-recording') {
+      if (data.recordNoParts) {
+        return json(route, {
+          ok: false,
+          message:
+            'Gyan did not get any sound from that recording, so there is nothing to write up. Nothing has been counted against your plan.',
+        });
+      }
+      if (data.recordJoinProblem) return json(route, { ok: false, message: data.recordJoinProblem }, 502);
+      return json(route, { ok: true, seconds: 120, parts: 24 });
+    }
 
     // THE FAKE BOT SERVICE. No real bot is ever sent: the real server function never runs, and
     // the address these scripts talk to does not exist.
@@ -888,6 +938,17 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       return json(route, prefixes.map((name) => ({ name })));
     }
     recorder.uploads.push(path);
+
+    // AN INTERRUPTED UPLOAD. The first few goes at a piece of a recording fail, as they would on
+    // a connection that drops, and the app is expected to keep the piece, carry on recording and
+    // try again. Only pieces are failed, so nothing else in these scripts is affected.
+    if (path.includes('/parts/') && (data.recordUploadFailures ?? 0) > 0) {
+      partUploadsFailed++;
+      if (partUploadsFailed <= (data.recordUploadFailures ?? 0)) {
+        return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"offline"}' });
+      }
+    }
+
     return json(route, { Key: 'notes-files/fake' });
   });
 
@@ -910,6 +971,20 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       return route.fulfill({ status: 204, body: '' });
     }
 
+    // Recordings left behind by a tab that closed. The app asks for the row joined to its note,
+    // which is how it knows the title and that the note is still at Recording.
+    if (table === 'browser_recordings') {
+      const rows = (data.unfinishedRecordings ?? []).map((row) => ({
+        meeting_id: row.meeting_id,
+        parts_uploaded: row.parts_uploaded,
+        seconds_recorded: row.seconds_recorded,
+        created_at: '2026-11-30T09:00:00Z',
+        meetings: { title: row.title, status: 'recording' },
+      }));
+      recorder.searches.push({ name: table, body: url.search });
+      return json(route, wantsOne ? (rows[0] ?? null) : rows);
+    }
+
     if (table.startsWith('rpc/')) {
       const fn = table.replace('rpc/', '');
       let body: unknown;
@@ -917,6 +992,28 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         body = request.postDataJSON();
       } catch {
         body = undefined;
+      }
+
+      // --- recording a meeting from the browser (prompt 14.6) ---
+      if (fn === 'start_browser_recording') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.recordStartError) {
+          return json(route, { message: data.recordStartError, code: 'P0001' }, 400);
+        }
+        // Hands back the plan's length limit, exactly as the real function does, so the screen
+        // can count down to it without a second call.
+        return json(route, data.recordMaxMinutes ?? null);
+      }
+
+      if (fn === 'record_recording_part') {
+        recorder.functionCalls.push({ name: fn, body });
+        // A number means "this recording has passed the plan's limit"; null means carry on.
+        return json(route, data.recordOverLimit ?? null);
+      }
+
+      if (fn === 'finish_browser_recording' || fn === 'fail_browser_recording') {
+        recorder.functionCalls.push({ name: fn, body });
+        return json(route, null);
       }
 
       if (fn === 'get_recap_settings') {

@@ -225,3 +225,35 @@ describe('secrets safety', () => {
     expect(fs.existsSync(path.join(root, 'scripts/install-hooks.js'))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// EVERY SERVER FUNCTION IS LISTED IN config.toml, INCLUDING THE ONES ON THE DEFAULT.
+//
+// supabase/config.toml says that out loud in its own header comment, and the reason is given
+// there: a file that only named the exception would quietly widen a function the day somebody
+// copied the wrong block, and there would be nothing to read that said otherwise. It was a rule
+// kept by hand until prompt 14.6 added a function and nothing checked.
+// ---------------------------------------------------------------------------------------------
+describe('supabase/config.toml', () => {
+  const functionNames = (): string[] =>
+    fs
+      .readdirSync(path.join(root, 'supabase/functions'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== '_shared')
+      .map((entry) => entry.name)
+      .sort();
+
+  test('names every function folder', () => {
+    const toml = fs.readFileSync(path.join(root, 'supabase/config.toml'), 'utf8');
+    for (const name of functionNames()) {
+      expect(toml).toContain(`[functions.${name}]`);
+    }
+  });
+
+  test('and exactly one of them is allowed in without a Supabase token', () => {
+    const toml = fs.readFileSync(path.join(root, 'supabase/config.toml'), 'utf8');
+    const open = [...toml.matchAll(/\[functions\.([^\]]+)\]\s*\nverify_jwt = false/g)].map((m) => m[1]);
+    // bot-webhook, and only bot-webhook. The bot service holds no Supabase token, so its
+    // signature is its whole identity. Anything else appearing here is a mistake.
+    expect(open).toEqual(['bot-webhook']);
+  });
+});

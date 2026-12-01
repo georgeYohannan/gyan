@@ -46,3 +46,40 @@
   English" rather than "en". Transcribing again costs money but does not count a second meeting.
 - 2026-11-30: A finished call no longer says "Recording". The stretch where the bot hands the
   audio over has its own status, "Getting the recording", in the badge, on both tabs and in Help.
+- 2026-11-30: **You can record a meeting from your own browser, with no bot in the call.** A new
+  **Record meeting** choice on New note captures the meeting tab's sound and your microphone at the
+  same time, mixes them into one file, and sends it through the pipeline Gyan already has — the
+  same transcript, summary, action items, chat and translation as an upload. Nothing joins the
+  call. **It only works in Chrome, Edge and other Chromium browsers on a computer**: Safari and
+  Firefox refuse to hand over a tab's sound at all, and no phone browser can capture another app's
+  sound, so the card is dimmed with "Needs Chrome or Edge" there and hidden on phones. That was
+  checked against the browsers' own compatibility tables on the day, not remembered. Because
+  **nobody else in the call sees a notetaker**, the confirmation is stronger than the bot's and is
+  asked **before every recording**: four lines saying plainly that there is no bot, that telling
+  the other people is your job, and that some places need everyone's permission. A **Tell the
+  meeting** button copies one sentence to paste into the meeting chat. Gyan **checks it can hear
+  both of you before the timer starts** — a tab shared without its sound is caught the instant the
+  browser's box closes, and a muted call is caught three seconds later, so you never record an
+  hour of silence and find out at the end. The audio is **saved on your computer and uploaded in
+  five-second pieces while you are still in the call**, so a dropped connection or a closed tab
+  costs the last few seconds rather than the meeting; Home offers **Finish it** on anything left
+  behind. One recording counts as **1 meeting**, the same as an upload, and **does not touch
+  meeting bot hours**; your plan's longest-meeting limit stops it and writes up what it has rather
+  than failing it. **1,825 unit tests, 121 live database checks (20 new) and 320 browser scripts
+  pass**. The browser scripts drive the **real** screen capture, the real mixing and the real
+  recorder rather than a stand-in — measured before being relied on. **Three things are honestly
+  not covered, and are written down rather than glossed:** the box the browser puts up asking which
+  tab to share is drawn outside the page, so no script and no screenshot can reach it; **nobody has
+  run this against a real two-person call**, so how well it tells speakers apart is the one result
+  the checklist asks you to fill in; and **nine of the twenty new browser scripts skipped rather
+  than ran**, because this machine's test browser stopped producing any sound partway through the
+  work — measured working earlier in the day and silent later with no code changed — and without
+  sound Gyan correctly refuses to record. They say so with the number they measured instead of
+  passing quietly, and the eleven that need no sound ran everywhere. Two help pictures are missing
+  for the same reason and are marked as missing rather than filled with a blank. Expect
+  it worse than a bot's, because this is one mixed track rather than one stream per person. Three
+  real bugs were found by the new tests before you ever saw them: a database call that applied
+  cleanly and then refused every piece at runtime, a resumed recording that uploaded the same
+  piece twice and so tripped the length limit early, and the screen ignoring the server's own
+  verdict on that limit. Needs you to run `supabase db push` and
+  `supabase functions deploy join-recording` — no new keys — see docs/testing/prompt-14-6.md.

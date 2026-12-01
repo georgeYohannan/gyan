@@ -21,7 +21,7 @@ Plan limits live in a database table. The numbers below are proposed rules to co
 
 | Rule | Proposed | Status |
 | --- | --- | --- |
-| What counts as 1 meeting | Each uploaded recording, phone recording, or bot meeting counts as 1. Pasted text and text files never count, and still work at the limit. A meeting counts only when the note reaches Ready | Set |
+| What counts as 1 meeting | Each uploaded recording, phone recording, browser recording, or bot meeting counts as 1. Pasted text and text files never count, and still work at the limit. A meeting counts only when the note reaches Ready | Set |
 | Free plan limit | 5 meetings per month, resets on the 1st | Set |
 | Max length of 1 meeting | 60 minutes on the Free plan, from `plans.max_meeting_minutes`. Applies to every source: a bot leaves the call at the limit, and a longer upload is refused. Changing the number in the plans table changes what the app allows, with no new code | Set |
 | Paid plan limits and seat price | To be decided | Open |
@@ -62,6 +62,7 @@ Every screen has 4 states: empty, loading, error, and success. See the Design pr
 | 11 | Share out | Email a recap to attendees. Post to a Slack or Teams channel. The account owner chooses who gets recap emails: the owner only, the team members, or both. The default is the owner only | A test recap arrives by email and in a Slack channel, and only to the people the owner chose |
 | 12 | Free and paid plans | Check the limit before processing. Show an upgrade screen when it is reached. An admin changes limits without new code | Changing the free limit from 5 to 3 in the admin page takes effect right away |
 | 13 | Team seats | The owner invites teammates by email. Members use the owner's plan | A teammate accepts an invite and sees shared notes |
+| 14 | Record meeting (no bot) | The person records a call from their own browser: the meeting tab's sound and their microphone, mixed into one file, then the ordinary pipeline. Nothing joins the call and nobody else sees a notetaker, so the consent screen is stronger than the bot's and is shown before **every** recording. A **Tell the meeting** button copies one sentence to paste into the meeting chat. The audio is uploaded in five-second pieces as it is made, so a closed tab or a dropped connection costs the last few seconds rather than the meeting. **Chromium on a computer only** (Chrome, Edge, Opera): Safari and Firefox hand over no tab audio and no phone browser can capture another app's sound. Counts as 1 meeting like an upload; bot hours are not touched; `plans.max_meeting_minutes` stops it and writes up what it has | A real two-person Google Meet call records for 2 minutes with no bot in it, a silent tab is refused before anything is recorded, and a tab closed mid-recording can be finished from Home |
 
 Upload size: Supabase free plans cap each uploaded file at 50 MB ([source](https://dev.to/0012303/supabase-has-a-free-postgres-auth-storage-edge-functions-and-realtime-for-zero-dollars-4id4)). Meeting videos are often larger, so decide before building feature 1 whether to extract audio on the phone or upgrade the Supabase plan.
 
@@ -90,6 +91,7 @@ Every note moves through these statuses. The app shows the current one with a pr
 - The meeting bot has a clear name, and it announces that it is recording when it joins.
 - The meeting bot sits behind a feature switch that stays off until a lawyer has reviewed the consent wording. Nobody can send a bot to a call before then.
 - Before a phone recording starts, show a short reminder to tell everyone that they are being recorded. Some US states require everyone to agree.
+- **Recording a meeting from the browser has no bot and therefore no notice to anybody else**, so the confirmation is stronger than the bot's and is asked before every single recording, not once. It says in plain words that nobody else in the call will see a notetaker, that telling them is the person's own job, and that some places need everyone's permission. The confirmation is stored against that meeting with the version and a fingerprint of the exact words. The wording is in the same DRAFT file as the bot's and needs the same lawyer review.
 - First sign in includes a short note on consent.
 - A lawyer reviews the consent wording before public launch.
 

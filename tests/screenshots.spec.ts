@@ -269,6 +269,44 @@ for (const w of WIDTHS) {
  * possible time for it: ten pictures would have quietly gone on showing the old layout while
  * the words beside them described the new one. Every help picture is made here now.
  */
+/**
+ * Skips a picture, out loud, when the test browser can produce no sound at all.
+ *
+ * Chromium's fake audio device is not dependable: measured working on this project's own machine
+ * (a captured tab read 0.477, a mixed stream recorded as four real pieces) and silent later the
+ * same day with no code changed. Without sound the app correctly refuses to start recording, so
+ * there is nothing to photograph -- and a blank placeholder would look finished while teaching
+ * nobody anything.
+ */
+async function requireWorkingAudio(page: import('@playwright/test').Page): Promise<void> {
+  const peak = await page.evaluate(async () => {
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const context = new AudioContext();
+      const meter = context.createAnalyser();
+      meter.fftSize = 2048;
+      context.createMediaStreamSource(mic).connect(meter);
+      const buffer = new Uint8Array(meter.fftSize);
+      let loudest = 0;
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        meter.getByteTimeDomainData(buffer);
+        let sum = 0;
+        for (const byte of buffer) {
+          const centred = (byte - 128) / 128;
+          sum += centred * centred;
+        }
+        loudest = Math.max(loudest, Math.sqrt(sum / buffer.length));
+      }
+      mic.getTracks().forEach((t) => t.stop());
+      return loudest;
+    } catch {
+      return 0;
+    }
+  });
+  test.skip(peak <= 0.004, `This test browser produced no sound (measured ${peak.toFixed(5)}), so a recording cannot be started to photograph.`);
+}
+
 async function shootScreen(
   { page, context }: { page: import('@playwright/test').Page; context: import('@playwright/test').BrowserContext },
   file: string,
@@ -342,6 +380,155 @@ for (const w of WIDTHS) {
       async (p) => {
         await p.getByTestId('nav-new-note').click();
         await expect(p.getByTestId('new-note-screen')).toBeVisible();
+      },
+      { data: { botEnabled: true } },
+    );
+  });
+
+  // ---------------------------------------------------------------------------------------
+  // Record meeting (prompt 14.6). Seven pictures, and one of them cannot be taken: the box
+  // the browser puts up asking which tab to share is drawn OUTSIDE the page, so no screenshot
+  // of Gyan can ever show it. That is why the help entry describes it in five numbered steps
+  // instead, and why the founder's checklist asks them to read those steps against the real
+  // box.
+  // ---------------------------------------------------------------------------------------
+  test(`the Record meeting confirmation at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `record-meeting-consent-${w.name}.png`,
+      { width: w.width, height: w.name === 390 ? 900 : 760 },
+      async (p) => {
+        await gotoApp(p, '/record-meeting');
+        await expect(p.getByTestId('record-meeting-screen')).toBeVisible();
+        // Deliberately NOT ticked. The picture's whole point is that there is no Start button
+        // yet: nothing can record before the confirmation.
+        await expect(p.getByTestId('record-meeting-start')).toHaveCount(0);
+      },
+    );
+  });
+
+  test(`the Record meeting steps at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `record-meeting-steps-${w.name}.png`,
+      { width: w.width, height: w.name === 390 ? 1000 : 820 },
+      async (p) => {
+        await gotoApp(p, '/record-meeting');
+        await p.getByTestId('record-meeting-consent').click();
+        await expect(p.getByTestId('record-meeting-steps')).toBeVisible();
+      },
+    );
+  });
+
+  test(`Record meeting listening at ${w.name} pixels`, async ({ page, context }) => {
+    if (w.name !== 390) return;
+    await shootScreen(
+      { page, context },
+      'record-meeting-listening-390.png',
+      { width: 390, height: 700 },
+      async (p) => {
+        await requireWorkingAudio(p);
+        await gotoApp(p, '/record-meeting');
+        await p.getByTestId('record-meeting-consent').click();
+        await p.getByTestId('record-meeting-start').click();
+        await expect(p.getByTestId('record-meeting-listening')).toBeVisible();
+        // Caught mid-listen, before the verdict, which is the state this picture is of.
+        await p.waitForTimeout(1200);
+      },
+    );
+  });
+
+  test(`Record meeting with a silent tab at ${w.name} pixels`, async ({ page, context }) => {
+    if (w.name !== 390) return;
+    // The meeting tab silent and the microphone audible, which is the state this picture is of.
+    // The silence is supplied; the microphone has to be really working for the message to be
+    // "nothing from the meeting tab" rather than "nothing at all".
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const context = new AudioContext();
+        const destination = context.createMediaStreamDestination();
+        const canvas = document.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 2;
+        const video = (canvas as HTMLCanvasElement & { captureStream(fps?: number): MediaStream }).captureStream(1);
+        const stream = new MediaStream();
+        video.getVideoTracks().forEach((t) => stream.addTrack(t));
+        destination.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+        return stream;
+      };
+    });
+    await shootScreen(
+      { page, context },
+      'record-meeting-silent-390.png',
+      { width: 390, height: 760 },
+      async (p) => {
+        await requireWorkingAudio(p);
+        await gotoApp(p, '/record-meeting');
+        await p.getByTestId('record-meeting-consent').click();
+        await p.getByTestId('record-meeting-start').click();
+        await expect(p.getByTestId('record-meeting-problem')).toBeVisible({ timeout: 25000 });
+      },
+    );
+  });
+
+  test(`a recording in progress at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `record-meeting-recording-${w.name}.png`,
+      { width: w.width, height: w.name === 390 ? 760 : 700 },
+      async (p) => {
+        await requireWorkingAudio(p);
+        await gotoApp(p, '/record-meeting');
+        await p.getByTestId('record-meeting-consent').click();
+        await p.getByTestId('record-meeting-start').click();
+        await expect(p.getByTestId('record-meeting-recording')).toBeVisible({ timeout: 25000 });
+        // A few seconds on the clock, so the picture shows a timer that has been running rather
+        // than one that reads 0:00.
+        await expect(p.getByTestId('record-meeting-timer')).toHaveText(/0:0[5-9]/, { timeout: 15000 });
+      },
+    );
+  });
+
+  test(`a recording left behind by a closed tab at ${w.name} pixels`, async ({ page, context }) => {
+    if (w.name !== 390) return;
+    await shootScreen(
+      { page, context },
+      'record-meeting-unfinished-390.png',
+      { width: 390, height: 900 },
+      async (p) => {
+        await expect(p.getByTestId('home-unfinished-recordings')).toBeVisible();
+      },
+      {
+        data: {
+          unfinishedRecordings: [
+            {
+              meeting_id: '88888888-0000-4000-8000-000000000088',
+              parts_uploaded: 24,
+              seconds_recorded: 125,
+              title: 'Pricing call with Northwind',
+            },
+          ],
+        },
+      },
+    );
+  });
+
+  test(`Record meeting in a browser that cannot do it at ${w.name} pixels`, async ({ page, context }) => {
+    if (w.name !== 390) return;
+    // What somebody on Safari or Firefox sees: the card is there, dimmed, naming the browser it
+    // needs. Shown rather than hidden, which is the founder's choice.
+    await page.addInitScript(() => {
+      delete (navigator.mediaDevices as unknown as Record<string, unknown>).getDisplayMedia;
+      MediaRecorder.isTypeSupported = () => false;
+    });
+    await shootScreen(
+      { page, context },
+      'record-meeting-unsupported-390.png',
+      { width: 390, height: 760 },
+      async (p) => {
+        await p.getByTestId('nav-new-note').click();
+        await expect(p.getByTestId('new-note-screen')).toBeVisible();
+        await expect(p.getByText('Needs Chrome or Edge')).toBeVisible();
       },
       { data: { botEnabled: true } },
     );

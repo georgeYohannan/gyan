@@ -267,7 +267,8 @@ export const HELP: Record<string, HelpEntry> = {
     title: 'New note',
     sentences: [
       'Pick how you want to add your conversation.',
-      'Upload and Paste text work now. Meeting link works once it has been switched on for your account. Record is still coming.',
+      'Upload, Paste text and Record meeting work now. Meeting link works once it has been switched on for your account. Record is still coming.',
+      'Record meeting only works in Chrome or Edge on a computer. It is not shown on a phone.',
       'Your files are private. Only people on your account can see them.',
     ],
     lists: [
@@ -288,6 +289,16 @@ export const HELP: Record<string, HelpEntry> = {
         ],
       },
       {
+        heading: 'The five ways in',
+        items: [
+          'Record: the people in the room with you. Still coming.',
+          'Record meeting: a call open in another tab of this browser. No bot joins it.',
+          'Upload: a file you already have.',
+          'Paste text: a transcript or your own notes. Never counts toward your monthly limit.',
+          'Meeting link: sends a bot into a Zoom, Meet or Teams call.',
+        ],
+      },
+      {
         heading: 'If an upload fails',
         items: ['You will see a message and a Retry button. Tap Retry to try again.'],
       },
@@ -302,6 +313,116 @@ export const HELP: Record<string, HelpEntry> = {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-1280.png'),
         alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 4 choices and the same meter.',
+      },
+    ],
+  },
+  recordMeeting: {
+    id: 'recordMeeting',
+    title: 'Record meeting',
+    sentences: [
+      'Gyan records a call that is open in another tab of this browser.',
+      'Nothing joins the call. Nobody else sees a notetaker, so telling them is up to you.',
+      'The browser asks which tab to share. You have to turn its sound on as well as the picture.',
+      'Gyan checks it can hear both you and the call before the timer starts.',
+    ],
+    lists: [
+      {
+        heading: 'What the browser asks you',
+        items: [
+          'Open the meeting in another tab of this browser first.',
+          'Press Start recording. The browser asks what to share.',
+          'Choose Chrome Tab, then the meeting\u2019s tab.',
+          'Turn on "Also share tab audio" at the bottom. Without it Gyan gets no sound at all.',
+          'Press Share.',
+        ],
+      },
+      {
+        heading: 'Where it works',
+        items: [
+          'Chrome, Edge and other Chromium browsers on a computer.',
+          'Not Safari and not Firefox. They will not give Gyan a tab\u2019s sound.',
+          'Not on a phone. A phone browser cannot capture another app\u2019s sound. Use Record for people in the room with you.',
+        ],
+      },
+      {
+        heading: 'If Gyan cannot hear something',
+        items: [
+          'No sound from the tab: you probably left the audio box unticked. Start again and turn it on.',
+          'Still nothing from the tab: check the call is not muted, and that you shared the meeting\u2019s tab and not this one.',
+          'Nothing from you: say something, and check your microphone is not muted.',
+        ],
+      },
+      {
+        heading: 'If your tab closes',
+        items: [
+          'Nothing is lost. Gyan sends the recording in small pieces while you are still in the call.',
+          'Open Home and press Finish it on the recording at the top.',
+          'Only the last few seconds are missing.',
+        ],
+      },
+      {
+        heading: 'Speaker names',
+        items: [
+          'Everybody arrives as Speaker 1, Speaker 2, and so on.',
+          'This records everybody as one sound, so Gyan has to tell voices apart by ear.',
+          'Two people usually come out right. Three or more, or people talking over each other, often do not.',
+          'A meeting bot is better at this, because it hears each person separately.',
+        ],
+      },
+      {
+        heading: 'What it costs you',
+        items: [
+          'One recording counts as 1 meeting, the same as uploading a file.',
+          'It does not use any meeting bot hours.',
+          'Your plan limits how long one note can be. Gyan warns you, then stops and writes up what it has.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-consent-390.png'),
+        alt: 'The Record meeting screen on a phone, before anything is recorded. Under the title, a heading reads Before Gyan records, with four short paragraphs: nobody else in this call will see a notetaker, telling them is your job, some places require everyone\u2019s permission, and I have the right to record this meeting. Below them an empty tick box reads I understand all four, and I confirm the last one, and a quiet line says DRAFT wording: a lawyer has not checked these words yet. There is no Start button yet.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-consent-1280.png'),
+        alt: 'The same confirmation on a wide web window, with the navigation as a sidebar on the left and the four paragraphs set in a single column.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-steps-390.png'),
+        alt: 'The same screen on a phone after the box is ticked. A new heading reads What the browser will ask, with a quiet line saying Gyan cannot choose the tab for you, then five numbered steps ending with Press Share. Below them a Title box and an orange Start recording button.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-steps-1280.png'),
+        alt: 'The same numbered steps on a wide web window, with the orange Start recording button at the width of its own words rather than across the page.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-silent-390.png'),
+        alt: 'The Record meeting screen on a phone when Gyan is not hearing anything, in a glass panel headed Not recording yet. Two rows of sixteen small grey blocks are labelled You and The meeting, both unlit, with no Heard beside either. A red line reads Gyan cannot hear anything yet. Say something, and make sure the call is not muted. Then press Check again. Under it a blue Check again button and a glass Stop sharing button. There is no timer, because nothing is being recorded.',
+      },
+      // TWO PICTURES ARE MISSING HERE, DELIBERATELY: a recording in progress, at both widths.
+      //
+      // They cannot be taken on a machine whose test browser produces no sound. Chromium's fake
+      // audio device is not dependable -- it was measured working earlier on this project's own
+      // machine (a captured tab read 0.477) and silent later the same day with nothing changed --
+      // and without sound the app correctly refuses to start recording, so there is nothing to
+      // photograph. The generator for them is in tests/screenshots.spec.ts and skips itself when
+      // the browser is silent, so `npm run e2e:shots` makes them the moment it can. Adding a
+      // blank placeholder instead was the alternative and was turned down: a picture that shows
+      // nothing teaches somebody nothing, and it would have looked finished.
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-unfinished-390.png'),
+        alt: 'Home on a phone after a tab closed mid-recording. Above the list of notes, a glass panel with a burnt orange line down its left edge shows the note\u2019s title, the words This recording stopped before you pressed Stop, how much of it Gyan has, and a Finish it button.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-meeting-unsupported-390.png'),
+        alt: 'The New note screen in a browser that cannot record a call. The Record meeting card is dimmed with the label Needs Chrome or Edge, while Upload, Paste text and Meeting link are unchanged.',
       },
     ],
   },

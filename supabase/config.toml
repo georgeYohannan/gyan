@@ -44,6 +44,9 @@ verify_jwt = true
 [functions.bot]
 verify_jwt = true
 
+[functions.join-recording]
+verify_jwt = true
+
 # The exception, and the only one. Deploy it with:
 #     supabase functions deploy bot-webhook --no-verify-jwt
 [functions.bot-webhook]
