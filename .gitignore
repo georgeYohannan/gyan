@@ -48,6 +48,8 @@ example
 !.env.example
 supabase/.env
 supabase/.temp/
+# Local state the Supabase CLI writes while it is linked to a project -- not the project's.
+supabase/.branches/
 .claude/settings.local.json
 .playwright-mcp/
 

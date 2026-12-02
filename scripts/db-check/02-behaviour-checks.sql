@@ -1017,3 +1017,279 @@ begin
   end if;
 end $$;
 reset role;
+
+\echo '--- 22. recording a meeting from the browser, with no bot (prompt 14.6) ---'
+-- Everything here is tried for real against a real Postgres, because the whole point of this
+-- feature is a recording that survives things going wrong, and "survives" is a claim about
+-- behaviour rather than about SQL text.
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  b_account uuid := (select id from public.accounts where owner_id = 'bbbbbbbb-0000-4000-8000-000000000002');
+  note uuid := '99999999-0000-4000-8000-00000000aa01';
+  other uuid := '99999999-0000-4000-8000-00000000aa02';
+  allowed integer;
+  verdict integer;
+begin
+  -- A RECORDING WITH NO CONSENT ON IT MUST NOT BE CREATABLE AT ALL.
+  begin
+    perform public.start_browser_recording(note, a_account,
+      a_account::text || '/' || note::text || '/rec.webm', 'Standup', '', 'b1-x', 'audio/webm');
+    raise notice 'FAIL: a recording with no consent was allowed';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a recording with no consent is refused';
+  end;
+
+  -- The path rule that create_note enforces has to hold here too, because join-recording reads
+  -- these paths with the service key. This is the exact attack from the 2026-11-21 security
+  -- review, aimed at the new door.
+  begin
+    perform public.start_browser_recording(note, a_account,
+      a_account::text || '/' || note::text || '/../../' || b_account::text || '/x/rec.webm',
+      'Standup', 'b1', 'b1-hash', 'audio/webm');
+    raise notice 'FAIL: a path that climbs out of its folder was allowed';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a recording path cannot climb out of its folder';
+  end;
+
+  -- Somebody else's account is out of reach even with a well-formed path.
+  begin
+    perform public.start_browser_recording(note, b_account,
+      b_account::text || '/' || note::text || '/rec.webm', 'Standup', 'b1', 'b1-hash', 'audio/webm');
+    raise notice 'FAIL: a recording was started on another account';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a recording cannot be started on another account';
+  end;
+
+  -- The real thing. It hands back the plan's length limit so the screen can count down to it.
+  allowed := public.start_browser_recording(note, a_account,
+    a_account::text || '/' || note::text || '/rec.webm', 'Standup', 'b1', 'b1-hash', 'audio/webm');
+  if allowed = 60 then
+    raise notice 'PASS: starting a recording hands back the plan''s length limit';
+  else
+    raise notice 'FAIL: expected 60 minutes, got %', coalesce(allowed::text, 'null');
+  end if;
+
+  if (select status from public.meetings where id = note) = 'recording'
+     and (select source from public.meetings where id = note) = 'browser' then
+    raise notice 'PASS: the note exists at Recording before any audio does';
+  else
+    raise notice 'FAIL: the note is not at Recording with source browser';
+  end if;
+
+  if (select consent_text_hash from public.browser_recordings where meeting_id = note) = 'b1-hash'
+     and (select max_minutes from public.browser_recordings where meeting_id = note) = 60 then
+    raise notice 'PASS: the consent given, and what the plan allowed, are stored on the recording';
+  else
+    raise notice 'FAIL: the consent or the plan limit was not stored';
+  end if;
+
+  -- Pieces land. The count moves forward only, so a retried call cannot double-count and a
+  -- late answer cannot wind it backwards.
+  perform public.record_recording_part(note, 12, 60);
+  perform public.record_recording_part(note, 12, 60);
+  perform public.record_recording_part(note, 4, 20);
+  if (select parts_uploaded from public.browser_recordings where meeting_id = note) = 12
+     and (select seconds_recorded from public.browser_recordings where meeting_id = note) = 60 then
+    raise notice 'PASS: the count of pieces moves forward only';
+  else
+    raise notice 'FAIL: parts_uploaded is %',
+      (select parts_uploaded from public.browser_recordings where meeting_id = note);
+  end if;
+
+  -- THE LENGTH LIMIT, ON THE SERVER. 60 minutes allowed, so 61 minutes is over it. The answer
+  -- is the limit itself rather than a bare refusal, so the screen can say what it is.
+  verdict := public.record_recording_part(note, 740, 3700);
+  if verdict = 60 then
+    raise notice 'PASS: the server says when a recording has passed the plan''s length limit';
+  else
+    raise notice 'FAIL: expected 60, got %', coalesce(verdict::text, 'null');
+  end if;
+  verdict := public.record_recording_part(note, 740, 3600);
+  if verdict is null then
+    raise notice 'PASS: a recording inside the limit is not stopped';
+  else
+    raise notice 'FAIL: a recording inside the limit was said to be over it';
+  end if;
+
+  -- Stop. Recording -> Uploading, and doing it twice is not an error, because the tab closing
+  -- and the person pressing Stop can both happen.
+  perform public.finish_browser_recording(note, 'stopped');
+  perform public.finish_browser_recording(note, 'interrupted');
+  if (select status from public.meetings where id = note) = 'uploading'
+     and (select finished_reason from public.browser_recordings where meeting_id = note) = 'stopped' then
+    raise notice 'PASS: Stop moves it to Uploading, and finishing twice keeps the first reason';
+  else
+    raise notice 'FAIL: the note did not move to Uploading cleanly';
+  end if;
+
+  -- A finished recording accepts no more pieces.
+  begin
+    perform public.record_recording_part(note, 999, 9999);
+    raise notice 'FAIL: a finished recording accepted another piece';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a finished recording accepts no more pieces';
+  end;
+
+  -- THE APP CANNOT QUEUE A NOTE IT HAS NOT HAD JOINED FOR IT. This is the one door that puts a
+  -- file in front of Deepgram, and it belongs to the server alone.
+  begin
+    perform public.browser_recording_ready(note, a_account::text || '/' || note::text || '/rec.webm', 3600);
+    raise notice 'FAIL: the app queued its own recording';
+  exception when others then raise notice 'PASS: the app cannot queue its own recording';
+  end;
+
+  -- A recording that never got any sound is failed by the app, and a failed note never counts.
+  perform public.start_browser_recording(other, a_account,
+    a_account::text || '/' || other::text || '/rec.webm', 'Silent', 'b1', 'b1-hash', 'audio/webm');
+  perform public.fail_browser_recording(other, 'Gyan heard nothing from the meeting tab.');
+  if (select status from public.meetings where id = other) = 'failed'
+     and (select error_message from public.meetings where id = other) like 'Gyan heard nothing%' then
+    raise notice 'PASS: a recording with no sound is failed, in plain words';
+  else
+    raise notice 'FAIL: a silent recording was not failed properly';
+  end if;
+  if coalesce((select meetings_used from public.usage where account_id = a_account), 0) = 0 then
+    raise notice 'PASS: a failed recording does not count as a meeting';
+  else
+    raise notice 'FAIL: a failed recording counted';
+  end if;
+end $$;
+
+-- B must not be able to touch A's recording, by any of the three app-callable doors.
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+declare note uuid := '99999999-0000-4000-8000-00000000aa01';
+begin
+  begin
+    perform public.record_recording_part(note, 1, 5);
+    raise notice 'FAIL: B added a piece to A''s recording';
+  exception when sqlstate 'P0001' then raise notice 'PASS: B cannot add a piece to A''s recording';
+  end;
+  begin
+    perform public.finish_browser_recording(note, 'stopped');
+    raise notice 'FAIL: B finished A''s recording';
+  exception when sqlstate 'P0001' then raise notice 'PASS: B cannot finish A''s recording';
+  end;
+  begin
+    perform public.fail_browser_recording(note, 'nope');
+    raise notice 'FAIL: B failed A''s recording';
+  exception when sqlstate 'P0001' then raise notice 'PASS: B cannot fail A''s recording';
+  end;
+  if not exists (select 1 from public.browser_recordings where meeting_id = note) then
+    raise notice 'PASS: B cannot even see A''s recording';
+  else
+    raise notice 'FAIL: B can read A''s recording row';
+  end if;
+end $$;
+reset role;
+
+-- And the server, which has no login, can do the one thing the app cannot.
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  note uuid := '99999999-0000-4000-8000-00000000aa01';
+begin
+  -- A joined file still cannot be written outside its own folder, even by the service key.
+  begin
+    perform public.browser_recording_ready(note, a_account::text || '/../x/rec.webm', 3600);
+    raise notice 'FAIL: the server wrote a joined file outside its folder';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a joined file cannot be written outside its folder';
+  end;
+
+  perform public.browser_recording_ready(note, a_account::text || '/' || note::text || '/rec.webm', 3600);
+  if (select status from public.meetings where id = note) = 'queued'
+     and (select file_path from public.meetings where id = note) like '%/rec.webm' then
+    raise notice 'PASS: once the pieces are joined the note is queued, exactly like an upload';
+  else
+    raise notice 'FAIL: the joined recording did not become a queued note';
+  end if;
+end $$;
+reset role;
+
+\echo '--- 23. a browser recording really goes through the pipeline (prompt 14.6 fix) ---'
+-- THE CHECK THAT WAS MISSING, and the reason the founder found this instead of a test.
+--
+-- Section 22 proves a joined recording reaches Queued, "exactly like an upload", and stops
+-- there. It never asked the next question: is it then TREATED like one? It was not --
+-- claim_transcription keeps its own list of which sources have audio and 'browser' was not on
+-- it, so every browser recording sat at Queued for ever. The bot round made the same change to
+-- the same function and did write this check; this round did not.
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  note uuid := '99999999-0000-4000-8000-00000000aa01';
+  claimed record;
+begin
+  -- Section 22 left this note Queued with its joined file. Carry on from exactly there.
+  if (select status from public.meetings where id = note) <> 'queued' then
+    raise notice 'FAIL: the browser note is not queued, so this check cannot run';
+    return;
+  end if;
+
+  begin
+    select * into claimed from public.claim_transcription(note, person);
+    -- The joined file, inside this note's own folder and nowhere else.
+    if claimed.file_path like (a_account::text || '/' || note::text || '/%')
+       and claimed.account_id = a_account then
+      raise notice 'PASS: a browser recording can be transcribed like any other recording';
+    else
+      raise notice 'FAIL: the wrong file was handed to the transcriber (%)', claimed.file_path;
+    end if;
+  exception when sqlstate 'P0001' then
+    -- Reported and then stopped. Without the return, everything below runs against a note that
+    -- was never claimed and the whole file dies on the next call, which hides the one line that
+    -- says what actually went wrong.
+    raise notice 'FAIL: claim_transcription refuses a browser recording';
+    return;
+  end;
+
+  if (select status from public.meetings where id = note) = 'transcribing' then
+    raise notice 'PASS: and the note really moves on to Transcribing';
+  else
+    raise notice 'FAIL: the note did not move to Transcribing';
+  end if;
+
+  -- All the way to Ready, so nothing further down the line has its own source list either.
+  perform public.finish_transcription(note, 'en', 120, 0.01,
+    '[{"speaker":"Speaker 1","start_ms":0,"end_ms":2000,"text":"Hello from the browser."}]'::jsonb);
+  if (select status from public.meetings where id = note) = 'summarizing' then
+    raise notice 'PASS: a browser transcript is accepted and the note moves on to Summarizing';
+  else
+    raise notice 'FAIL: finish_transcription did not accept a browser recording (status is %)',
+      (select status from public.meetings where id = note);
+  end if;
+
+  -- AND IT COUNTS AS A MEETING, the same as an upload. Counted at Ready, so get it there.
+  perform public.claim_summary(note, person);
+  perform public.finish_summary(
+    note, 'en', 'Test web recording', 'An overview.',
+    '["A key point."]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 100, 0.02);
+  if (select status from public.meetings where id = note) = 'ready' then
+    raise notice 'PASS: a browser recording reaches Ready like any other note';
+  else
+    raise notice 'FAIL: a browser recording did not reach Ready (status is %)',
+      (select status from public.meetings where id = note);
+  end if;
+  if coalesce((select meetings_used from public.usage where account_id = a_account), 0) = 1 then
+    raise notice 'PASS: and it counts as exactly one meeting, the same as an upload';
+  else
+    raise notice 'FAIL: a browser recording counted % meetings',
+      coalesce((select meetings_used from public.usage where account_id = a_account), 0);
+  end if;
+
+  -- And "Transcribe again as..." works on one too, which copies the same source rule.
+  begin
+    perform public.retranscribe(note, person, 'Malayalam');
+    if (select spoken_language from public.meetings where id = note) = 'Malayalam'
+       and (select status from public.meetings where id = note) = 'transcribing' then
+      raise notice 'PASS: a browser recording can be transcribed again in a named language';
+    else
+      raise notice 'FAIL: retranscribe did not set the language it was asked for';
+    end if;
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: retranscribe refuses a browser recording';
+  end;
+end $$;
+reset role;

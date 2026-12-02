@@ -94,7 +94,7 @@ const STATUS_FROM_DB: Record<string, Status> = Object.fromEntries(
   STATUSES.map((s) => [STATUS_TO_DB[s], s]),
 ) as Record<string, Status>;
 
-export const ALL_SOURCES: Source[] = ['upload', 'phone', 'bot', 'text'];
+export const ALL_SOURCES: Source[] = ['upload', 'phone', 'bot', 'browser', 'text'];
 
 /** True when anything at all is narrowing the list. */
 export function isFiltering(filters: NoteFilters): boolean {

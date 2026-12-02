@@ -15,6 +15,7 @@ import { Section } from '@/components/ui/section';
 import { TextField } from '@/components/ui/text-field';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { canExtractAudio, extractAudio, readDuration } from '@/lib/audio-extract';
+import { canRecordMeeting, unavailableReason } from '@/lib/browser-capture';
 import { getBotSettings, getMeetingMinutesAllowed } from '@/lib/meeting-bot';
 import { getPlanAndUsage, type PlanAndUsage } from '@/lib/plans';
 import {
@@ -190,10 +191,31 @@ export default function NewNoteScreen() {
         <ChoiceCard
           testID="new-note-record"
           title="Record"
-          description="Record a conversation with your phone."
+          description="Record the people in the room with you, on your phone."
           disabled
           disabledLabel="Coming soon"
         />
+        {/* RECORD MEETING. Hidden entirely on a phone, because no phone browser can capture the
+            sound of another app -- showing a card that cannot ever work there would be worse
+            than not mentioning it. On Safari and Firefox it IS shown, dimmed, naming the browser
+            it needs: the founder chose that over hiding it, because somebody on Safari who never
+            sees the option never finds out Gyan can do this. */}
+        {canRecordMeeting || unavailableReason === 'browser' ? (
+          <ChoiceCard
+            testID="new-note-record-meeting"
+            title="Record meeting"
+            description="Record a call in this browser. No bot joins the call."
+            disabled={!canRecordMeeting || limitReached || !usage}
+            disabledLabel={
+              !canRecordMeeting
+                ? 'Needs Chrome or Edge'
+                : limitReached
+                  ? 'Limit reached'
+                  : undefined
+            }
+            onPress={canRecordMeeting && !limitReached ? () => router.push('/record-meeting') : undefined}
+          />
+        ) : null}
         <ChoiceCard
           testID="new-note-upload"
           title="Upload"

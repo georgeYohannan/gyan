@@ -36,7 +36,36 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     colorScheme: 'dark',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        // The microphone is granted up front, so no script has to click a browser prompt that
+        // is drawn outside the page.
+        permissions: ['microphone'],
+        launchOptions: {
+          args: [
+            // A fake microphone that really makes a sound, so the level check in
+            // src/lib/browser-capture.web.ts is measuring something rather than being stubbed.
+            '--use-fake-device-for-media-stream',
+            // Answers the browser's own camera and microphone prompts, which are drawn outside
+            // the page and cannot be clicked by a script.
+            '--use-fake-ui-for-media-stream',
+            '--autoplay-policy=no-user-gesture-required',
+            // THE ONE THAT MAKES RECORDING TESTABLE AT ALL. getDisplayMedia normally opens a
+            // picker that no script can touch -- the person has to choose the tab themselves,
+            // every time, and the spec says so plainly. This flag makes Chromium accept a
+            // capture of the current tab without the picker, so the scripts drive the REAL
+            // getDisplayMedia and get a real audio track back. Measured before relying on it:
+            // audio tracks arrive, levels are well above the silence floor, and a mixed stream
+            // really records as audio/webm;codecs=opus.
+            '--auto-accept-this-tab-capture',
+          ],
+        },
+      },
+    },
+  ],
   webServer: {
     // --clear wipes Metro's cache first. Without it, a bundle left over from before new files
     // were added gives a "Requiring unknown module" error (see docs/testing/prompt-4.md).

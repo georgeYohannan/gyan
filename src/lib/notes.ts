@@ -38,13 +38,20 @@ export const ACCEPTED_TYPES_TEXT = 'Audio (MP3, M4A, WAV), video (MP4, MOV), or 
 /** A file the person picked. `file` is the browser File on the web. */
 export type PickedFile = { name: string; size: number; mimeType?: string | null; uri: string; file?: File };
 
-/** The note sources saved in the database. */
-export type Source = 'upload' | 'phone' | 'bot' | 'text';
+/**
+ * The note sources saved in the database.
+ *
+ * 'phone' has been here since the first migration and is still not built -- it is recording the
+ * people in the room with you. 'browser' is the one that is: the person records a call from their
+ * own browser, with no bot in it.
+ */
+export type Source = 'upload' | 'phone' | 'bot' | 'browser' | 'text';
 
 export const SOURCE_LABEL: Record<Source, string> = {
   upload: 'Upload',
   phone: 'Recording',
   bot: 'Meeting link',
+  browser: 'Record meeting',
   text: 'Pasted text',
 };
 

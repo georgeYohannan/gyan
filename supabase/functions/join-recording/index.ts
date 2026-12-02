@@ -1,0 +1,157 @@
+// Supabase server function: joins the pieces of a browser recording into one file.
+//
+// Called twice in the ordinary life of a recording: once when somebody presses Stop, and once
+// more if a tab closed and they press "Finish it" on Home. Both are the same job, so both are
+// the same call.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+import {
+  RATE_LIMIT_MESSAGE,
+  RateLimited,
+  UUID,
+  corsFor,
+  pickKey,
+  underRateLimit,
+} from '../_shared/guard.ts';
+import { isPathInsideAccount } from '../_shared/paths.ts';
+import { runJoin } from './pipeline.ts';
+import {
+  BROWSER_CONSENT_HASH,
+  BROWSER_CONSENT_VERSION,
+  MAX_JOINED_BYTES,
+  MAX_PARTS,
+  RECORDING_CONTENT_TYPE,
+  RECORDING_FILE_NAME,
+} from './settings.ts';
+
+declare const Deno: { env: { get(name: string): string | undefined }; serve(handler: (req: Request) => Response | Promise<Response>): void };
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
+
+const BUCKET = 'notes-files';
+
+Deno.serve(async (req) => {
+  const cors = corsFor(req);
+  const reply = (body: Record<string, unknown>, status = 200): Response =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return reply({ error: 'method_not_allowed' }, 405);
+
+  const url = Deno.env.get('SUPABASE_URL');
+  const publicKey = pickKey('SUPABASE_ANON_KEY', 'SUPABASE_PUBLISHABLE_KEYS');
+  const secretKey = pickKey('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEYS');
+  const authHeader = req.headers.get('Authorization');
+  if (!url || !publicKey || !secretKey) return reply({ error: 'server_not_set_up' }, 500);
+  if (!authHeader) return reply({ error: 'not_signed_in' }, 401);
+
+  let meetingId: string | undefined;
+  try {
+    const body = (await req.json()) ?? {};
+    meetingId = body.meeting_id;
+  } catch {
+    /* handled below */
+  }
+  if (!meetingId || !UUID.test(meetingId)) return reply({ error: 'bad_request' }, 400);
+
+  // A PERSON, ALWAYS. Unlike transcribe and summarize, this function has no trusted-internal
+  // door: nothing on the server ever needs to join a recording by itself, and every caller is
+  // somebody who pressed Stop or Finish it. Not adding a door nobody needs is the cheapest way
+  // to keep one from being misused later.
+  const asUser = createClient(url, publicKey, { global: { headers: { Authorization: authHeader } } });
+  const { data: auth, error: authError } = await asUser.auth.getUser();
+  if (authError || !auth.user) return reply({ error: 'not_signed_in' }, 401);
+  const userId = auth.user.id;
+
+  // Asked with THEIR login, so the database rules decide what they can see. Somebody who cannot
+  // read the note gets nothing back to tell them it exists.
+  const { data: visible } = await asUser
+    .from('meetings')
+    .select('id, account_id, source, status, created_by')
+    .eq('id', meetingId)
+    .maybeSingle();
+  if (!visible) return reply({ error: 'not_allowed' }, 403);
+  const note = visible as { account_id: string; source: string; status: string; created_by: string | null };
+  if (note.source !== 'browser') return reply({ error: 'not_allowed' }, 403);
+
+  const admin = createClient(url, secretKey, { auth: { persistSession: false } });
+
+  try {
+    await underRateLimit(admin, 'transcribe', userId, note.account_id);
+  } catch (e) {
+    if (e instanceof RateLimited) return reply({ ok: false, message: RATE_LIMIT_MESSAGE }, 429);
+    throw e;
+  }
+
+  // THE CONSENT IS CHECKED HERE, BEFORE THE NOTE IS EVER QUEUED.
+  //
+  // The database refuses a recording with no consent on it at all, but it deliberately does not
+  // pin the exact wording -- a lawyer rewording a DRAFT sentence must not need a migration, and
+  // must not silently refuse every recording until one is pushed. So the pair is verified here
+  // against the wording this release actually shipped. A recording made against stale or forged
+  // wording never becomes a note.
+  const { data: recordingRow } = await admin
+    .from('browser_recordings')
+    .select('consent_version, consent_text_hash, recorded_by')
+    .eq('meeting_id', meetingId)
+    .maybeSingle();
+  const recording = recordingRow as
+    | { consent_version?: string; consent_text_hash?: string; recorded_by?: string | null }
+    | null;
+  if (!recording) return reply({ error: 'not_allowed' }, 403);
+  if (
+    recording.consent_version !== BROWSER_CONSENT_VERSION ||
+    recording.consent_text_hash !== BROWSER_CONSENT_HASH
+  ) {
+    return reply(
+      {
+        ok: false,
+        message:
+          'Gyan has changed what it asks you to confirm before recording. This recording cannot be written up. Please reload and record again.',
+      },
+      409,
+    );
+  }
+
+  // The same path check the transcript and summary steps do, for the same reason: everything
+  // below reads with the service key, which skips every storage rule.
+  if (!isPathInsideAccount(`${note.account_id}/${meetingId}/${RECORDING_FILE_NAME}`, note.account_id)) {
+    return reply({ error: 'not_allowed' }, 403);
+  }
+
+  const result = await runJoin({
+    admin: admin as never,
+    meetingId,
+    accountId: note.account_id,
+    bucket: BUCKET,
+    maxParts: MAX_PARTS,
+    maxBytes: MAX_JOINED_BYTES,
+    fileName: RECORDING_FILE_NAME,
+    contentType: RECORDING_CONTENT_TYPE,
+    recordedBy: recording.recorded_by ?? note.created_by ?? userId,
+    // Chained the way the recap is chained off the summary: our own server calling our own
+    // server, carrying the project's secret key, naming the person it is acting for.
+    startTranscription: async (id, actingFor) => {
+      const started = await fetch(`${url}/functions/v1/transcribe`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meeting_id: id, user_id: actingFor }),
+      });
+      if (!started.ok) {
+        // Written down, never shown. The note is queued, so it can be retried from its own page.
+        console.error('join-recording: transcribe refused', started.status);
+      }
+    },
+  });
+
+  if (!result.ok) {
+    if (result.reason === 'no_parts') {
+      // Nothing was recorded. The note is failed rather than left at Uploading for ever, and a
+      // failed note never counts toward the month.
+      await admin.rpc('fail_browser_recording', { p_meeting_id: meetingId, p_message: result.message });
+      return reply({ ok: false, message: result.message }, 200);
+    }
+    return reply({ ok: false, message: result.message }, 502);
+  }
+
+  return reply({ ok: true, seconds: result.seconds, parts: result.parts });
+});

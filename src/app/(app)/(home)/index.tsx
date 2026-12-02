@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
+import { UnfinishedRecordings } from '@/components/notes/unfinished-recordings';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -336,6 +337,10 @@ export default function HomeScreen() {
       <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
         <Button testID="home-new-note" label="New note" onPress={() => router.push('/new-note')} />
       </View>
+
+      {/* A recording whose tab closed. Above the list, because it is the one thing on this
+          screen that will be lost by being ignored. */}
+      <UnfinishedRecordings accountId={usage?.accountId} />
 
       <UsageLine usage={usage} />
 
