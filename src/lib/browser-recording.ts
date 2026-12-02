@@ -83,8 +83,47 @@ export const MESSAGES = {
   limitReachedMonth:
     'You have used all your meetings this month, so Gyan cannot start a recording. They start again on the 1st. Pasting text still works.',
   startProblem: 'Gyan could not start a recording just now. Please try again.',
-  leaveWhileRecording: 'Gyan is still recording. Leave this page and the recording will stop.',
+
+  /**
+   * Said ON THE SCREEN while recording, because the browser's own box cannot say it.
+   *
+   * This used to be the text handed to `beforeunload`, which never showed it. MDN is explicit:
+   * a page can "only show a generic browser-specified string in the displayed dialog. This
+   * cannot be controlled by the webpage code." What Chrome actually puts up is "Leave site?
+   * Changes you made may not be saved." -- which here is not merely generic but WRONG: the
+   * recording has been uploaded in five-second pieces the whole time, so what is saved is
+   * nearly all of it. Somebody reading Chrome's box is being told the opposite of the truth.
+   *
+   * So the true sentence lives on the page, where Gyan controls the words, and the browser's box
+   * is left to be the blunt instrument it is. Found on 2026-12-02 from the founder's screenshot.
+   */
+  closingIsSafe:
+    'If this tab closes, Gyan keeps every piece it has already saved. Finish the note from Home.',
 } as const;
+
+/**
+ * "Saved so far: 0:35 of 1:04." -- both numbers, always.
+ *
+ * WHY BOTH. It used to say only the first one, and that is how a recording can fall minutes
+ * behind without anybody being able to tell. The founder's own screenshot showed 0:35 saved
+ * against a clock reading 1:04, and there was no way to know from the screen whether that was
+ * normal. Sending happens a piece at a time, so being ONE piece behind -- five seconds -- is the
+ * healthy state and always true; anything more means the connection is not keeping up. Printing
+ * the pair makes the difference between those two readable at a glance and costs three words.
+ *
+ * It deliberately does not judge. There is no threshold here that decides when a gap is "bad",
+ * because the honest answer depends on the connection, and a number somebody can read beats a
+ * verdict Gyan would have to guess at.
+ */
+export function savedSoFar(savedSeconds: number, elapsedSeconds: number): string {
+  const clock = (total: number) => {
+    const safe = Number.isFinite(total) && total > 0 ? Math.floor(total) : 0;
+    return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
+  };
+  // Never claim more is saved than has been recorded, which rounding at the last piece can do.
+  const saved = Math.min(savedSeconds, Math.max(elapsedSeconds, 0));
+  return `Saved so far: ${clock(saved)} of ${clock(elapsedSeconds)}.`;
+}
 
 /**
  * The numbered instructions shown BEFORE the browser's own box opens.

@@ -194,8 +194,18 @@ test('Today and This month are offered as well, and work', async ({ page }) => {
 
 test('a custom range is picked on a calendar, and both days are included', async ({ page }) => {
   const now = new Date();
-  // Three notes, on three days this month that are safely in the past.
-  const day = (n: number) => new Date(now.getFullYear(), now.getMonth(), n, 12, 0).toISOString();
+  /**
+   * The three days have to be in the PAST, and the 3rd, 5th and 9th only are from the 10th on.
+   *
+   * This said "safely in the past" and picked days 3, 5 and 9 of the CURRENT month, which is
+   * false for the first nine days of every month: the calendar refuses a day that has not
+   * happened yet, so the click sat waiting on a button that was never going to be enabled. It
+   * had simply never been run before the 10th until 2026-12-02. So when today is too early,
+   * the test works in the month before and steps the calendar back to it.
+   */
+  const backAMonth = now.getDate() < 10;
+  const ref = backAMonth ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now;
+  const day = (n: number) => new Date(ref.getFullYear(), ref.getMonth(), n, 12, 0).toISOString();
   await installFakes(page, {
     notes: [
       noteRow({ id: 'note-01', title: 'Note 01', created_at: day(3) }),
@@ -209,10 +219,15 @@ test('a custom range is picked on a calendar, and both days are included', async
   await shown(page.getByRole('radio', { name: 'Custom range' })).first().click();
   await expect(page.getByText('Pick the first day.')).toBeVisible();
 
+  // The calendar opens on this month. Step it back when the days being picked are in the last one.
+  if (backAMonth) {
+    await shown(page.getByRole('button', { name: 'Show the month before' })).first().click();
+  }
+
   const pick = (n: number) =>
     page
       .getByRole('button', {
-        name: new Date(now.getFullYear(), now.getMonth(), n).toLocaleDateString('en-US', {
+        name: new Date(ref.getFullYear(), ref.getMonth(), n).toLocaleDateString('en-US', {
           weekday: 'long',
           month: 'long',
           day: 'numeric',

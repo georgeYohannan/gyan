@@ -324,6 +324,10 @@ test.describe('a whole recording', () => {
     await expectRecording(page);
     await expect(byId(page, 'record-meeting-timer')).toBeVisible();
 
+    // The true answer to the browser's own "Changes you made may not be saved", which Chrome puts
+    // up if this tab is closed and which no page is allowed to reword.
+    await expect(byId(page, 'record-meeting-closing-is-safe')).toContainText('Finish the note from Home');
+
     // The note was made only once both were heard, with the consent travelling with it.
     const started = recorder.functionCalls.filter((c) => c.name === 'start_browser_recording');
     expect(started).toHaveLength(1);
@@ -523,6 +527,45 @@ test.describe('where it cannot work', () => {
     // No confirmation and no Start button on a screen that cannot record.
     await expect(page.getByTestId('record-meeting-consent')).toHaveCount(0);
     await expect(page.getByTestId('record-meeting-start')).toHaveCount(0);
+  });
+
+  /**
+   * A PHONE SEES NO CARD AT ALL, not a dimmed one telling it to install Chrome.
+   *
+   * This is the gap the founder's checklist found. The native stub hides the card on a built app,
+   * but an iPhone opening the WEB app runs `browser-capture.web.ts`, which said "Needs Chrome or
+   * Edge" to a device where Chrome is Safari underneath and no browser of any make can capture
+   * another app's sound.
+   *
+   * The pointer is emulated by Chromium itself rather than stubbed, so this exercises the real
+   * `matchMedia('(pointer: coarse)')` the app asks. `isMobile` is Chromium-only, which is why the
+   * context is built here instead of coming from the shared fixture.
+   */
+  test('A PHONE IS NOT OFFERED THE CARD, AND IS NOT SENT TO INSTALL A BROWSER', async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: PHONE,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    try {
+      await installFakes(page);
+      await noDisplayMedia(page);
+      await signIn(page);
+      await gotoApp(page, '/new-note');
+
+      // The emulation really is reporting a finger, or this test proves nothing.
+      expect(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
+
+      await expect(byId(page, 'new-note-upload')).toBeVisible();
+      await expect(page.getByTestId('new-note-record-meeting')).toHaveCount(0);
+      await expect(page.getByText('Needs Chrome or Edge')).toHaveCount(0);
+
+      // And Record, which IS the phone answer, says what it is for.
+      await expect(page.getByText('in the room with you', { exact: false })).toBeVisible();
+    } finally {
+      await context.close();
+    }
   });
 
   test('the monthly limit stops a recording being started at all', async ({ page }) => {

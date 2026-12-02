@@ -38,7 +38,9 @@ import {
   listenProblem,
   LISTEN_MS,
   MESSAGES,
+  PART_SECONDS,
   PICKER_STEPS,
+  savedSoFar,
   startRecording,
 } from '@/lib/browser-recording';
 import { copyText } from '@/lib/clipboard';
@@ -185,13 +187,25 @@ export default function RecordMeetingScreen() {
     return () => clearInterval(tick);
   }, [stage.name, wrapUp]);
 
-  /** Warns before the page is closed mid-recording, which is all a browser allows. */
+  /**
+   * Asks the browser to put up its "leave site?" box before the page is closed mid-recording.
+   *
+   * WHAT THIS CAN AND CANNOT DO. It can only ask. The words are the browser's own and no page can
+   * change them -- MDN: a page can "only show a generic browser-specified string in the displayed
+   * dialog. This cannot be controlled by the webpage code." Chrome's are "Leave site? Changes you
+   * made may not be saved," which is misleading here, so the sentence that IS true is printed on
+   * the screen instead (MESSAGES.closingIsSafe). Earlier this passed its own text to
+   * `returnValue` as though that would be displayed; it never was.
+   *
+   * `preventDefault` is what triggers the box now; `returnValue` is kept for Chrome and Edge
+   * before 119, and it only has to be truthy. The box also needs the person to have interacted
+   * with the page first, which pressing Start already satisfies.
+   */
   useEffect(() => {
     if (Platform.OS !== 'web' || stage.name !== 'recording') return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = MESSAGES.leaveWhileRecording;
-      return MESSAGES.leaveWhileRecording;
+      event.returnValue = true;
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
@@ -491,7 +505,13 @@ export default function RecordMeetingScreen() {
                 ? MESSAGES.uploadRetrying
                 : upload.waiting > 0
                   ? MESSAGES.savedHere
-                  : `Saved so far: ${formatTime(upload.uploaded * 5000)}.`}
+                  : savedSoFar(upload.uploaded * PART_SECONDS, elapsed)}
+            </Body>
+            {/* The answer to the browser's own "Changes you made may not be saved", which it
+                shows if this tab is closed and which cannot be reworded. Said here because here
+                is the only place Gyan gets to tell the truth about it. */}
+            <Body small color="textSecondary" testID="record-meeting-closing-is-safe">
+              {MESSAGES.closingIsSafe}
             </Body>
             {warning ? (
               <Body small color="danger" accessibilityRole="alert" testID="record-meeting-warning">

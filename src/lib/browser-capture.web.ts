@@ -78,10 +78,40 @@ export const canRecordMeeting: boolean = (() => {
   }
 })();
 
-/** Why it is not available. 'browser' here; the phone stub says 'phone'. */
+/**
+ * Why it is not available, which decides whether New note DIMS the card or HIDES it.
+ *
+ * WHY THIS IS NOT JUST 'browser'. It was, and that was wrong on the one device somebody is most
+ * likely to try: a phone. The native stub says 'phone' and the card is hidden, but an iPhone
+ * opening the WEB app runs this file, not that one -- so it got the dimmed card reading "Needs
+ * Chrome or Edge". On an iPhone that is a lie twice over. Chrome for iOS is Safari underneath and
+ * cannot do it either, and no phone browser of any make can capture another app's sound at all.
+ * It sent somebody to install a browser that would not have helped. Found on 2026-12-02, by the
+ * founder's own checklist saying the card should not be there and the picture of the screen
+ * showing that it was.
+ *
+ * The test is the pointer, not the user agent and not the window width. A narrow desktop window
+ * is still a desktop and this works there, which is why width would have been the wrong test.
+ * And the question only arises once `canRecordMeeting` is already false, so a touch-screen laptop
+ * -- where it DOES work -- never reaches this line.
+ */
+function looksLikeAPhone(): boolean {
+  try {
+    if (typeof window?.matchMedia !== 'function') return false;
+    // A finger rather than a mouse, or nothing that can hover. Neither is true of a desktop.
+    return (
+      window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(hover: none)').matches
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const unavailableReason: 'phone' | 'browser' | undefined = canRecordMeeting
   ? undefined
-  : 'browser';
+  : looksLikeAPhone()
+    ? 'phone'
+    : 'browser';
 
 /** Something only the tests set, to stand in for a tab nobody can share from a script. */
 type TestWindow = { __gyanFakeTabAudio?: () => MediaStream };

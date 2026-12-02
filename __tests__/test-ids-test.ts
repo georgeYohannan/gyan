@@ -92,6 +92,7 @@ const EXACT = [
   'record-meeting-recording',
   'record-meeting-timer',
   'record-meeting-upload-state',
+  'record-meeting-closing-is-safe',
   'record-meeting-warning',
   'record-meeting-stop',
   'record-meeting-tell',

@@ -307,12 +307,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-390.png'),
-        alt: 'The New note screen on a phone. Under the title, a heading asks How do you want to add it? with a line under it, then 4 choices: Record is dimmed with a Coming soon label, and Upload, Paste text and Meeting link are ready to tap. Below them: Meetings used this month, 2 of 5, a meter of five blocks with two filled, the second one burnt orange, and the words Free plan.',
+        alt: 'The New note screen on a phone. Under the title, a heading asks How do you want to add it? with a line under it, then 5 choices. Record is dimmed with a Coming soon label and says it records the people in the room with you, on your phone. Record meeting says it records a call in this browser and that no bot joins. Upload, Paste text and Meeting link are ready to tap. Below them: a quiet line saying Meeting bot: not included on this plan, then Meetings used this month, 2 of 5, a meter of five blocks with two filled, the second one burnt orange, and the words Free plan.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-1280.png'),
-        alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 4 choices and the same meter.',
+        alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 5 choices, a line saying Meeting bot: not included on this plan, and the same meter.',
       },
     ],
   },
@@ -355,6 +355,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'If your tab closes',
         items: [
+          'Your browser asks first. Chrome says "Changes you made may not be saved." Those are Chrome\u2019s words for every website and it cannot be changed, so ignore them here.',
           'Nothing is lost. Gyan sends the recording in small pieces while you are still in the call.',
           'Open Home and press Finish it on the recording at the top.',
           'Only the last few seconds are missing.',
@@ -412,12 +413,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-meeting-recording-390.png'),
-        alt: 'A recording in progress on a phone. A small burnt orange dot sits beside 0:05, set large in the heading typeface. Below it two meters: You, with nine of its sixteen blocks lit blue and the word Heard in green at the right, and The meeting, unlit at this instant but also marked Heard because sound has arrived from it. Then a quiet line reading Saved so far: 0:05, an orange Stop recording button, a glass Tell the meeting button, and a line saying Tell the meeting copies one sentence you can paste into the meeting chat.',
+        alt: 'A recording in progress on a phone. A small burnt orange dot sits beside 0:05, set large in the heading typeface. Below it two meters: You, with eight of its sixteen blocks lit blue and the word Heard in green at the right, and The meeting, unlit at this instant but also marked Heard because sound has arrived from it. Then two quiet lines, Saved so far: 0:05 of 0:05, and If this tab closes, Gyan keeps every piece it has already saved, finish the note from Home. Under them an orange Stop recording button with a glass Tell the meeting button beneath it, and a line saying Tell the meeting copies one sentence you can paste into the meeting chat.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-meeting-recording-1280.png'),
-        alt: 'The same recording on a wide web window, with the navigation as a sidebar on the left. Both meters are lit blue across nine of their sixteen blocks and both are marked Heard in green, so sound is arriving from the microphone and the meeting at once. The Stop recording and Tell the meeting buttons sit side by side at the width of their own words rather than stretched across the page.',
+        alt: 'The same recording on a wide web window, with the navigation as a sidebar on the left. The You meter is lit blue across eight of its sixteen blocks and The meeting meter is unlit at this instant, but both are marked Heard in green, because sound has arrived from each of them. The same two quiet lines sit under the meters, and the Stop recording and Tell the meeting buttons sit side by side at the width of their own words rather than stretched across the page.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

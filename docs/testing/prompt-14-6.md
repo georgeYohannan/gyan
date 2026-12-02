@@ -112,23 +112,35 @@ capture another app's sound. Gyan says so on screen rather than letting you find
     purpose — that is the hardest case for telling speakers apart and it is worth knowing how it
     behaves.
 
-18. While it is recording, press **Tell the meeting**. The button should change to **Copied**.
+18. **Look at the line under the meters.** It reads something like **Saved so far: 1:55 of 2:00.**
+
+    Two numbers, on purpose. The first is how much has reached Gyan. The second is what the clock
+    says. **About five seconds behind is normal and permanent** — Gyan sends the recording one
+    five-second piece at a time, so the newest piece is always still on its way. A much bigger gap
+    means your connection is not keeping up; nothing is lost, it is just behind, and it catches up.
+
+    Your screenshot showed 0:35 saved against a clock reading 1:04, and there was no way to tell
+    from the screen whether that was normal or not. I could not reproduce that gap here — on this
+    machine it stays at exactly five seconds — so **if you see it again, tell me both numbers.**
+    That is why the second number is now on the screen.
+
+19. While it is recording, press **Tell the meeting**. The button should change to **Copied**.
     Paste it into the Meet chat and check the sentence reads like something a person would send.
 
-19. **Check that no bot appeared in the call.** There should be no extra participant, no
+20. **Check that no bot appeared in the call.** There should be no extra participant, no
     "gyan Notetaker", nothing. You are the only one recording.
 
-20. Press **Stop recording**. Gyan sends the last pieces, puts them together, and opens the note.
+21. Press **Stop recording**. Gyan sends the last pieces, puts them together, and opens the note.
     Wait for it to reach **Ready**.
 
-21. Read the note. You should have a transcript with speakers, a summary, and action items — the
+22. Read the note. You should have a transcript with speakers, a summary, and action items — the
     same as any upload.
 
 ---
 
 ## Part 5 — The thing I could not test, and need you to tell me
 
-22. **Look at the speaker labels in the transcript and write down what you find, here:**
+23. **Look at the speaker labels in the transcript and write down what you find, here:**
 
     ```
     How many speakers did Gyan find?            ______
@@ -154,16 +166,35 @@ capture another app's sound. Gyan says so on screen rather than letting you find
 
 ## Part 6 — Losing the recording on purpose (about 3 minutes)
 
-23. Start another recording the same way, and let it run for **about a minute**.
+24. Start another recording the same way, and let it run for **about a minute**.
 
-24. **Close the Gyan tab.** The browser should warn you first — *Gyan is still recording* — and
-    you should say leave anyway.
+25. **Close the Gyan tab.** Chrome asks first:
 
-25. Open Gyan again and go to **Home**. At the top you should see a panel with an **orange edge**,
+    > **Leave site?**
+    > Changes you made may not be saved.
+
+    Press **Leave**.
+
+    **Those are Chrome's words, not Gyan's, and here they are backwards.** Chrome shows that same
+    sentence on every website on the internet, and a website is *not allowed* to change it — the
+    browser deliberately refuses to let a page write that box, so that no page can scare or
+    mislead you in the browser's own voice. The cost is that it cannot tell you the truth either.
+
+    The truth is that your recording **has** been saved, in five-second pieces, the whole time you
+    were in the call. So Gyan says that in its own words on the recording screen, just above the
+    **Stop recording** button:
+
+    > If this tab closes, Gyan keeps every piece it has already saved. Finish the note from Home.
+
+    Read Chrome's box, press Leave, and trust the line on Gyan's screen. (This document used to
+    tell you the browser would say *Gyan is still recording*. It never could, and you were right
+    to flag it.)
+
+26. Open Gyan again and go to **Home**. At the top you should see a panel with an **orange edge**,
     the note's title, *This recording stopped before you pressed Stop*, and how much of it Gyan
     has. Press **Finish it**.
 
-26. The note should be made from the pieces that had already been uploaded, and reach **Ready**.
+27. The note should be made from the pieces that had already been uploaded, and reach **Ready**.
 
     **What this proves:** the recording was being uploaded in five-second pieces while you were
     still in the call, so closing the tab cost you the last few seconds rather than the whole
@@ -173,12 +204,56 @@ capture another app's sound. Gyan says so on screen rather than letting you find
 
 ## Part 7 — Where it should not be offered
 
-27. Open Gyan in **Safari** (or Firefox) on the same computer, go to New note. The **Record
+28. Open Gyan in **Safari** (or Firefox) on the same computer, go to New note. The **Record
     meeting** card should be there but **greyed out**, saying **Needs Chrome or Edge**. Pressing it
     should do nothing.
 
-28. Open Gyan on your **phone** and go to New note. The **Record meeting** card should **not be
-    there at all**. The Record card should say it is for recording people in the room with you.
+29. **Open Gyan on your phone.** There are two ways, and the quick one is all this check needs.
+
+    **The quick way — the web app, on your phone's browser.** Leave this running on your computer:
+
+    ```
+    npx expo start --web
+    ```
+
+    Then, on your phone, open its browser and go to your **computer's address on your home wifi**:
+
+    ```
+    http://192.168.86.47:8081
+    ```
+
+    The phone has to be on the same wifi as the computer. That address was correct when this was
+    written; if it has changed, get the new one with:
+
+    ```
+    ipconfig getifaddr en0
+    ```
+
+    **The slow way — the real app on your iPhone.** Only if you want it. `npx expo start` on its
+    own **will not work**: Gyan has `expo-dev-client` installed, so that command prints a QR code
+    holding a `gyan://` address, your iPhone's Camera has no app for it, and it says *"No usable
+    data found."* That is what you hit. Use this instead:
+
+    ```
+    npx expo start --go
+    ```
+
+    which prints an `exp://192.168…` address, and needs **Expo Go** installed from the App Store
+    first. Be warned: **Gyan has never been run on a real phone.** It builds for iOS and Android,
+    but nobody has opened it on a device, so if something looks broken there it is a new and
+    separate thing, not this feature. Item 30 is answered fully by the web app, so do the quick
+    way.
+
+30. Either way, go to **New note**. The **Record meeting** card should **not be there at all** —
+    four choices, not five. The Record card should say it is for recording the people in the room
+    with you.
+
+    **Why it is hidden rather than greyed.** On a computer, Safari and Firefox get the dimmed card
+    saying *Needs Chrome or Edge*, because installing Chrome genuinely fixes it. On a phone,
+    nothing fixes it: no phone browser of any make can capture another app's sound, and Chrome for
+    iPhone is Safari underneath, so telling you to install Chrome would send you to do something
+    pointless. Until 2 December the phone web app got the dimmed card and that wrong advice. It
+    now gets no card, which is what this document said all along and what the code now does.
 
 ---
 

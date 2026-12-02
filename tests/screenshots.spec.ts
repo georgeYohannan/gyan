@@ -375,8 +375,12 @@ for (const w of WIDTHS) {
       `new-note-${w.name}.png`,
       // A window that fits THIS screen rather than one of the two shared heights: the tall one
       // left about six hundred points of empty navy under a phone picture, and the short one cut
-      // the meter off on a wide window, where the four choices sit higher but are no shorter.
-      { width: w.width, height: w.name === 390 ? 700 : 760 },
+      // the meter off on a wide window, where the choices sit higher but are no shorter.
+      //
+      // 700 was right until Record meeting made it five cards and pushed the meter under the
+      // phone's navigation bar, which nobody noticed because the alt text still described a
+      // meter the picture no longer had. Found on 2026-12-02 by looking at the picture.
+      { width: w.width, height: w.name === 390 ? 880 : 760 },
       async (p) => {
         await p.getByTestId('nav-new-note').click();
         await expect(p.getByTestId('new-note-screen')).toBeVisible();

@@ -15,7 +15,9 @@ import {
   loudness,
   MESSAGES,
   partPath,
+  PART_SECONDS,
   PICKER_STEPS,
+  savedSoFar,
   recordingPath,
   SILENCE_FLOOR,
   WARN_BEFORE_SECONDS,
@@ -184,5 +186,39 @@ describe('what the person is told', () => {
 
   test('somebody on a phone is pointed at the thing that does work there', () => {
     expect(MESSAGES.notOnPhone).toContain('Record');
+  });
+
+  /**
+   * Chrome's own "leave site?" box says "Changes you made may not be saved", and no page is
+   * allowed to reword it. Here that is not merely vague, it is backwards: the pieces have been
+   * uploaded all along. So Gyan has to say the true thing itself, on the screen, and it has to
+   * say where to go next or it is just reassurance.
+   */
+  describe('the saved figure', () => {
+    test('says how much is saved AND how much was recorded, so a gap can be seen', () => {
+      expect(savedSoFar(35, 64)).toBe('Saved so far: 0:35 of 1:04.');
+      expect(savedSoFar(55, 60)).toBe('Saved so far: 0:55 of 1:00.');
+    });
+
+    test('being one piece behind is the healthy state and reads as one', () => {
+      // 5 seconds behind is what sending a piece at a time always looks like.
+      expect(savedSoFar(600 - PART_SECONDS, 600)).toBe('Saved so far: 9:55 of 10:00.');
+    });
+
+    test('never claims more is saved than was recorded', () => {
+      expect(savedSoFar(65, 62)).toBe('Saved so far: 1:02 of 1:02.');
+    });
+
+    test('and survives nothing having happened yet', () => {
+      expect(savedSoFar(0, 0)).toBe('Saved so far: 0:00 of 0:00.');
+      expect(savedSoFar(NaN, NaN)).toBe('Saved so far: 0:00 of 0:00.');
+      expect(savedSoFar(-5, -5)).toBe('Saved so far: 0:00 of 0:00.');
+    });
+  });
+
+  test('the screen contradicts the browser\u2019s "may not be saved" instead of repeating it', () => {
+    expect(MESSAGES.closingIsSafe).toContain('Home');
+    expect(MESSAGES.closingIsSafe.toLowerCase()).toContain('keeps');
+    expect(MESSAGES.closingIsSafe.toLowerCase()).not.toMatch(/lost|will stop|may not be saved/);
   });
 });

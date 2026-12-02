@@ -94,3 +94,12 @@
   that drives the real screen capture end to end. The two help pictures that were missing for the
   same reason are now generated and in the help. Needs you to run `supabase db push` again — no
   function redeploy, no new keys.
+
+- 2026-12-02: **Three things the founder's own testing found.** Chrome's "Leave site? Changes you
+  made may not be saved" is the browser's own wording and no page may change it, so the recording
+  screen now prints the true sentence itself — the pieces have been uploaded all along. An iPhone
+  opening the web app was shown the dimmed Record meeting card saying *Needs Chrome or Edge*, which
+  on a phone is pointless advice; the web file now decides by the pointer, so a phone sees no card,
+  as the checklist always said it should. And the saved figure reads "Saved so far: 0:35 of 1:04"
+  rather than just the first number, so a recording falling behind is visible instead of silent.
+  1,832 unit tests and 21 Record meeting browser scripts pass. Nothing to deploy for any of it.
