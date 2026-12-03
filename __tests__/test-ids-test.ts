@@ -111,9 +111,33 @@ const EXACT = [
   'settings-row-profile',
   'settings-row-plan',
   'settings-row-team',
+  'settings-row-integrations',
   'settings-row-recaps',
   'settings-row-security',
   'settings-row-data',
+  // Settings > Integrations, and the Upcoming meetings screen behind it (prompt 15).
+  'integrations-screen',
+  'integrations-switched-off',
+  'integrations-connect-google',
+  'integrations-connect-microsoft',
+  'integrations-connected',
+  'integrations-reconnect',
+  'integrations-disconnect',
+  'integrations-consent-panel',
+  'integrations-consent',
+  'integrations-skip-words',
+  'integrations-skip-no-guests',
+  'integrations-bot-name',
+  'integrations-row-upcoming',
+  'new-note-upcoming',
+  'upcoming-screen',
+  'upcoming-retry',
+  'upcoming-no-calendar',
+  'upcoming-connect',
+  'upcoming-disconnected',
+  'upcoming-reconnect',
+  'upcoming-empty',
+  'upcoming-switched-off',
   'note-screen',
   'note-chat',
   'note-back',
@@ -149,6 +173,12 @@ const BUILT = [
   ['a name per search box', '${testIDPrefix}-field'],
   ['a name per confirm dialog', '${testIDPrefix}-confirm'],
   ['a name per slide panel backdrop', '${testIDPrefix}-backdrop'],
+  // Prompt 15: one name per auto-join rule, and one per meeting on the Upcoming list.
+  ['a name per auto-join rule', "integrations-rule-${option.replace('_', '-')}"],
+  ['a name per upcoming meeting', 'upcoming-row-${meeting.id}'],
+  ['a name per upcoming meeting switch', 'upcoming-toggle-${meeting.id}'],
+  ['a name per upcoming meeting cancel', 'upcoming-cancel-${meeting.id}'],
+  ['a name per upcoming meeting note link', 'upcoming-open-${meeting.id}'],
 ] as const;
 
 describe('stable test names', () => {
@@ -172,6 +202,7 @@ describe('stable test names', () => {
     expect(text).toContain('testIDPrefix="home-delete"');
     expect(text).toContain('testIDPrefix="note-more"');
     expect(text).toContain('testIDPrefix="home-note-actions"');
+    expect(text).toContain('testIDPrefix="integrations-disconnect-dialog"');
   });
 
   test('brand blue is never used as a test name, because names are not styling', () => {

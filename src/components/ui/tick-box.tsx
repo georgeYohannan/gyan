@@ -12,10 +12,19 @@ import { Colors, Radius, Spacing } from '@/constants/theme';
 export function TickBox({
   checked,
   nudgeDown = false,
+  round = false,
   testID,
 }: {
   checked: boolean;
   nudgeDown?: boolean;
+  /**
+   * Round instead of square, for a one-of-several choice.
+   *
+   * The shape is the only thing that says whether a thing is a tick box or a radio, and people
+   * read it without being told: a square can be ticked on its own, a circle is one of a set. The
+   * auto-join rules on Settings > Integrations are one choice of three, so they are round.
+   */
+  round?: boolean;
   /** A stable name for tests, so a visual change does not break them. */
   testID?: string;
 }) {
@@ -27,7 +36,7 @@ export function TickBox({
         width: 24,
         height: 24,
         marginTop: nudgeDown ? Spacing.two : 0,
-        borderRadius: Radius.panel / 4,
+        borderRadius: round ? 12 : Radius.panel / 4,
         borderWidth: 1,
         borderColor: checked ? Colors.successFill : Colors.glassBorder,
         backgroundColor: checked ? Colors.successFill : 'transparent',

@@ -64,24 +64,49 @@ describe('the app has no way to show text as HTML', () => {
     expect(source).toContain('openBrowserAsync');
     expect(source).toMatch(/href:\s*Href/);
 
-    // Anywhere ELSE that opens an address has to check it first. There is one: the Data and
-    // privacy screen, which opens the finished copy of somebody's data. That address comes
-    // from our own server, but handing anything to the operating system is the one thing in
-    // this app that reaches outside it, so it is checked all the same.
+    // Anywhere ELSE that opens an address has to check it first, and there are two:
+    //
+    //   * Data and privacy, which opens the finished copy of somebody's data. That has to be our
+    //     own Supabase project and nothing else, so it checks the origin (`isOurDownload`).
+    //   * the calendar sign-in, which by its nature opens somebody ELSE'S website, so an origin
+    //     check is the wrong one. It checks the HOST against a list of two (`isCalendarSignIn`).
+    //
+    // Both addresses come back from Gyan's own server. They are checked anyway, because handing
+    // anything to the operating system is the one thing in this app that reaches outside it.
+    const checks: Record<string, (source: string) => void> = {
+      isOurDownload: (source) => {
+        expect(source).toContain('EXPO_PUBLIC_SUPABASE_URL');
+        expect(source).toContain('asked.origin === new URL(ours).origin');
+      },
+      isCalendarSignIn: (source) => {
+        // Host by host, never a suffix: "ends with google.com" matches
+        // accounts.google.com.example.net, which is how this check is usually got wrong.
+        expect(source).toContain('accounts.google.com');
+        expect(source).toContain('login.microsoftonline.com');
+        expect(source).toContain('.includes(asked.hostname.toLowerCase())');
+        expect(source).not.toMatch(/hostname[^\n]*endsWith/);
+      },
+    };
+
     const openers = appFiles
       .filter((f) => f !== linkFile)
       .filter((f) => /openBrowserAsync|Linking\s*\.\s*openURL|window\.open/.test(fs.readFileSync(f, 'utf8')));
 
     for (const file of openers) {
       const source = fs.readFileSync(file, 'utf8');
-      if (!/isOurDownload/.test(source)) {
+      // Matched on a CALL or a definition -- `name(` -- not on the name appearing anywhere. A
+      // file is allowed to mention the other check in a comment explaining why it needs its own.
+      const named = Object.keys(checks).find((name) => new RegExp(`\\b${name}\\s*\\(`).test(source));
+      if (!named) {
         throw new Error(`${path.relative(root, file)} opens an address without checking it first`);
       }
-      // And the check has to be the real one: https, and our own project.
+      // And the check has to be a real one: https, plus whatever that kind of address needs.
       expect(source).toContain("asked.protocol !== 'https:'");
-      expect(source).toContain('EXPO_PUBLIC_SUPABASE_URL');
+      checks[named](source);
     }
-    expect(openers.length).toBeLessThanOrEqual(1);
+    // Two, and each one is named above. A third appearing is a decision somebody has to make
+    // on purpose rather than a line that slipped in.
+    expect(openers.length).toBeLessThanOrEqual(2);
   });
 });
 

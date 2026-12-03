@@ -249,11 +249,78 @@ describe('supabase/config.toml', () => {
     }
   });
 
-  test('and exactly one of them is allowed in without a Supabase token', () => {
+  test('and exactly THREE of them are allowed in without a Supabase token', () => {
     const toml = fs.readFileSync(path.join(root, 'supabase/config.toml'), 'utf8');
     const open = [...toml.matchAll(/\[functions\.([^\]]+)\]\s*\nverify_jwt = false/g)].map((m) => m[1]);
-    // bot-webhook, and only bot-webhook. The bot service holds no Supabase token, so its
-    // signature is its whole identity. Anything else appearing here is a mistake.
-    expect(open).toEqual(['bot-webhook']);
+    // These three, and only these three. Anything else appearing here is a mistake.
+    //
+    //   bot-webhook, calendar-webhook -- the bot service holds no Supabase token, so its
+    //     signature is its whole identity, checked against MEETING_BOT_WEBHOOK_SECRET.
+    //   calendar-oauth -- Google and Microsoft send the BROWSER back here, and a redirect is an
+    //     ordinary navigation carrying no token at all. Its identity is the signed `state`.
+    //
+    // This list growing is the single most consequential change anybody can make to this
+    // project, which is why it is written down as a number and not as a pattern.
+    expect(open.sort()).toEqual(['bot-webhook', 'calendar-oauth', 'calendar-webhook']);
+  });
+
+  test('every server secret the calendar functions read is written down in two places', () => {
+    // The checklist tells the founder to set seven secrets by name. A secret the code reads and
+    // the checklist does not name is a feature that silently does nothing on their machine, and
+    // the failure looks like a bug rather than a missing setting.
+    const code = ['calendar', 'calendar-oauth', 'calendar-webhook']
+      .map((name) => fs.readFileSync(path.join(root, `supabase/functions/${name}/index.ts`), 'utf8'))
+      .join('\n');
+    const read = [...code.matchAll(/Deno\.env\.get\(\s*\n?\s*'([A-Z_]+)'/g)].map((m) => m[1]);
+    const named = [...code.matchAll(/'((?:GOOGLE|MICROSOFT)_CALENDAR_CLIENT_(?:ID|SECRET))'/g)].map(
+      (m) => m[1],
+    );
+    const wanted = [...new Set([...read, ...named])]
+      // Supabase sets these itself; the founder never types them.
+      .filter((n) => !n.startsWith('SUPABASE_'))
+      .sort();
+
+    const checklist = fs.readFileSync(path.join(root, 'docs/testing/prompt-15.md'), 'utf8');
+    const example = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
+    for (const name of wanted) {
+      // The two MEETING_BOT ones were set in prompt 14 and are named in ITS checklist; the
+      // founder already has them, so prompt 15 does not ask for them again. Their entries in
+      // .env.example are named for the job rather than the vendor, so they do not take the
+      // EXPO_<same name> form either (see one-file-names-recall-test.ts).
+      if (name.startsWith('MEETING_BOT_')) {
+        expect(fs.readFileSync(path.join(root, 'docs/testing/prompt-14.md'), 'utf8')).toContain(name);
+        continue;
+      }
+      expect(checklist).toContain(name);
+      // And in .env.example, under the house EXPO_ prefix, so there is one place that lists them.
+      expect(example).toContain(`EXPO_${name}=`);
+    }
+    // The two the bot already needed, plus the five new ones.
+    expect(wanted).toEqual([
+      'CALENDAR_APP_URL',
+      'CALENDAR_REDIRECT_URI',
+      'CALENDAR_STATE_SECRET',
+      'GOOGLE_CALENDAR_CLIENT_ID',
+      'GOOGLE_CALENDAR_CLIENT_SECRET',
+      'MEETING_BOT_API_KEY',
+      'MEETING_BOT_WEBHOOK_SECRET',
+      'MICROSOFT_CALENDAR_CLIENT_ID',
+      'MICROSOFT_CALENDAR_CLIENT_SECRET',
+    ]);
+  });
+
+  test('each open door proves its own identity, and names the secret it does it with', () => {
+    // A door with no verify_jwt and no signature check of its own would be open to anybody.
+    const checks: Record<string, string> = {
+      'bot-webhook': 'MEETING_BOT_WEBHOOK_SECRET',
+      'calendar-webhook': 'MEETING_BOT_WEBHOOK_SECRET',
+      'calendar-oauth': 'CALENDAR_STATE_SECRET',
+    };
+    for (const [name, secret] of Object.entries(checks)) {
+      const file = fs.readFileSync(path.join(root, `supabase/functions/${name}/index.ts`), 'utf8');
+      expect(file).toContain(`Deno.env.get('${secret}')`);
+      // And it refuses before it does anything, rather than carrying on with a warning.
+      expect(file).toMatch(/rejected/);
+    }
   });
 });

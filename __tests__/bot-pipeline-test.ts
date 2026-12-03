@@ -10,7 +10,14 @@
  */
 import { answer } from '../__mocks__/supabase-answer';
 import { BOT_MESSAGES } from '../supabase/functions/_shared/meeting-bot/provider';
-import { costFor, messageForCode, runBotRecording, runStartBot, statusForCode } from '../supabase/functions/bot/pipeline';
+import {
+  costFor,
+  messageForCode,
+  runBotRecording,
+  runSharedBotRecording,
+  runStartBot,
+  statusForCode,
+} from '../supabase/functions/bot/pipeline';
 import type { MeetingBotProvider } from '../supabase/functions/_shared/meeting-bot/provider';
 import { ProviderError } from '../supabase/functions/_shared/meeting-bot/provider';
 
@@ -46,6 +53,15 @@ function fakeProvider(over: Partial<MeetingBotProvider> = {}): MeetingBotProvide
       everRecorded: true,
     }),
     deleteRecording: async () => undefined,
+    // The calendar half (prompt 15). None of it is reached by the link-pasting pipeline this
+    // file tests, so these only exist to satisfy the contract.
+    connectCalendar: async () => ({ externalId: 'cal-1', status: 'connected' as const, email: null }),
+    retrieveCalendar: async () => ({ externalId: 'cal-1', status: 'connected' as const, email: null }),
+    deleteCalendar: async () => undefined,
+    listCalendarEvents: async () => ({ events: [], next: null }),
+    scheduleBotForEvent: async () => ({ externalId: 'bot-1' }),
+    unscheduleBotForEvent: async () => undefined,
+    verifyCalendarEvent: async () => ({ kind: 'ignore' as const, why: 'not used here' }),
     ...over,
   };
 }
@@ -466,5 +482,226 @@ describe('a recording of unknown length still costs what it cost', () => {
     const ready = calls.find((c) => c.name === 'bot_recording_ready');
     expect(ready?.args.p_recording_seconds).toBe(1800);
     expect(ready?.args.p_cost).toBeCloseTo(0.25, 5);
+  });
+});
+
+describe('one bot, several notes', () => {
+  // Since 2026-12-03 a single bot can feed more than one note: the founder chose one notetaker
+  // per meeting across the whole of Gyan, so two accounts in the same call share a bot and each
+  // keep their own note. Without the fan-out the second note would sit on "Joining" for ever.
+  const ACCOUNT_B = '55555555-5555-4555-8555-555555555555';
+  const NOTE_B = '66666666-6666-4666-8666-666666666666';
+
+  const twoNotes = (over: Record<string, unknown> = {}) => [
+    { noteId: NOTE, accountId: ACCOUNT, startTranscript: async () => undefined, ...over },
+    { noteId: NOTE_B, accountId: ACCOUNT_B, startTranscript: async () => undefined, ...over },
+  ];
+
+  const recorder = () => {
+    const uploads: { path: string; contentType: string }[] = [];
+    return {
+      uploads,
+      files: {
+        upload: (path: string, _body: unknown, contentType: string) => {
+          uploads.push({ path, contentType });
+          return answer({ error: null });
+        },
+      },
+    };
+  };
+
+  const fetched = () => {
+    const calls: string[] = [];
+    const go = (async (url: string | URL | Request) => {
+      calls.push(String(url));
+      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(1024) } as Response;
+    }) as unknown as typeof fetch;
+    return { go, calls };
+  };
+
+  test('the recording is fetched ONCE, however many notes are waiting on it', async () => {
+    const { db } = fakeDb();
+    const f = recorder();
+    const download = fetched();
+    await runSharedBotRecording({
+      db,
+      files: f.files,
+      provider: fakeProvider(),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      fetcher: download.go,
+      notes: twoNotes(),
+    });
+    // One download. Paying for a shared bot twice would defeat the whole point of sharing it.
+    expect(download.calls).toHaveLength(1);
+  });
+
+  test('each note gets its own copy, inside its OWN account\u2019s folder', async () => {
+    // A shared file would have to live under one account, and the other account could not read
+    // it under Gyan's storage rules -- so the second note would exist and be permanently empty.
+    const { db } = fakeDb();
+    const f = recorder();
+    await runSharedBotRecording({
+      db,
+      files: f.files,
+      provider: fakeProvider(),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      fetcher: fetched().go,
+      notes: twoNotes(),
+    });
+    expect(f.uploads.map((u) => u.path)).toEqual([
+      `${ACCOUNT}/${NOTE}/meeting.mp3`,
+      `${ACCOUNT_B}/${NOTE_B}/meeting.mp3`,
+    ]);
+  });
+
+  test('every account is charged its own minutes against its own caps', async () => {
+    // Deliberate: the caps exist to stop one account spending Gyan's money, and an account that
+    // recorded a meeting has recorded a meeting whoever else was also recording it.
+    const { db, calls } = fakeDb();
+    await runSharedBotRecording({
+      db,
+      files: recorder().files,
+      provider: fakeProvider(),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      fetcher: fetched().go,
+      notes: twoNotes(),
+    });
+    const ready = calls.filter((c) => c.name === 'bot_recording_ready');
+    expect(ready.map((c) => c.args.p_meeting_id)).toEqual([NOTE, NOTE_B]);
+    expect(ready.map((c) => c.args.p_file_path)).toEqual([
+      `${ACCOUNT}/${NOTE}/meeting.mp3`,
+      `${ACCOUNT_B}/${NOTE_B}/meeting.mp3`,
+    ]);
+  });
+
+  test('the service\u2019s copy is deleted ONCE, after every note is safe', async () => {
+    const order: string[] = [];
+    const { db } = fakeDb();
+    let deletes = 0;
+    await runSharedBotRecording({
+      db,
+      files: {
+        upload: (path) => {
+          order.push(`upload ${path.split('/')[0]}`);
+          return answer({ error: null });
+        },
+      },
+      provider: fakeProvider({
+        deleteRecording: async () => {
+          deletes++;
+          order.push('delete at the service');
+        },
+      }),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      fetcher: fetched().go,
+      notes: twoNotes(),
+    });
+    expect(deletes).toBe(1);
+    expect(order).toEqual([
+      `upload ${ACCOUNT}`,
+      `upload ${ACCOUNT_B}`,
+      'delete at the service',
+    ]);
+  });
+
+  test('every note is handed to the transcript step', async () => {
+    const started: string[] = [];
+    const { db } = fakeDb();
+    const results = await runSharedBotRecording({
+      db,
+      files: recorder().files,
+      provider: fakeProvider(),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      fetcher: fetched().go,
+      notes: [
+        {
+          noteId: NOTE,
+          accountId: ACCOUNT,
+          startTranscript: async () => {
+            started.push(NOTE);
+          },
+        },
+        {
+          noteId: NOTE_B,
+          accountId: ACCOUNT_B,
+          startTranscript: async () => {
+            started.push(NOTE_B);
+          },
+        },
+      ],
+    });
+    expect(started).toEqual([NOTE, NOTE_B]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test('one note failing does not take the other down with it', async () => {
+    const { db } = fakeDb();
+    let first = true;
+    const results = await runSharedBotRecording({
+      db,
+      files: {
+        upload: () => {
+          if (first) {
+            first = false;
+            return answer({ error: { message: 'exceeded the maximum allowed size' } });
+          }
+          return answer({ error: null });
+        },
+      },
+      provider: fakeProvider(),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      fetcher: fetched().go,
+      notes: twoNotes(),
+    });
+    expect(results[0].ok).toBe(false);
+    expect(results[1].ok).toBe(true);
+  });
+
+  test('no audio at all fails EVERY note, each with the right reason', async () => {
+    const { db, calls } = fakeDb();
+    const results = await runSharedBotRecording({
+      db,
+      files: recorder().files,
+      provider: fakeProvider({
+        findAudio: async () => ({ audio: null, everRecorded: false }),
+      }),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      fetcher: fetched().go,
+      notes: twoNotes(),
+    });
+    expect(results).toHaveLength(2);
+    expect(results.every((r) => !r.ok)).toBe(true);
+    const failed = calls.filter((c) => c.name === 'fail_bot');
+    expect(failed.map((c) => c.args.p_meeting_id)).toEqual([NOTE, NOTE_B]);
+    // "Nobody let Gyan in" and "could not get the recording" are different things to the person.
+    expect(failed.every((c) => c.args.p_reason === BOT_MESSAGES.neverAdmitted)).toBe(true);
+  });
+
+  test('no notes at all does nothing and asks the service nothing', async () => {
+    const { db, calls } = fakeDb();
+    let asked = 0;
+    const results = await runSharedBotRecording({
+      db,
+      files: recorder().files,
+      provider: fakeProvider({
+        findAudio: async () => {
+          asked++;
+          return { audio: null, everRecorded: true };
+        },
+      }),
+      externalId: 'bot-1',
+      apiKey: 'test-key',
+      notes: [],
+    });
+    expect(results).toEqual([]);
+    expect(asked).toBe(0);
+    expect(calls).toEqual([]);
   });
 });

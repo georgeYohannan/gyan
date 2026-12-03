@@ -22,7 +22,13 @@ export type AuditAction =
   | 'consent_accept'
   | 'two_factor_on'
   | 'two_factor_off'
-  | 'data_export';
+  | 'data_export'
+  // Connecting a calendar, and disconnecting it (prompt 15). These three things move together:
+  // this union, `sentenceFor` below, and the `audit_log.action` check constraint in
+  // supabase/migrations/20261203100000_calendar.sql. A word in one and not the others is either
+  // a row the database refuses to write or a row the screen cannot read.
+  | 'calendar_connect'
+  | 'calendar_disconnect';
 
 export type AuditEntry = {
   id: number;
@@ -73,6 +79,12 @@ export function sentenceFor(entry: AuditEntry): string {
       return `${who} turned off two-factor sign in`;
     case 'data_export':
       return `${who} downloaded a copy of their data`;
+    case 'calendar_connect':
+      // WHICH service, never which mailbox. The record holds no contact details, and a connected
+      // address is a contact detail.
+      return `${who} connected ${calendarName(entry.detail)}`;
+    case 'calendar_disconnect':
+      return `${who} disconnected ${calendarName(entry.detail)}`;
     default:
       return `${who} did something`;
   }
@@ -86,9 +98,18 @@ function settingName(detail: Record<string, unknown>): string {
       return 'what emails may carry';
     case 'inactivity_minutes':
       return 'the automatic sign out time';
+    case 'calendar_rule':
+      return 'when Gyan joins meetings by itself';
     default:
       return 'a setting';
   }
+}
+
+/** Which calendar service, in the words a person would use. Never the mailbox. */
+function calendarName(detail: Record<string, unknown>): string {
+  if (detail.provider === 'google') return 'Google Calendar';
+  if (detail.provider === 'microsoft') return 'Outlook';
+  return 'a calendar';
 }
 
 function keepingTime(detail: Record<string, unknown>): string {

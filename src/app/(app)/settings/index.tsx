@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { languageName } from '@/constants/languages';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
+import { calendarSummary, getCalendar, type CalendarConnection } from '@/lib/calendar';
 import { getPlanAndUsage, type PlanAndUsage } from '@/lib/plans';
 import { useProfile } from '@/lib/profile';
 import { getSecuritySettings, getTwoFactor, type SecuritySettings, type TwoFactor } from '@/lib/security';
@@ -25,6 +26,7 @@ type Summaries = {
   recap: RecapSettings;
   security?: SecuritySettings;
   twoFactor?: TwoFactor;
+  calendar?: CalendarConnection;
 };
 
 /**
@@ -40,7 +42,7 @@ function securitySummary(security?: SecuritySettings, twoFactor?: TwoFactor): st
 }
 
 /**
- * Settings: six doors in two groups, each saying what is behind it.
+ * Settings: seven doors in two groups, each saying what is behind it.
  *
  * Every row shows what is set right now, so most visits end here without opening anything.
  * If a summary cannot be read, its row still works and simply says less: this is a signpost,
@@ -49,8 +51,9 @@ function securitySummary(security?: SecuritySettings, twoFactor?: TwoFactor): st
  * The two groups are the point of the redesign here. Six undifferentiated doors in one glass
  * box made somebody read all six every time; "Your account" and "How Gyan works" split them
  * by whose question they answer -- who am I and what am I paying for, against what does Gyan
- * do on my behalf. (The comment here used to say five doors. There have been six since
- * prompt 11.)
+ * do on my behalf. (The comment here used to say five doors, then six. Integrations made seven
+ * in prompt 15, and it went under "How Gyan works" because a connected calendar is something
+ * Gyan acts on your behalf with, not something about who you are.)
  */
 export default function SettingsScreen() {
   const { session, signOut } = useAuth();
@@ -68,8 +71,16 @@ export default function SettingsScreen() {
       getRecapSettings().catch(() => undefined),
       getSecuritySettings().catch(() => undefined),
       getTwoFactor().catch(() => undefined),
-    ]).then(([plan, team, recap, security, twoFactor]) => {
-      setSummaries({ plan, team, recap: recap?.settings ?? DEFAULT_SETTINGS, security, twoFactor });
+      getCalendar().catch(() => undefined),
+    ]).then(([plan, team, recap, security, twoFactor, calendar]) => {
+      setSummaries({
+        plan,
+        team,
+        recap: recap?.settings ?? DEFAULT_SETTINGS,
+        security,
+        twoFactor,
+        calendar,
+      });
       setLoading(false);
     });
   }, []);
@@ -84,7 +95,7 @@ export default function SettingsScreen() {
     setLogOutError(result.error);
   }
 
-  const { plan, team, recap, security, twoFactor } = summaries;
+  const { plan, team, recap, security, twoFactor, calendar } = summaries;
   const email = session?.user.email ?? '';
   const name = displayName.trim() === '' ? email.split('@')[0] : displayName;
 
@@ -130,6 +141,12 @@ export default function SettingsScreen() {
 
           <Section title="How Gyan works">
             <View>
+              <NavRow
+                testID="settings-row-integrations"
+                title="Integrations"
+                summary={calendarSummary(calendar)}
+                href="/settings/integrations"
+              />
               <NavRow
                 testID="settings-row-recaps"
                 title="Recaps"

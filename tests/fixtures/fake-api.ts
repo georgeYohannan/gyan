@@ -154,6 +154,32 @@ export type FakeData = {
   /** A plain message stop_bot answers with instead of stopping. */
   botStopProblem?: string;
 
+  // --- connecting a calendar (prompt 15) -----------------------------------------------------
+  /**
+   * The connected calendar, or null for "nothing connected yet".
+   *
+   * NULL BY DEFAULT, exactly like a real account, so every script written before this feature
+   * sees the Integrations page as somebody who has connected nothing.
+   */
+  calendar: FakeCalendar | null;
+  /**
+   * THE FAKE CALENDAR. The meetings the Upcoming screen lists.
+   *
+   * NO REAL BOT IS EVER SENT AND NO REAL CALENDAR IS EVER READ -- these scripts run against a
+   * made-up Supabase address with every call intercepted, and the `calendar` server function
+   * never runs. This is what lets a script turn a meeting on and watch a notetaker be booked, as
+   * a person really would.
+   *
+   * Times are written as hours from now, not as dates, so the list never goes stale.
+   */
+  calendarMeetings: FakeMeeting[];
+  /** A plain message the calendar function answers with instead of doing the thing. */
+  calendarProblem?: string;
+  /** Which HTTP answer that refusal comes back as, so the app's own branches can be driven. */
+  calendarProblemStatus?: number;
+  /** True to make reading the meeting list fail, for the error state. */
+  calendarReadFails?: boolean;
+
   // --- recording a meeting from the browser (prompt 14.6) -------------------------------------
   /**
    * The longest one note may be, in minutes, as start_browser_recording hands it back.
@@ -505,6 +531,111 @@ export const DELETE_CHECK: Row = {
   pending_invite_count: 0,
 };
 
+/** A connected calendar, in the shape get_my_calendar and the calendar function hand back. */
+export type FakeCalendar = {
+  id: string;
+  provider: 'google' | 'microsoft';
+  connected_email: string;
+  status: 'connecting' | 'connected' | 'disconnected';
+  rule: 'chosen' | 'organizer' | 'any_link';
+  skip_words: string[];
+  skip_without_outside_guests: boolean;
+  has_consent: boolean;
+};
+
+/** One meeting the fake calendar knows about. `inHours` keeps the list from going stale. */
+export type FakeMeeting = {
+  id: string;
+  title: string;
+  /** How many hours from now it starts. Turned into a real time when the list is asked for. */
+  inHours: number;
+  platform: 'meet' | 'teams' | 'zoom';
+  attendees: { email: string; name: string | null }[];
+  mine: boolean;
+  scheduled?: boolean;
+  noteId?: string | null;
+  phase?: string | null;
+  chosen?: 'on' | 'off' | null;
+};
+
+export const CALENDAR_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+export const FAKE_CALENDAR: FakeCalendar = {
+  id: CALENDAR_ID,
+  provider: 'google',
+  connected_email: 'sam.carter@example.com',
+  status: 'connected',
+  rule: 'chosen',
+  skip_words: [],
+  skip_without_outside_guests: false,
+  has_consent: false,
+};
+
+/**
+ * Three meetings, chosen to cover the three things a row can say.
+ *
+ * All fake, all made up, and that is a rule rather than a convenience: the screenshots in
+ * docs/help/images are taken from these scripts and go into the help panel, where a real
+ * customer's meeting title would be a real leak.
+ */
+export const FAKE_MEETINGS: FakeMeeting[] = [
+  {
+    id: 'event-standup',
+    title: 'Monday stand-up',
+    inHours: 2,
+    platform: 'meet',
+    attendees: [
+      { email: 'sam.carter@example.com', name: 'Sam Carter' },
+      { email: 'dev@example.com', name: 'Dev Patel' },
+    ],
+    mine: true,
+  },
+  {
+    id: 'event-acme',
+    title: 'Acme kick-off',
+    inHours: 26,
+    platform: 'teams',
+    attendees: [
+      { email: 'sam.carter@example.com', name: 'Sam Carter' },
+      { email: 'jo@acme.test', name: 'Jo Rivera' },
+      { email: 'lee@acme.test', name: null },
+    ],
+    mine: false,
+  },
+  {
+    id: 'event-review',
+    title: 'Quarter review',
+    inHours: 74,
+    platform: 'zoom',
+    attendees: [
+      { email: 'sam.carter@example.com', name: 'Sam Carter' },
+      { email: 'finance@example.com', name: 'Ada Okoro' },
+    ],
+    mine: true,
+  },
+];
+
+/**
+ * Why one meeting will or will not be recorded, in the same plain words the real server works
+ * out with `wantsBot`. Mirrored here rather than imported, because the real one lives in a Deno
+ * file the browser scripts never load -- the same reason this file mirrors the bot's phases.
+ */
+function whyFor(m: FakeMeeting, calendar: FakeCalendar): string {
+  if (m.chosen === 'off') return 'you turned this meeting off';
+  if (m.chosen === 'on' || m.scheduled) return 'you turned this meeting on';
+  const title = m.title.toLowerCase();
+  const hit = calendar.skip_words.find((w) => w.trim() !== '' && title.includes(w.trim().toLowerCase()));
+  if (calendar.rule === 'chosen') return 'you have not turned this meeting on';
+  if (calendar.rule === 'organizer' && !m.mine) return 'somebody else organised it';
+  if (hit) return `the title contains \u201c${hit}\u201d`;
+  const domain = calendar.connected_email.split('@')[1];
+  const outside = m.attendees.some((a) => a.email.split('@')[1] !== domain);
+  if (calendar.skip_without_outside_guests && !outside) {
+    return 'nobody outside your own organisation is invited';
+  }
+  return 'your auto-join rule covers it';
+}
+
 export const DEFAULTS: FakeData = {
   notes: [noteRow()],
   segments: SEGMENTS,
@@ -525,6 +656,9 @@ export const DEFAULTS: FakeData = {
   // The meeting bot is OFF, like every real account until somebody turns it on by hand.
   botEnabled: false,
   botName: 'gyan Notetaker (Sam Carter)',
+  // Nothing connected, like every real account until somebody connects something.
+  calendar: null,
+  calendarMeetings: FAKE_MEETINGS,
   // One phase per time the screen asks, so a script can watch a bot go through a whole call.
   botPhases: [
     { phase: 'joining', status: 'joining' },
@@ -792,6 +926,134 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         ...data.notes,
       ];
       return json(route, { ok: true, meeting_id: botNoteId, platform: 'meet', bot_name: data.botName }, 202);
+    }
+
+    // THE FAKE CALENDAR. No real calendar is ever read and no real bot is ever booked: the real
+    // server function never runs, and the address these scripts talk to does not exist. The
+    // sign-in is not followed either -- the Connect buttons are answered with the address the
+    // app would open, and the script checks it rather than going there.
+    if (name === 'calendar') {
+      const asked = body as
+        | {
+            action?: string;
+            provider?: string;
+            event_id?: string;
+            on?: boolean;
+            rule?: string;
+            skip_words?: string[];
+            skip_without_outside_guests?: boolean;
+            consent?: { version?: string; hash?: string };
+          }
+        | undefined;
+
+      // A forced refusal applies only to the actions that CHANGE something. Reading the list has
+      // its own switch (`calendarReadFails`), because a test that wants a refusal on turning a
+      // meeting on still needs the list to draw first -- there has to be a switch to press.
+      const changes = ['start', 'choose', 'rules', 'disconnect'];
+      if (data.calendarProblem && changes.includes(asked?.action ?? '')) {
+        return json(
+          route,
+          { ok: false, message: data.calendarProblem },
+          data.calendarProblemStatus ?? 400,
+        );
+      }
+
+      if (asked?.action === 'start') {
+        if (!data.botEnabled) {
+          return json(
+            route,
+            {
+              ok: false,
+              message:
+                'Meeting bot is not switched on for this account yet, so a calendar cannot schedule anything.',
+            },
+            403,
+          );
+        }
+        // The real address Google or Microsoft would be opened at. The app checks the host
+        // before it opens anything, so this has to be one of the two real ones.
+        const host =
+          asked.provider === 'microsoft'
+            ? 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+            : 'https://accounts.google.com/o/oauth2/v2/auth';
+        return json(route, { ok: true, url: `${host}?client_id=fake&state=fake.state` });
+      }
+
+      if (asked?.action === 'disconnect') {
+        data.calendar = null;
+        return json(route, { ok: true });
+      }
+
+      if (asked?.action === 'rules') {
+        if (!data.calendar) return json(route, { ok: false, message: 'No calendar is connected yet.' }, 404);
+        const broad = asked.rule !== 'chosen';
+        const consenting = !!asked.consent?.version;
+        // THE SAME REFUSAL THE REAL SERVER MAKES: a broad rule needs the auto-join consent, and
+        // nothing in the app may switch one on without it.
+        if (broad && !data.calendar.has_consent && !consenting) {
+          return json(
+            route,
+            { ok: false, message: 'Confirm the auto-join notice before Gyan can schedule a meeting for you.' },
+            400,
+          );
+        }
+        data.calendar = {
+          ...data.calendar,
+          rule: (asked.rule as FakeCalendar['rule']) ?? data.calendar.rule,
+          skip_words: Array.isArray(asked.skip_words) ? asked.skip_words : data.calendar.skip_words,
+          skip_without_outside_guests: asked.skip_without_outside_guests === true,
+          has_consent: data.calendar.has_consent || consenting,
+        };
+        return json(route, { ok: true, connection: data.calendar });
+      }
+
+      if (asked?.action === 'choose') {
+        if (!data.calendar) return json(route, { ok: false, message: 'No calendar is connected yet.' }, 404);
+        if (!data.calendar.has_consent && asked.on) {
+          return json(
+            route,
+            { ok: false, message: 'Confirm the auto-join notice before Gyan can schedule a meeting for you.' },
+            400,
+          );
+        }
+        const on = asked.on === true;
+        data.calendarMeetings = data.calendarMeetings.map((m) =>
+          m.id === asked.event_id
+            ? { ...m, scheduled: on, chosen: on ? 'on' : 'off', noteId: on ? BOT_NOTE_ID : null }
+            : m,
+        );
+        return json(route, { ok: true, scheduled: on, note_id: on ? BOT_NOTE_ID : null });
+      }
+
+      if (asked?.action === 'events' || asked?.action === 'status') {
+        if (data.calendarReadFails) {
+          return json(route, { ok: false, message: 'Gyan could not read your calendar just now. Please try again.' }, 502);
+        }
+        if (!data.calendar) return json(route, { ok: false, message: 'No calendar is connected yet.' }, 404);
+        const connection = { ...data.calendar, bot_enabled: data.botEnabled };
+        if (asked.action === 'status') return json(route, { ok: true, connection });
+        const now = Date.now();
+        return json(route, {
+          ok: true,
+          connection,
+          meetings: data.calendarMeetings.map((m) => ({
+            id: m.id,
+            title: m.title,
+            startsAt: new Date(now + m.inHours * 3600_000).toISOString(),
+            endsAt: new Date(now + (m.inHours + 0.5) * 3600_000).toISOString(),
+            platform: m.platform,
+            attendees: m.attendees,
+            mine: m.mine,
+            scheduled: m.scheduled === true,
+            noteId: m.noteId ?? null,
+            phase: m.phase ?? null,
+            chosen: m.chosen ?? null,
+            why: whyFor(m, data.calendar!),
+          })),
+        });
+      }
+
+      return json(route, { error: 'bad_request' }, 400);
     }
 
     // The export function hands back a link to a made-up file, so the screen has something
@@ -1076,6 +1338,17 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       if (fn === 'record_my_action' || fn === 'record_consent') {
         recorder.functionCalls.push({ name: fn, body });
         return json(route, null);
+      }
+
+      // --- connecting a calendar (prompt 15) ---------------------------------
+      if (fn === 'get_my_calendar') {
+        if (!data.calendar) return json(route, wantsOne ? null : []);
+        const row = { ...data.calendar, bot_enabled: data.botEnabled, is_owner: data.isOwner };
+        return json(route, wantsOne ? row : [row]);
+      }
+
+      if (fn === 'bot_enabled_for_user') {
+        return json(route, data.botEnabled);
       }
 
       if (fn === 'get_meeting_bot_settings') {

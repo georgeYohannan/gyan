@@ -175,6 +175,26 @@ export type RecordingOptions = {
   startTranscript: () => Promise<void>;
 };
 
+/** One note waiting on a shared recording. */
+export type SharedNote = {
+  noteId: string;
+  accountId: string;
+  /** How many seconds Gyan believes the recording is, when the service did not say. */
+  fallbackSeconds?: number | null;
+  /** Hands THIS note to the ordinary transcript step. */
+  startTranscript: () => Promise<void>;
+};
+
+export type SharedRecordingOptions = {
+  db: Db;
+  files: Files;
+  provider: MeetingBotProvider;
+  externalId: string;
+  apiKey: string;
+  notes: SharedNote[];
+  fetcher?: typeof fetch;
+};
+
 export type RecordingResult =
   | { ok: true; seconds: number; deletedAtProvider: boolean }
   | { ok: false; message: string };
@@ -183,17 +203,62 @@ export type RecordingResult =
  * The call has ended and the service has the recording. Move it to our own storage and hand the
  * note to the pipeline every other note goes through.
  *
- * WHAT MATTERS HERE, in order:
- *
- *   1. Our own copy first. Nothing is deleted anywhere until the audio is really in our bucket.
- *   2. The path is checked before the service key goes anywhere near it. Three server functions
- *      read meetings.file_path with that key, which skips every storage rule, so a path that
- *      could climb out of an account folder is the one bug that would matter (prompt 11).
- *   3. The cost row is written by the database in the same step as the status change.
- *   4. THEN the service's copy is deleted. A failure there is written down and swallowed: the
- *      note is already safe, and the 24 hour retention clears the copy anyway.
+ * ONE NOTE. The shared case below is the general one and this delegates to it, so there is only
+ * ever one description of what "take in a recording" means.
  */
 export async function runBotRecording(o: RecordingOptions): Promise<RecordingResult> {
+  const results = await runSharedBotRecording({
+    db: o.db,
+    files: o.files,
+    provider: o.provider,
+    externalId: o.externalId,
+    apiKey: o.apiKey,
+    fetcher: o.fetcher,
+    notes: [
+      {
+        noteId: o.noteId,
+        accountId: o.accountId,
+        fallbackSeconds: o.fallbackSeconds,
+        startTranscript: o.startTranscript,
+      },
+    ],
+  });
+  return results[0] ?? { ok: false, message: BOT_MESSAGES.noAudio };
+}
+
+/**
+ * ONE BOT, SEVERAL NOTES.
+ *
+ * Since 2026-12-03 a single bot can be shared by more than one note. Two people on the same Gyan
+ * account who both turn on the same calendar meeting get one bot and one note, which is what team
+ * seats already mean; two DIFFERENT Gyan accounts in the same call also share one bot, because the
+ * founder chose one notetaker per meeting across the whole of Gyan, and then each account gets its
+ * own note. One bot hour is billed; the recording is fetched once.
+ *
+ * WHY EACH NOTE GETS ITS OWN COPY OF THE FILE rather than one shared file. Every storage path in
+ * Gyan starts with the account id, and the rules that decide who may read a file are built on
+ * that. A shared file would have to live under one account, and the other account could not read
+ * it -- so the second note would exist and be permanently empty. Copying is a few hundred
+ * kilobytes of audio per account and keeps a rule that is worth more than the bytes.
+ *
+ * WHAT MATTERS HERE, in order:
+ *
+ *   1. The audio is found and downloaded ONCE, however many notes are waiting on it.
+ *   2. Our own copy first. Nothing is deleted anywhere until the audio is really in our buckets.
+ *   3. Each path is checked before the service key goes anywhere near it. Three server functions
+ *      read meetings.file_path with that key, which skips every storage rule, so a path that
+ *      could climb out of an account folder is the one bug that would matter (prompt 11).
+ *   4. The cost row is written by the database in the same step as each status change, so a shared
+ *      bot costs each account its own minutes against its own caps. That is deliberate: the caps
+ *      exist to stop one account spending Gyan's money, and an account that recorded a meeting
+ *      has recorded a meeting whoever else was also recording it.
+ *   5. THEN the service's copy is deleted, once, and only if at least one note is safe. A failure
+ *      there is written down and swallowed: the notes are already safe, and the 24 hour retention
+ *      clears the copy anyway.
+ */
+export async function runSharedBotRecording(o: SharedRecordingOptions): Promise<RecordingResult[]> {
+  if (o.notes.length === 0) return [];
+
   const found = await o.provider.findAudio({
     externalId: o.externalId,
     apiKey: o.apiKey,
@@ -204,72 +269,102 @@ export async function runBotRecording(o: RecordingOptions): Promise<RecordingRes
     // never let in; saying "could not get the recording" sends somebody hunting for a bug in Gyan
     // when all that happened is that nobody pressed Admit.
     const reason = found.everRecorded ? BOT_MESSAGES.noAudio : BOT_MESSAGES.neverAdmitted;
-    await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: reason });
-    return { ok: false, message: reason };
+    for (const note of o.notes) {
+      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: reason });
+    }
+    return o.notes.map(() => ({ ok: false, message: reason }));
   }
   const audio = found.audio;
-
-  const path = `${o.accountId}/${o.noteId}/${RECORDING_FILE_NAME}`;
-  // Built from two ids, so it cannot be wrong -- and checked anyway, because the check costs
-  // nothing and the thing it stops is somebody's recording landing in another account's folder.
-  if (!isPathInsideAccount(path, o.accountId)) {
-    await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: WRONG_PLACE_MESSAGE });
-    return { ok: false, message: WRONG_PLACE_MESSAGE };
-  }
 
   const go = o.fetcher ?? fetch;
   let bytes: ArrayBuffer;
   try {
-    // The link is pre-signed by the service and must be fetched WITHOUT our key on it.
+    // The link is pre-signed by the service and must be fetched WITHOUT our key on it. Once, for
+    // all of the notes.
     const res = await go(audio.url);
     if (!res.ok) throw new Error('download_failed');
     bytes = await res.arrayBuffer();
   } catch {
-    await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: BOT_MESSAGES.noAudio });
-    return { ok: false, message: BOT_MESSAGES.noAudio };
+    for (const note of o.notes) {
+      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: BOT_MESSAGES.noAudio });
+    }
+    return o.notes.map(() => ({ ok: false, message: BOT_MESSAGES.noAudio }));
   }
 
-  const uploaded = await o.files.upload(path, bytes, audio.contentType);
-  if (uploaded.error) {
-    // The commonest reason is the bucket's 50 MB limit, which a very long call can pass.
-    const message =
-      'Gyan could not save that recording. It may be longer than Gyan can store in one note.';
-    await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: message });
-    return { ok: false, message };
+  const results: RecordingResult[] = [];
+  let anySafe = false;
+
+  for (const note of o.notes) {
+    const path = `${note.accountId}/${note.noteId}/${RECORDING_FILE_NAME}`;
+    // Built from two ids, so it cannot be wrong -- and checked anyway, because the check costs
+    // nothing and the thing it stops is somebody's recording landing in another account's folder.
+    if (!isPathInsideAccount(path, note.accountId)) {
+      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: WRONG_PLACE_MESSAGE });
+      results.push({ ok: false, message: WRONG_PLACE_MESSAGE });
+      continue;
+    }
+
+    const uploaded = await o.files.upload(path, bytes, audio.contentType);
+    if (uploaded.error) {
+      // The commonest reason is the bucket's 50 MB limit, which a very long call can pass.
+      const message =
+        'Gyan could not save that recording. It may be longer than Gyan can store in one note.';
+      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: message });
+      results.push({ ok: false, message });
+      continue;
+    }
+
+    const seconds = audio.seconds ?? note.fallbackSeconds ?? 0;
+    const ready = await o.db.rpc('bot_recording_ready', {
+      p_meeting_id: note.noteId,
+      p_file_path: path,
+      p_recording_seconds: Math.max(0, Math.round(seconds)),
+      p_cost: costFor(seconds, o.provider.usdPerHour),
+      p_provider: o.provider.name,
+    });
+    if (ready.error) {
+      results.push({ ok: false, message: BOT_MESSAGES.noAudio });
+      continue;
+    }
+
+    anySafe = true;
+    results.push({ ok: true, seconds: Math.max(0, Math.round(seconds)), deletedAtProvider: false });
   }
 
-  const seconds = audio.seconds ?? o.fallbackSeconds ?? 0;
-  const ready = await o.db.rpc('bot_recording_ready', {
-    p_meeting_id: o.noteId,
-    p_file_path: path,
-    p_recording_seconds: Math.max(0, Math.round(seconds)),
-    p_cost: costFor(seconds, o.provider.usdPerHour),
-    p_provider: o.provider.name,
-  });
-  if (ready.error) {
-    return { ok: false, message: BOT_MESSAGES.noAudio };
-  }
-
-  // Our copy is safe and the note is queued. Now the service's copy can go.
+  // Every copy that is going to be made has been made. Now the service's copy can go -- once, not
+  // once per note, because there is only one of it.
   let deletedAtProvider = false;
-  try {
-    await o.provider.deleteRecording({ externalId: o.externalId, apiKey: o.apiKey, fetcher: o.fetcher });
-    await o.db.rpc('mark_bot_media_deleted', { p_meeting_id: o.noteId });
-    deletedAtProvider = true;
-  } catch {
-    // Written down, not raised. The note is already fine, and the retention set when the bot was
-    // sent clears the copy by itself within a day.
-    console.error('could not delete the recording at the bot service for', o.noteId);
+  if (anySafe) {
+    try {
+      await o.provider.deleteRecording({
+        externalId: o.externalId,
+        apiKey: o.apiKey,
+        fetcher: o.fetcher,
+      });
+      for (const note of o.notes) {
+        await o.db.rpc('mark_bot_media_deleted', { p_meeting_id: note.noteId });
+      }
+      deletedAtProvider = true;
+    } catch {
+      // Written down, not raised. The notes are already fine, and the retention set when the bot
+      // was sent clears the copy by itself within a day.
+      console.error('could not delete the recording at the bot service for', o.externalId);
+    }
   }
 
-  // From here it is an ordinary note: transcript, summary, everything.
-  try {
-    await o.startTranscript();
-  } catch {
-    console.error('could not start the transcript for', o.noteId);
+  // From here each one is an ordinary note: transcript, summary, everything.
+  for (let i = 0; i < o.notes.length; i++) {
+    const result = results[i];
+    if (!result || !result.ok) continue;
+    result.deletedAtProvider = deletedAtProvider;
+    try {
+      await o.notes[i].startTranscript();
+    } catch {
+      console.error('could not start the transcript for', o.notes[i].noteId);
+    }
   }
 
-  return { ok: true, seconds: Math.max(0, Math.round(seconds)), deletedAtProvider };
+  return results;
 }
 
 /** What the bot cost. Billed by the second, so this is not rounded up to an hour. */

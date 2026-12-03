@@ -34,8 +34,15 @@ export async function goTo(page: Page, where: Destination): Promise<void> {
 export const goHome = (page: Page) => goTo(page, 'home');
 export const goSettings = (page: Page) => goTo(page, 'settings');
 
-/** The six pages inside Settings, by name rather than by their summary sentence. */
-export type SettingsPage = 'profile' | 'plan' | 'team' | 'recaps' | 'security' | 'data';
+/** The seven pages inside Settings, by name rather than by their summary sentence. */
+export type SettingsPage =
+  | 'profile'
+  | 'plan'
+  | 'team'
+  | 'integrations'
+  | 'recaps'
+  | 'security'
+  | 'data';
 
 /** Settings, then one of its pages -- the way a person gets there. */
 export async function openSettingsPage(page: Page, which: SettingsPage): Promise<void> {

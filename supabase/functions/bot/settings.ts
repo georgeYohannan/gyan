@@ -59,3 +59,18 @@ export const MAX_CHAT_NOTICE = 500;
  */
 export const BOT_CONSENT_VERSION = 'v1';
 export const BOT_CONSENT_HASH = 'v1-2b8ed56c-157';
+
+/**
+ * The consent the server insists on before a CALENDAR rule may schedule anything.
+ *
+ * MIRRORED from `AUTO_JOIN_CONSENT_VERSION` and `autoJoinConsentFingerprint()` in
+ * src/content/bot-consent.ts, the same way the two above are, and checked for drift by the same
+ * test.
+ *
+ * Why it is checked on the server when the app already showed the words: an auto-join rule records
+ * meetings the person never looked at, which makes it the single most consequential thing a
+ * request could switch on by hand. `save_calendar_rules` refuses a broad rule with no consent at
+ * all; this is what refuses one whose consent is for words nobody is being shown any more.
+ */
+export const AUTO_JOIN_CONSENT_VERSION = 'a1';
+export const AUTO_JOIN_CONSENT_HASH = 'a1-aa264c94-593';

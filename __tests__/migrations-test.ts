@@ -15,14 +15,15 @@ const tables = [...sql.matchAll(/create table public\.(\w+)/g)].map((m) => m[1])
 const serverOnly = [
   'plans', 'usage', 'ai_usage', 'translations', 'summaries', 'mind_maps', 'transcript_segments',
   'accounts', 'account_members', 'meetings', 'chat_threads', 'chat_messages', 'email_log',
-  'meeting_bots',
+  'meeting_bots', 'calendar_connections', 'calendar_choices',
 ];
 
 describe('database migration files', () => {
-  test('create the 25 tables from the data model (chunks waits for the embedding model)', () => {
+  test('create the 27 tables from the data model (chunks waits for the embedding model)', () => {
     expect(tables.sort()).toEqual([
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
-      'browser_recordings', 'chat_messages', 'chat_threads', 'consent_records', 'email_log', 'export_log',
+      'browser_recordings', 'calendar_choices', 'calendar_connections', 'chat_messages',
+      'chat_threads', 'consent_records', 'email_log', 'export_log',
       'integrations', 'invites', 'meeting_bots', 'meetings', 'mind_maps', 'plans', 'profiles',
       'rate_limits', 'security_settings', 'summaries', 'transcript_segments', 'translations',
       'usage',
@@ -1352,5 +1353,169 @@ describe('the meeting bot migration (prompt 14)', () => {
   test('every new function pins the search path', () => {
     expect(t.match(/set search_path = ''/g)).toHaveLength(19);
     expect(t.match(/security definer/g)).toHaveLength(19);
+  });
+});
+
+describe('the calendar migration (prompt 15)', () => {
+  const t = fs.readFileSync(path.join(dir, '20261203100000_calendar.sql'), 'utf8');
+
+  test('a calendar belongs to a person, not to an account', () => {
+    // Narrower than every other read rule in Gyan on purpose: notes are shared across an
+    // account because that is the product, but which mailbox a colleague connected is not.
+    expect(t).toContain('unique (user_id, provider)');
+    expect(t).toMatch(
+      /create policy "Read your own calendar connections" on public\.calendar_connections\s+for select to authenticated using \(user_id = \(select auth\.uid\(\)\)\)/,
+    );
+  });
+
+  test('no calendar content is stored: no title, no attendees, no meeting url, no token', () => {
+    const choices = t.slice(t.indexOf('create table public.calendar_choices'));
+    const body = choices.slice(0, choices.indexOf(');'));
+    // starts_at is the only thing about the meeting itself, and only so the purge can find it.
+    expect(body).toContain('starts_at timestamptz not null');
+    for (const forbidden of ['title', 'attendee', 'meeting_url', 'summary', 'organizer']) {
+      expect(body).not.toContain(forbidden);
+    }
+    // And nowhere in the file is there a column for a refresh token.
+    expect(t).not.toMatch(/refresh_token\s+text/);
+    expect(t).not.toMatch(/access_token\s+text/);
+  });
+
+  test('a choice about a meeting that has passed is swept up', () => {
+    expect(t).toContain('create function public.purge_calendar_choices()');
+    expect(t).toMatch(/delete from public\.calendar_choices\s+where starts_at < pg_catalog\.now\(\) - interval '1 day'/);
+  });
+
+  test('the switch is still the first refusal, for a calendar bot too', () => {
+    const fn = t.slice(t.indexOf('create function public.start_calendar_bot_note'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    expect(body).toContain('private.assert_bot_allowed(conn.account_id)');
+    expect(body).toContain('private.assert_under_limit(conn.account_id)');
+  });
+
+  test('a calendar bot cannot exist without a consent behind it', () => {
+    const fn = t.slice(t.indexOf('create function public.start_calendar_bot_note'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    // Refused when the connection carries no consent...
+    expect(body).toMatch(/raise exception 'no_consent'/);
+    // ...and whatever it does carry is written onto the bot's own row.
+    expect(body).toContain('conn.consent_version, conn.consent_text_hash');
+  });
+
+  test('a broad auto-join rule cannot be set without the auto-join consent', () => {
+    const fn = t.slice(t.indexOf('create function public.save_calendar_rules'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    expect(body).toMatch(/if p_rule <> 'chosen' and \(have_version is null or have_hash is null\) then\s+raise exception 'no_auto_join_consent'/);
+  });
+
+  test('the safest rule is the default, so a fresh connection records nothing by itself', () => {
+    expect(t).toContain("rule text not null default 'chosen' check (rule in ('chosen', 'organizer', 'any_link'))");
+    expect(t).toContain('skip_without_outside_guests boolean not null default false');
+  });
+
+  test('a cancelled meeting can be turned back on', () => {
+    // Cancelling marks the note failed but leaves the calendar and the event on the row. If the
+    // "one live bot per meeting" index counted that dead row, it would hold the slot for ever
+    // and the second go would be refused with a duplicate key -- and cancel-then-change-your-mind
+    // is a thing people do constantly.
+    const at = t.indexOf('create unique index if not exists meeting_bots_calendar_event_idx');
+    expect(at).toBeGreaterThan(-1);
+    const predicate = t.slice(at, t.indexOf(';', at));
+    expect(predicate).toContain("phase <> 'failed'");
+  });
+
+  test('one bot may now feed several notes', () => {
+    // The unique index is gone on purpose: see the header of the migration.
+    expect(t).toContain('drop index if exists meeting_bots_external_idx');
+    expect(t).toMatch(/create index meeting_bots_external_idx\s+on public\.meeting_bots \(provider, external_id\)/);
+    expect(t).not.toMatch(/create unique index meeting_bots_external_idx/);
+    expect(t).toContain('returns setof uuid');
+  });
+
+  test('A SERVER DOOR IS HANDED THE PERSON; AN APP DOOR READS auth.uid()', () => {
+    // auth.uid() is null when a server function calls with the project's secret key, so a door
+    // the server opens cannot read it -- it would raise 'not_signed_in' and the feature would be
+    // dead on the first press. That really happened on 2026-12-03, which is why it is a test.
+    const serverDoors = [
+      'connect_calendar',
+      'calendar_for_event',
+      'calendar_for_user',
+      'calendar_choices_for',
+      'set_calendar_status',
+      'disconnect_calendar',
+      'bot_note_for_calendar_event',
+      'bot_notes_for_calendar_events',
+      'update_calendar_bot',
+      'set_calendar_choice_for',
+      'save_calendar_rules_for',
+      'bot_enabled_for_user',
+      'start_calendar_bot_note',
+      'purge_calendar_choices',
+    ];
+    for (const name of serverDoors) {
+      const at = t.indexOf(`create function public.${name}(`);
+      expect(at).toBeGreaterThan(-1);
+      const body = t.slice(at, t.indexOf('$$;', at));
+      expect(body).not.toContain('auth.uid()');
+    }
+
+    // And the three the app opens read it, and take no person as an argument -- so there is no
+    // id for a caller to swap for somebody else's.
+    for (const name of ['get_my_calendar', 'save_calendar_rules', 'set_calendar_choice']) {
+      const at = t.indexOf(`create function public.${name}(`);
+      const body = t.slice(at, t.indexOf('$$;', at));
+      expect(body).toContain('auth.uid()');
+      expect(body).not.toMatch(/p_user_id uuid/);
+    }
+  });
+
+  test('the app may open three doors and no more', () => {
+    for (const fn of [
+      'get_my_calendar()',
+      'save_calendar_rules(text, text[], boolean, text, text)',
+      'set_calendar_choice(text, text, text, timestamptz)',
+    ]) {
+      const escaped = fn.replace(/[()[\]]/g, '\\$&');
+      expect(t).toMatch(new RegExp(`grant execute on function public\\.${escaped}\\s*\n?\\s*to\\s*\n?\\s*authenticated`));
+    }
+    for (const fn of [
+      'connect_calendar(uuid, uuid, text, text, text)',
+      'calendar_for_event(text)',
+      'calendar_for_user(uuid)',
+      'calendar_choices_for(uuid, text[])',
+      'set_calendar_status(text, text)',
+      'disconnect_calendar(uuid, uuid)',
+      'bot_note_for_calendar_event(uuid, text)',
+      'bot_notes_for_calendar_events(uuid, text[])',
+      'update_calendar_bot(uuid, text, text)',
+      'set_calendar_choice_for(uuid, text, text, text, timestamptz)',
+      'save_calendar_rules_for(uuid, text, text[], boolean, text, text)',
+      'bot_enabled_for_user(uuid)',
+      'start_calendar_bot_note(uuid, uuid, text, text, text, text, text, text)',
+      'purge_calendar_choices()',
+    ]) {
+      const escaped = fn.replace(/[()[\]]/g, '\\$&');
+      expect(t).toMatch(new RegExp(`revoke execute on function public\\.${escaped}\\s*\n?\\s*from public, anon, authenticated`));
+      expect(t).not.toMatch(new RegExp(`grant execute on function public\\.${escaped}\\s*\n?\\s*to\\s*\n?\\s*(anon|authenticated)`));
+    }
+  });
+
+  test('connecting and disconnecting a calendar are both in the audit log', () => {
+    expect(t).toContain("'calendar_connect'");
+    expect(t).toContain("'calendar_disconnect'");
+    // The whole list is remade, so none of the old words may be dropped by accident.
+    for (const kept of [
+      'sign_in', 'note_view', 'note_export', 'note_share', 'note_delete', 'settings_change',
+      'team_change', 'account_delete', 'retention_delete', 'consent_accept', 'two_factor_on',
+      'two_factor_off', 'data_export',
+    ]) {
+      expect(t).toContain(`'${kept}'`);
+    }
+  });
+
+  test('every new function pins the search path', () => {
+    const definers = t.match(/security definer/g) ?? [];
+    expect(definers.length).toBeGreaterThan(0);
+    expect(t.match(/set search_path = ''/g)).toHaveLength(definers.length);
   });
 });
