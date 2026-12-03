@@ -1625,3 +1625,316 @@ begin
   end if;
 end $$;
 reset role; reset request.jwt.claim.sub;
+
+\echo '--- 26. bot hours: reserve what a meeting costs, not what the plan allows (prompt 15.1) ---'
+
+-- THE CAPS ARE NOT LIFTED IN THIS SECTION. Raising them out of the way is exactly the shortcut
+-- that let the bug through the first time: section 24 turned both daily caps off so it could test
+-- the calendar, and so nothing ever noticed that one booking for next Tuesday used up today's
+-- two hours, or that a thirty-minute meeting was holding three hours of a ten-hour allowance.
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  pro_plan uuid := (select id from public.plans where name = 'Pro');
+  conn uuid;
+  note uuid;
+  reserved integer;
+  booked integer := 0;
+  n integer;
+  released integer;
+  stale_note uuid := 'cccccccc-0000-4000-8000-00000000e001';
+  live_note  uuid := 'cccccccc-0000-4000-8000-00000000e002';
+  booked_note uuid;
+  tomorrow timestamptz := pg_catalog.now() + interval '1 day';
+begin
+  -- A clean slate for this account's spending, and the real caps put back exactly as the
+  -- migration seeds them: 10 hours a month on Pro, 2 hours a day, 3 hours the longest meeting.
+  delete from public.ai_usage where kind = 'bot';
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  update public.security_settings
+  set bot_hours_per_day_account = 2, bot_hours_per_day_service = 6
+  where kind = 'meeting_bot';
+  insert into public.integrations (account_id, kind, settings)
+  values (a_account, 'meeting_bot', '{"enabled": true, "bot_name": null}'::jsonb)
+  on conflict (account_id, kind) do update set settings = excluded.settings;
+  update public.accounts set plan_id = pro_plan where id = a_account;
+  delete from public.usage where account_id = a_account;
+
+  conn := public.connect_calendar(a_account, person, 'google', 'cal-hours-a', 'sam@example.com');
+  perform public.save_calendar_rules_for(person, 'chosen', '{}'::text[], false, 'a1', 'a1-hash');
+
+  -- -------------------------------------------------------------------------
+  -- A thirty-minute meeting is not a three-hour meeting.
+  -- -------------------------------------------------------------------------
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-30', 'key-30', 'Half an hour',
+    tomorrow, 30);
+  select reserved_minutes into reserved from public.meeting_bots where meeting_id = note;
+  if reserved = 60 then
+    raise notice 'PASS: a 30 minute meeting reserves 1 hour, not the plan''s 3';
+  else
+    raise notice 'FAIL: a 30 minute meeting reserved % minutes', reserved;
+  end if;
+
+  -- And the note does not claim to be joining a call that is a day away.
+  if (select status from public.meetings where id = note) = 'scheduled'
+     and (select phase from public.meeting_bots where meeting_id = note) = 'scheduled' then
+    raise notice 'PASS: a meeting tomorrow is Scheduled, not Joining';
+  else
+    raise notice 'FAIL: a meeting tomorrow is %', (select status from public.meetings where id = note);
+  end if;
+
+  -- A meeting longer than the plan allows is still capped by the plan.
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-long', 'key-long', 'All afternoon',
+    tomorrow, 300);
+  select reserved_minutes into reserved from public.meeting_bots where meeting_id = note;
+  if reserved = 180 then
+    raise notice 'PASS: a 5 hour meeting reserves the plan''s 3 hours and no more';
+  else
+    raise notice 'FAIL: a 5 hour meeting reserved % minutes', reserved;
+  end if;
+
+  -- A calendar that gives no end time falls back to the old number rather than guessing low.
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-noend', 'key-noend', 'No end time',
+    tomorrow, null);
+  select reserved_minutes into reserved from public.meeting_bots where meeting_id = note;
+  if reserved = 180 then
+    raise notice 'PASS: a meeting with no end time reserves the plan maximum, as it always did';
+  else
+    raise notice 'FAIL: a meeting with no end time reserved % minutes', reserved;
+  end if;
+
+  -- A bot sent from a pasted link is untouched by any of this.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where account_id = a_account and phase in ('scheduled', 'joining', 'waiting', 'recording');
+  note := gen_random_uuid();
+  perform public.start_bot_note(note, a_account, person, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'v1', 'hash-1');
+  if (select reserved_minutes from public.meeting_bots where meeting_id = note) is null
+     and (select status from public.meetings where id = note) = 'joining' then
+    raise notice 'PASS: a pasted link still reserves what it always did, and still says Joining';
+  else
+    raise notice 'FAIL: a pasted link booking changed behaviour';
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- TODAY'S CAP IS ABOUT TODAY.
+  -- -------------------------------------------------------------------------
+  -- The daily cap is 2 hours. Three one-hour meetings on a day next week spend nothing today, so
+  -- all three must be allowed. Before this fix the second one was refused.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where account_id = a_account and phase in ('scheduled', 'joining', 'waiting', 'recording');
+  booked := 0;
+  for n in 1..3 loop
+    begin
+      note := gen_random_uuid();
+      perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+        'https://meet.google.com/abc-defg-hij', 'ev-week-' || n, 'key-week-' || n, 'Next week',
+        pg_catalog.now() + interval '7 days', 30);
+      booked := booked + 1;
+    exception when sqlstate 'P0001' then
+      null;
+    end;
+  end loop;
+  if booked = 3 then
+    raise notice 'PASS: three meetings on a day next week all book, although today''s cap is 2 hours';
+  else
+    raise notice 'FAIL: only % of 3 meetings for next week could be booked', booked;
+  end if;
+
+  -- But the cap still bites for what is happening TODAY. A pasted-link bot has no meeting time,
+  -- so it is spending now: two of them fill the two hours and the third is refused.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where account_id = a_account and phase in ('scheduled', 'joining', 'waiting', 'recording');
+  booked := 0;
+  for n in 1..3 loop
+    begin
+      note := gen_random_uuid();
+      perform public.start_bot_note(note, a_account, person, 'recall', 'meet',
+        'https://meet.google.com/abc-defg-hij', 'v1', 'hash-1');
+      booked := booked + 1;
+    exception when sqlstate 'P0001' then
+      null;
+    end;
+  end loop;
+  if booked = 1 then
+    raise notice 'PASS: the daily cap still refuses a third bot sent right now';
+  else
+    raise notice 'FAIL: % bots were sent today against a 2 hour cap', booked;
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- THE MONTH STILL HOLDS. Ten hours is ten hours.
+  -- -------------------------------------------------------------------------
+  -- Ten half-hour meetings, each on its own day, each reserving an hour. All ten fit. The
+  -- eleventh must be refused -- otherwise the day-by-day view above would be a way of booking a
+  -- year's worth of meetings in one afternoon.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+  booked := 0;
+  for n in 1..11 loop
+    begin
+      note := gen_random_uuid();
+      perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+        'https://meet.google.com/abc-defg-hij', 'ev-month-' || n, 'key-month-' || n, 'A meeting',
+        pg_catalog.now() + (n || ' days')::interval, 30);
+      booked := booked + 1;
+    exception when sqlstate 'P0001' then
+      null;
+    end;
+  end loop;
+  if booked = 10 then
+    raise notice 'PASS: ten 30 minute meetings fit a 10 hour month, and the eleventh is refused';
+  else
+    raise notice 'FAIL: % of 11 half-hour meetings were booked against a 10 hour month', booked;
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- NOTHING HOLDS BUDGET FOR EVER.
+  -- -------------------------------------------------------------------------
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+
+  -- One bot abandoned in 'joining' a week ago, and one really recording a meeting that started
+  -- ten minutes ago. Exactly one of them should be let go.
+  insert into public.meetings (id, account_id, created_by, title, source, status)
+  values (stale_note, a_account, person, 'Abandoned', 'bot', 'joining'),
+         (live_note, a_account, person, 'In progress', 'bot', 'recording');
+  insert into public.meeting_bots
+    (meeting_id, account_id, requested_by, provider, platform, meeting_url, bot_name,
+     phase, phase_rank, consent_version, consent_text_hash, max_minutes, scheduled_start, created_at)
+  values
+    (stale_note, a_account, person, 'recall', 'meet', 'https://meet.google.com/abc-defg-hij',
+     'gyan', 'joining', 0, 'v1', 'hash-1', 180, pg_catalog.now() - interval '7 days',
+     pg_catalog.now() - interval '7 days'),
+    (live_note, a_account, person, 'recall', 'meet', 'https://meet.google.com/abc-defg-hij',
+     'gyan', 'recording', 2, 'v1', 'hash-1', 180, pg_catalog.now() - interval '10 minutes',
+     pg_catalog.now() - interval '10 minutes');
+
+  released := public.release_stale_bots();
+  if (select phase from public.meeting_bots where meeting_id = stale_note) = 'failed'
+     and (select phase from public.meeting_bots where meeting_id = live_note) = 'recording' then
+    raise notice 'PASS: a bot abandoned last week is released, and one recording now is left alone';
+  else
+    raise notice 'FAIL: the sweep left % and %',
+      (select phase from public.meeting_bots where meeting_id = stale_note),
+      (select phase from public.meeting_bots where meeting_id = live_note);
+  end if;
+
+  -- And the note says what happened, rather than looking busy for ever.
+  if (select status from public.meetings where id = stale_note) = 'failed'
+     and (select error_message from public.meetings where id = stale_note) is not null then
+    raise notice 'PASS: the abandoned note is marked failed, with a reason a person can read';
+  else
+    raise notice 'FAIL: the abandoned note is %', (select status from public.meetings where id = stale_note);
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- AND THE HOURS REALLY COME BACK.
+  -- -------------------------------------------------------------------------
+  -- private.bot_hours_used is shut to everybody, including this script, which is the point of it
+  -- -- so the proof is behaviour, not arithmetic. Ten abandoned bookings from last week hold the
+  -- whole month. The eleventh must go through anyway, because the sweep runs inside the booking.
+  -- That is exactly what happens to a person: they try again and it works.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+
+  for n in 1..10 loop
+    note := gen_random_uuid();
+    insert into public.meetings (id, account_id, created_by, title, source, status)
+    values (note, a_account, person, 'Abandoned', 'bot', 'joining');
+    insert into public.meeting_bots
+      (meeting_id, account_id, requested_by, provider, platform, meeting_url, bot_name,
+       phase, phase_rank, consent_version, consent_text_hash, max_minutes, scheduled_start, created_at)
+    values
+      (note, a_account, person, 'recall', 'meet', 'https://meet.google.com/abc-defg-hij',
+       'gyan', 'joining', 0, 'v1', 'hash-1', 60, pg_catalog.now() - interval '7 days',
+       pg_catalog.now() - interval '7 days');
+  end loop;
+
+  begin
+    note := gen_random_uuid();
+    perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-after', 'key-after', 'After the sweep',
+      tomorrow, 30);
+    raise notice 'PASS: a month full of abandoned bookings no longer blocks a new one';
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: abandoned bookings still hold the whole allowance';
+  end;
+
+  -- -------------------------------------------------------------------------
+  -- A SCHEDULED BOOKING CAN STILL START.
+  -- -------------------------------------------------------------------------
+  -- 'scheduled' and 'joining' share a rank, so without the extra clause in record_bot_phase the
+  -- out-of-order guard would refuse the first real event and a booking could never begin.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-start', 'key-start', 'Monday',
+    tomorrow, 30);
+  perform public.record_bot_phase(note, 'joining');
+  if (select status from public.meetings where id = note) = 'joining'
+     and (select phase from public.meeting_bots where meeting_id = note) = 'joining' then
+    raise notice 'PASS: a scheduled booking really starts when the bot sets off';
+  else
+    raise notice 'FAIL: a scheduled booking stuck at %', (select status from public.meetings where id = note);
+  end if;
+
+  perform public.record_bot_phase(note, 'waiting');
+  perform public.record_bot_phase(note, 'joining');
+  if (select phase from public.meeting_bots where meeting_id = note) = 'waiting' then
+    raise notice 'PASS: a repeated joining event still cannot drag a bot backwards';
+  else
+    raise notice 'FAIL: the bot went back to %', (select phase from public.meeting_bots where meeting_id = note);
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- CANCELLING GIVES THE HOURS BACK AT ONCE.
+  -- -------------------------------------------------------------------------
+  -- Again proved by what a person can do next, not by reading a number. Fill the month, watch
+  -- the next one be refused, cancel one, and watch it go through.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+  note := null;
+  for n in 1..10 loop
+    booked_note := gen_random_uuid();
+    perform public.start_calendar_bot_note(booked_note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-full-' || n, 'key-full-' || n, 'A meeting',
+      pg_catalog.now() + (n || ' days')::interval, 30);
+  end loop;
+
+  begin
+    note := gen_random_uuid();
+    perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-over', 'key-over', 'One too many',
+      tomorrow, 30);
+    raise notice 'FAIL: an eleventh hour was booked against a ten hour month';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: the month is full, and Gyan says so';
+  end;
+
+  perform public.fail_bot(booked_note, 'You cancelled the notetaker for this meeting.');
+  begin
+    note := gen_random_uuid();
+    perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-again', 'key-again', 'Room again',
+      tomorrow, 30);
+    raise notice 'PASS: cancelling one booking makes room for another at once';
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: cancelling a booking did not give its hours back';
+  end;
+end $$;
+reset role;

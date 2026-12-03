@@ -27,7 +27,16 @@ export type TranscriptLine = {
   text: string;
 };
 
-const STATUS_FROM_DB: Record<string, Status> = {
+/**
+ * The database writes a status in lower case; the app shows it in Title Case.
+ *
+ * EXPORTED SO THE COPIES CAN BE COMPARED. There are three of these maps -- here, in
+ * transcripts.ts and (inverted) in notes-search.ts -- and adding the eleventh status on
+ * 2026-12-04 meant editing all three, which is the kind of thing that gets done twice out of
+ * three times. __tests__/note-status-test.ts now fails if they stop agreeing.
+ */
+export const STATUS_FROM_DB: Record<string, Status> = {
+  scheduled: 'Scheduled',
   uploading: 'Uploading',
   joining: 'Joining',
   waiting: 'In waiting room',

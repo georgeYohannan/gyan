@@ -19,7 +19,7 @@ import React from 'react';
 
 import IntegrationsScreen from '@/app/(app)/settings/integrations';
 import UpcomingScreen from '@/app/(app)/(new)/upcoming';
-import { attendeeSentence, calendarSummary, rowSentence, whenSentence } from '@/lib/calendar';
+import { attendeeSentence, calendarSummary, isOn, isWaiting, MESSAGES, rowSentence, whenSentence } from '@/lib/calendar';
 import type { CalendarConnection, UpcomingMeeting } from '@/lib/calendar';
 
 let mockParams: Record<string, string> = {};
@@ -495,6 +495,31 @@ describe('the sentences the screens are built from', () => {
     expect(rowSentence(meeting({ why: 'somebody else organised it' }))).toBe(
       'Not recording: somebody else organised it.',
     );
+  });
+
+  /**
+   * Turned on, and Gyan could not book it -- which is what happens when the account is out of bot
+   * hours at that moment. The choice is kept so the next sync books it.
+   *
+   * The row used to read "Not recording: you turned this meeting on", beside a switch showing
+   * Off. Both halves were true and together they said nothing anybody could act on, and worse,
+   * Off was a lie about a meeting that was going to record itself.
+   */
+  test('a meeting turned on but not booked says so, and does not claim to be off', () => {
+    const waiting = meeting({ chosen: 'on', scheduled: false, why: 'you turned this meeting on' });
+    expect(isWaiting(waiting)).toBe(true);
+    expect(isOn(waiting)).toBe(true);
+    expect(rowSentence(waiting)).toBe(MESSAGES.waiting);
+    expect(rowSentence(waiting)).not.toContain('Not recording');
+  });
+
+  test('booked and plain-off are not confused with waiting', () => {
+    expect(isWaiting(meeting({ chosen: 'on', scheduled: true }))).toBe(false);
+    expect(isWaiting(meeting({ chosen: 'off' }))).toBe(false);
+    expect(isWaiting(meeting({ chosen: null }))).toBe(false);
+    // A booked meeting is on, and so is one that is only waiting. An untouched one is not.
+    expect(isOn(meeting({ scheduled: true, chosen: null }))).toBe(true);
+    expect(isOn(meeting({ chosen: null }))).toBe(false);
   });
 });
 

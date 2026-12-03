@@ -177,6 +177,17 @@ export type FakeData = {
   calendarProblem?: string;
   /** Which HTTP answer that refusal comes back as, so the app's own branches can be driven. */
   calendarProblemStatus?: number;
+  /**
+   * What the real server would have KEPT in the database despite refusing.
+   *
+   * The real `choose` writes the choice before it tries to book, so a refusal from the booking
+   * itself -- being out of bot hours, say -- leaves the meeting turned on and the next sync
+   * books it. A refusal from one of the checks before that writes nothing. The app shows the
+   * switch differently for the two, so the fake has to be able to be either.
+   *
+   * Left out means nothing was kept, which is what every refusal here did before 2026-12-04.
+   */
+  calendarProblemChosen?: 'on' | 'off' | null;
   /** True to make reading the meeting list fail, for the error state. */
   calendarReadFails?: boolean;
 
@@ -953,7 +964,7 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       if (data.calendarProblem && changes.includes(asked?.action ?? '')) {
         return json(
           route,
-          { ok: false, message: data.calendarProblem },
+          { ok: false, message: data.calendarProblem, chosen: data.calendarProblemChosen ?? null },
           data.calendarProblemStatus ?? 400,
         );
       }
@@ -1019,7 +1030,15 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         const on = asked.on === true;
         data.calendarMeetings = data.calendarMeetings.map((m) =>
           m.id === asked.event_id
-            ? { ...m, scheduled: on, chosen: on ? 'on' : 'off', noteId: on ? BOT_NOTE_ID : null }
+            ? {
+                ...m,
+                scheduled: on,
+                chosen: on ? 'on' : 'off',
+                noteId: on ? BOT_NOTE_ID : null,
+                // The real server books a meeting more than ten minutes away as 'scheduled', so
+                // the fake does too -- otherwise a script could pass here and fail in the app.
+                phase: on ? (m.inHours > 0.2 ? 'scheduled' : 'joining') : null,
+              }
             : m,
         );
         return json(route, { ok: true, scheduled: on, note_id: on ? BOT_NOTE_ID : null });

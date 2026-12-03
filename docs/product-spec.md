@@ -63,20 +63,33 @@ Every screen has 4 states: empty, loading, error, and success. See the Design pr
 | 12 | Free and paid plans | Check the limit before processing. Show an upgrade screen when it is reached. An admin changes limits without new code | Changing the free limit from 5 to 3 in the admin page takes effect right away |
 | 13 | Team seats | The owner invites teammates by email. Members use the owner's plan | A teammate accepts an invite and sees shared notes |
 | 14 | Record meeting (no bot) | The person records a call from their own browser: the meeting tab's sound and their microphone, mixed into one file, then the ordinary pipeline. Nothing joins the call and nobody else sees a notetaker, so the consent screen is stronger than the bot's and is shown before **every** recording. A **Tell the meeting** button copies one sentence to paste into the meeting chat. The audio is uploaded in five-second pieces as it is made, so a closed tab or a dropped connection costs the last few seconds rather than the meeting. **Chromium on a computer only** (Chrome, Edge, Opera): Safari and Firefox hand over no tab audio and no phone browser can capture another app's sound. Counts as 1 meeting like an upload; bot hours are not touched; `plans.max_meeting_minutes` stops it and writes up what it has | A real two-person Google Meet call records for 2 minutes with no bot in it, a silent tab is refused before anything is recorded, and a tab closed mid-recording can be finished from Home |
-| 15 | Connect a calendar | Connect Google Calendar or Outlook and Gyan sends a notetaker to meetings in the calendar. An **Upcoming meetings** list shows the title, time, platform and attendees for the next four weeks, with a **Record this meeting** switch on each, **off by default**. Three auto-join rules: only meetings I turn on (the default), meetings I organise, every meeting with a video link. Two brakes that only ever reduce recording: skip words in a title, and skip meetings with no outside guests. **The broad rules reverse the 2026-11-21 decision, on the founder's instruction (2026-12-03)**, and asking for a one-time auto-join consent is the condition. Behind the SAME `meeting_bot` switch as feature 10: with it off, nothing is scheduled. Read only -- Gyan can never change a calendar. **Gyan stores no calendar content at all**: not a title, not an attendee, and not the refresh token. Moving or cancelling a meeting moves or cancels the notetaker | A calendar connects, one meeting is turned on, the bot joins by itself at the right time and the note appears. Moving the meeting moves the bot. Disconnect removes Gyan's access |
+| 15 | Connect a calendar | Connect Google Calendar or Outlook and Gyan sends a notetaker to meetings in the calendar. An **Upcoming meetings** list shows the title, time, platform and attendees for the next four weeks, with a **Record this meeting** switch on each, **off by default**. Three auto-join rules: only meetings I turn on (the default), meetings I organise, every meeting with a video link. Two brakes that only ever reduce recording: skip words in a title, and skip meetings with no outside guests. **The broad rules reverse the 2026-11-21 decision, on the founder's instruction (2026-12-03)**, and asking for a one-time auto-join consent is the condition. Behind the SAME `meeting_bot` switch as feature 10: with it off, nothing is scheduled. Read only -- Gyan can never change a calendar. **Gyan stores no calendar content at all**: not a title, not an attendee, and not the refresh token. Moving or cancelling a meeting moves or cancels the notetaker. A meeting that is turned on shows as **Scheduled** until it starts, and reserves its own length against the plan's bot hours rather than the longest meeting the plan allows (2026-12-04) | A calendar connects, one meeting is turned on, the bot joins by itself at the right time and the note appears. Moving the meeting moves the bot. Disconnect removes Gyan's access |
 
 Upload size: Supabase free plans cap each uploaded file at 50 MB ([source](https://dev.to/0012303/supabase-has-a-free-postgres-auth-storage-edge-functions-and-realtime-for-zero-dollars-4id4)). Meeting videos are often larger, so decide before building feature 1 whether to extract audio on the phone or upgrade the Supabase plan.
 
 ## Note statuses
 
-Every note moves through these statuses. The app shows the current one with a progress animation.
+Every note moves through these statuses, in this order. The app shows the current one with a
+progress animation, except where noted. The one list lives in `src/components/ui/status-badge.tsx`.
 
-1. **Uploading.** The file is being sent.
-2. **Queued.** Waiting to be processed.
-3. **Transcribing.** Speech is being turned into text.
-4. **Summarizing.** The summary, action items, and mind map are being written.
-5. **Ready.** Everything is available.
-6. **Failed.** Something went wrong. Show a plain message and a Retry button. A failed note does not count toward the monthly limit.
+1. **Scheduled.** A meeting in the calendar that has been turned on but has not started. Only a
+   calendar booking reaches this (feature 15), and it can sit here for weeks. **It is the only
+   status that is not work in progress**: no screen polls it and nothing is animated, because
+   nothing is happening. A meeting less than ten minutes away starts at Joining instead. Cancelled
+   from Upcoming meetings, not from the note. Added 2026-12-04.
+2. **Joining.** The notetaker is asking to be let into the call (features 10 and 15).
+3. **In waiting room.** Nobody has admitted the bot yet. **The one status that asks something of
+   the person**, so it says so in words and the note carries an orange edge.
+4. **Recording.** The bot is in the call.
+5. **Getting the recording.** The call has ended and the audio is being collected. Shown as
+   Recording until 2026-11-30, which told somebody their finished call was still being recorded.
+6. **Uploading.** The file is being sent (an upload, or a recording made in the browser).
+7. **Queued.** Waiting to be processed. From here a bot note is an ordinary note.
+8. **Transcribing.** Speech is being turned into text.
+9. **Summarizing.** The summary, action items, and mind map are being written.
+10. **Ready.** Everything is available. **A meeting counts toward the monthly limit only here.**
+11. **Failed.** Something went wrong. Show a plain message and a Retry button. A failed note does
+    not count toward the monthly limit.
 
 ## Translation rules
 

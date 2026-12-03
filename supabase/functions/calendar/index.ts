@@ -190,7 +190,12 @@ Deno.serve(async (req) => {
     if (!result.ok) {
       // The kind of refusal only. Never a title, never an address, never the key.
       console.error('calendar choice refused:', result.code.slice(0, 40));
-      return reply({ ok: false, message: result.message }, statusForCalendarCode(result.code));
+      // `chosen` travels with the refusal so the switch can tell "nothing was saved" from
+      // "saved, but Gyan could not book it yet". See ChoiceResult in pipeline.ts.
+      return reply(
+        { ok: false, message: result.message, chosen: result.chosen ?? null },
+        statusForCalendarCode(result.code),
+      );
     }
     return reply({ ok: true, scheduled: result.scheduled, note_id: result.noteId });
   }

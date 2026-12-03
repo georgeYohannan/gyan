@@ -13,6 +13,8 @@ import { Colors, Radius, Spacing } from '@/constants/theme';
 import {
   attendeeSentence,
   chooseMeeting,
+  isOn,
+  isWaiting,
   listUpcoming,
   MESSAGES,
   PROVIDER_LABEL,
@@ -98,7 +100,15 @@ export default function UpcomingScreen() {
     setBusy(undefined);
 
     if (!result.ok) {
-      setMeetings(before);
+      // Put the row back, EXCEPT for what the database kept. A booking Gyan could not make yet
+      // is still saved and the next sync will make it, so the switch has to stay on -- showing
+      // Off there would be the screen telling somebody a meeting is not going to be recorded
+      // when it is. Only the server knows which kind of refusal this was, so it says.
+      setMeetings(
+        before.map((r) =>
+          r.id === meeting.id && result.chosen !== null ? { ...r, chosen: result.chosen } : r,
+        ),
+      );
       setProblem(result.message);
       return;
     }
@@ -259,6 +269,9 @@ function MeetingRow({
   // one that is in the call is a different act, and the note is where that is done.
   const underWay =
     meeting.phase === 'waiting' || meeting.phase === 'recording' || meeting.phase === 'processing';
+  // Turned on, and Gyan has not managed to book it. The switch says what was asked for; the
+  // sentence and the button say what actually happened.
+  const waiting = isWaiting(meeting);
 
   return (
     <View
@@ -300,15 +313,15 @@ function MeetingRow({
         ) : (
           <RecordSwitch
             testID={`upcoming-toggle-${meeting.id}`}
-            on={meeting.scheduled}
+            on={isOn(meeting)}
             busy={busy}
             disabled={disabled}
-            onPress={() => onToggle(!meeting.scheduled)}
+            onPress={() => onToggle(!isOn(meeting))}
           />
         )}
       </View>
 
-      <Body small color={meeting.scheduled ? 'text' : 'textSecondary'}>
+      <Body small color={meeting.scheduled || waiting ? 'text' : 'textSecondary'}>
         {rowSentence(meeting)}
       </Body>
 
@@ -321,6 +334,22 @@ function MeetingRow({
             loading={busy}
             disabled={disabled}
             onPress={() => onToggle(false)}
+          />
+        </View>
+      ) : null}
+
+      {/* Gyan tries again by itself when the calendar next changes, which could be days. This is
+          the button for somebody who has just freed up some hours and does not want to wait for
+          a calendar they are not going to touch. It asks for the same thing again. */}
+      {waiting && !underWay ? (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Button
+            testID={`upcoming-retry-${meeting.id}`}
+            label={MESSAGES.tryNow}
+            variant="secondary"
+            loading={busy}
+            disabled={disabled}
+            onPress={() => onToggle(true)}
           />
         </View>
       ) : null}

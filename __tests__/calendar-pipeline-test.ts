@@ -34,6 +34,7 @@ import {
 import {
   BOT_MESSAGES,
   deduplicationKeyFor,
+  ProviderError,
   type CalendarEvent,
   type MeetingBotProvider,
 } from '../supabase/functions/_shared/meeting-bot/provider';
@@ -858,5 +859,168 @@ describe('the record of what happened to a calendar', () => {
     const union = lib.slice(lib.indexOf('export type AuditAction ='));
     const named = [...union.slice(0, union.indexOf(';')).matchAll(/'(\w+)'/g)].map((m) => m[1]);
     expect(named.sort()).toEqual(allowed.sort());
+  });
+});
+
+/**
+ * What a booking is allowed to reserve against the month's bot hours.
+ *
+ * Until 2026-12-04 every booking reserved the plan's LONGEST allowed meeting -- three hours on
+ * Pro -- from the moment somebody flipped the switch until the meeting ended. Four switched-on
+ * meetings used a ten-hour allowance, having recorded nothing. The database now does the
+ * arithmetic (20261204100000_bot_hours.sql); this is about handing it the right two numbers.
+ */
+describe('a booking tells the database how long the meeting is', () => {
+  test('a half-hour meeting is sent as thirty minutes, with its start time', async () => {
+    const { db, calls } = fakeDb();
+    const { provider } = fakeProvider({}, [event()]);
+    await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection(),
+      eventId: 'event-1',
+      on: true,
+    });
+    const booking = calls.find((c) => c.name === 'start_calendar_bot_note');
+    expect(booking?.args.p_expected_minutes).toBe(30);
+    expect(booking?.args.p_starts_at).toBe(SOON);
+  });
+
+  test('no end time sends null, so the database keeps the old number', async () => {
+    // Guessing low here would let somebody book past an allowance that exists to stop a bill.
+    const { db, calls } = fakeDb();
+    const { provider } = fakeProvider({}, [event({ endsAt: null })]);
+    await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection(),
+      eventId: 'event-1',
+      on: true,
+    });
+    expect(calls.find((c) => c.name === 'start_calendar_bot_note')?.args.p_expected_minutes).toBeNull();
+  });
+
+  test('an end time before the start is treated as no end time', async () => {
+    const { db, calls } = fakeDb();
+    const { provider } = fakeProvider({}, [event({ endsAt: '2026-12-04T08:00:00Z' })]);
+    await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection(),
+      eventId: 'event-1',
+      on: true,
+    });
+    expect(calls.find((c) => c.name === 'start_calendar_bot_note')?.args.p_expected_minutes).toBeNull();
+  });
+
+  test('a long meeting is sent as it is, and the database caps it', async () => {
+    // The ceiling is the plan's, so it belongs in SQL where the plan is. This only has to be
+    // honest about the meeting.
+    const { db, calls } = fakeDb();
+    const { provider } = fakeProvider({}, [event({ endsAt: '2026-12-04T14:00:00Z' })]);
+    await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection(),
+      eventId: 'event-1',
+      on: true,
+    });
+    expect(calls.find((c) => c.name === 'start_calendar_bot_note')?.args.p_expected_minutes).toBe(300);
+  });
+
+  test('a moved meeting takes its new time and length with it', async () => {
+    // update_calendar_bot runs on every booking, which is why the time goes there too: without
+    // it, a meeting dragged to next week would keep reserving against the old day.
+    const { db, calls } = fakeDb();
+    const { provider } = fakeProvider({}, [event()]);
+    await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection(),
+      eventId: 'event-1',
+      on: true,
+    });
+    const update = calls.find((c) => c.name === 'update_calendar_bot');
+    expect(update?.args.p_starts_at).toBe(SOON);
+    expect(update?.args.p_expected_minutes).toBe(30);
+  });
+});
+
+/**
+ * What a refusal says about the database, which is not the same as what it says to the person.
+ *
+ * Some refusals happen before the choice is written; some happen after it on purpose, so the next
+ * sync can try the booking again. The screen cannot tell those apart from the message, and
+ * getting it wrong means a switch reading Off about a meeting that is going to record itself.
+ * That is exactly what the founder saw on 4 December.
+ */
+describe('a refusal says what the database kept', () => {
+  test('a booking Gyan could not make is still turned on', async () => {
+    const { db } = fakeDb({ start_calendar_bot_note: { error: { message: 'bot_hours_used' } } });
+    const { provider } = fakeProvider({}, [event()]);
+    const result = await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection(),
+      eventId: 'event-1',
+      on: true,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected a refusal');
+    expect(result.message).toBe(BOT_MESSAGES.hoursUsed);
+    // The half that matters: the choice was written before the booking was attempted, and it
+    // stands, so the switch must stay on.
+    expect(result.chosen).toBe('on');
+  });
+
+  test('a refusal that saved nothing says nothing, so the switch goes back', async () => {
+    const { db } = fakeDb();
+    const { provider } = fakeProvider({}, [event()]);
+    const result = await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection({ bot_enabled: false }),
+      eventId: 'event-1',
+      on: true,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected a refusal');
+    // Refused before the choice was ever written, so there is nothing for the switch to keep.
+    expect(result.chosen).toBeUndefined();
+  });
+
+  test('a cancel that the service refused still counts as off', async () => {
+    // The choice is already 'off' and stays that way: the next sync sees a bot nobody wants and
+    // takes it away. Keeping it on would put the notetaker straight back.
+    const { db } = fakeDb({
+      bot_note_for_calendar_event: {
+        data: [{ meeting_id: 'note-1', phase: 'joining', external_id: 'bot-1', shared_bot_key: 'k' }],
+      },
+    });
+    const { provider } = fakeProvider(
+      {
+        unscheduleBotForEvent: async () => {
+          throw new ProviderError(BOT_MESSAGES.cancelFailed, false);
+        },
+      },
+      [event()],
+    );
+    const result = await setOneMeeting({
+      ...options(),
+      db,
+      provider,
+      connection: connection(),
+      eventId: 'event-1',
+      on: false,
+    });
+    if (result.ok) throw new Error('expected a refusal');
+    expect(result.chosen).toBe('off');
   });
 });

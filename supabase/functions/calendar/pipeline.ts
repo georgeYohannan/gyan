@@ -166,7 +166,17 @@ export async function listUpcoming(
 
 export type ChoiceResult =
   | { ok: true; scheduled: boolean; noteId: string | null }
-  | { ok: false; code: string; message: string };
+  /**
+   * A refusal says what the database now holds for that meeting, because the two are not the
+   * same thing and the screen cannot work it out from the message.
+   *
+   * Some refusals happen before the choice is written -- the switch being off, no consent, a
+   * cancelled meeting -- and for those `chosen` is left out and the switch goes back to where it
+   * was. A refusal from the BOOKING, though, comes after the choice is saved on purpose, so the
+   * next sync tries again. The switch has to stay on for those, or it would say Off about a
+   * meeting that is going to record itself.
+   */
+  | { ok: false; code: string; message: string; chosen?: 'on' | 'off' | null };
 
 /**
  * The person pressed Record this meeting, or pressed it again to turn it off.
@@ -218,12 +228,14 @@ export async function setOneMeeting(
 
   if (!o.on) {
     const removed = await cancelFor(o, event);
-    if (!removed.ok) return removed;
+    // The choice is already 'off' and stays that way: the next sync sees a bot that nobody wants
+    // and takes it away. Leaving it on would put the notetaker straight back.
+    if (!removed.ok) return { ...removed, chosen: 'off' };
     return { ok: true, scheduled: false, noteId: null };
   }
 
   const booked = await scheduleFor(o, event);
-  if (!booked.ok) return booked;
+  if (!booked.ok) return { ...booked, chosen: 'on' };
   return { ok: true, scheduled: true, noteId: booked.noteId };
 }
 
@@ -376,6 +388,21 @@ type BookResult = { ok: true; noteId: string | null } | { ok: false; code: strin
  * link-pasting path uses, for the same reason: two syncs arriving at once must not both pass a cap
  * neither of them has spent against yet. Only then is money spent asking for the bot.
  */
+/**
+ * How long this meeting is booked for, in whole minutes, or null when the calendar does not say.
+ *
+ * Null is handled rather than guessed at: the database falls back to the plan's own maximum, the
+ * number it used for every booking before 2026-12-04. Guessing low would let somebody book past
+ * an allowance that is there to stop a bill.
+ */
+function expectedMinutes(event: CalendarEvent): number | null {
+  if (!event.endsAt) return null;
+  const from = Date.parse(event.startsAt);
+  const to = Date.parse(event.endsAt);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null;
+  return Math.round((to - from) / 60000);
+}
+
 async function scheduleFor(
   o: Options & { connection: Connection },
   event: CalendarEvent,
@@ -398,6 +425,12 @@ async function scheduleFor(
     // a note with no name is useless to the person it is for. It is on `meetings`, where every
     // other note's title already lives, and not in a calendar table.
     p_title: event.title,
+    // The time and the length. Both are needed to reserve what this meeting will really cost
+    // rather than what the plan would allow at its most expensive -- see the header of
+    // supabase/migrations/20261204100000_bot_hours.sql for the four-hundred-per-cent version.
+    // A time is not calendar content: no title, no attendee and no link travels with it.
+    p_starts_at: event.startsAt,
+    p_expected_minutes: expectedMinutes(event),
   });
   if (started.error) {
     const code = started.error.message ?? '';
@@ -458,6 +491,10 @@ async function bookAt(
       p_meeting_id: noteId,
       p_shared_bot_key: key,
       p_external_id: externalId,
+      // This runs on a move as well as on a first booking, which is the whole reason the time is
+      // sent here too: a meeting dragged to next week must take its reservation with it.
+      p_starts_at: event.startsAt,
+      p_expected_minutes: expectedMinutes(event),
     });
     return { ok: true, noteId };
   } catch (e) {

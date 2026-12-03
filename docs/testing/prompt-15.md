@@ -108,7 +108,7 @@ Supabase with the commands below, which never show you the value back.
 
 13. Push the database and deploy the functions:
     ```
-    supabase db push
+    supabase db push --remote
     supabase functions deploy calendar
     supabase functions deploy calendar-oauth --no-verify-jwt
     supabase functions deploy calendar-webhook --no-verify-jwt
@@ -117,6 +117,13 @@ Supabase with the commands below, which never show you the value back.
     ```
     The `--no-verify-jwt` on two of them is on purpose and explained in `supabase/config.toml`.
     `bot` and `bot-webhook` are redeployed because one bot can now feed more than one note.
+
+    **`--remote` matters.** From Supabase CLI 3.x, a bare `supabase db push` means the throwaway
+    database on your own laptop, not your real project — and it says *"local database is up to
+    date"*, which sounds like success. `--remote` is what reaches gyantechai's database. The
+    `functions deploy` and `secrets set` lines need no flag; they already go to the real project.
+    The older checklists in this folder still show the bare command, from when that was the
+    default.
 
 14. In the **Recall dashboard**, go to the **Webhooks** tab and press **Add Endpoint**. Paste:
     ```
@@ -404,13 +411,17 @@ notice, and every branch of what happens when a meeting moves or is cancelled.
 ## If something goes wrong
 
 | What you see | What it means |
+|---|---|
 | `redirect_uri_mismatch` from Google | The address in step 5 does not match `CALENDAR_REDIRECT_URI` exactly. Compare them character by character. |
 | "Gyan has not verified this app" | Expected, until part 7. Press **Advanced → Go to Gyan**. Only works for an address on your Test users list. |
 | "This sign-in could not be checked" | `CALENDAR_STATE_SECRET` is not set, or the sign-in took more than ten minutes. Start again. |
 | "Gyan could not finish connecting that calendar" | The sign-in worked but the calendar service refused. Check the Recall dashboard has credit, then send me the `calendar-oauth` function log. |
 | "Your calendar has disconnected" on Google | Google's seven-day rule, until part 7 is done. Press **Connect again**. |
 | "Your calendar has disconnected" on Outlook | The client secret has expired (step 8), or you changed your Microsoft password. |
+| "Gyan could not check your calendar settings" on Integrations | The database half of step 13 never ran. `supabase db push` **without** `--remote` only updates the copy on your laptop and reports success. Run `supabase db push --remote`, then reload the page. |
 | "Meeting bot is switched off for this account" | Step 15. The switch is off. |
+| "You have used all your meeting bot hours this month" | Your switched-on meetings add up to more than `plans.bot_hours_per_month`. Switch some off to get the hours back, or raise the number on the `Pro` row of the `plans` table — it is a stand-in. Bots abandoned during earlier testing used to hold hours for ever; they are now released automatically the next time you book. |
+| "This account has used its meeting bot time for today" | Two hours of meetings are already booked **for that same day**. It is a safety cap, in `security_settings`. |
 | "Confirm the auto-join notice" | A broad rule has been chosen without the box being ticked. Part 3. |
 | No meetings in the list at all | Either none of them has a video link, or they are more than four weeks away. Both are correct. |
 | A meeting is missing | Gyan reads **one** calendar — the main one on the account you connected. A meeting on a second calendar will not appear. |
@@ -423,6 +434,13 @@ notice, and every branch of what happens when a meeting moves or is cancelled.
 - It uses **meeting bot hours**, because a bot really did sit in a call. The same four caps as
   prompt 14 apply: `plans.bot_hours_per_month` (0 on Free), the monthly meeting limit, and the two
   safety caps of 2 hours per account per day and 6 hours for all of Gyan per day.
+- **Turning a meeting on holds hours straight away**, before it has happened, so Gyan cannot
+  promise more bots than your plan can pay for. It holds **the meeting's own length plus half an
+  hour**: a 30-minute call holds 1 hour of the 10 on the stand-in Pro plan. Cancelling gives them
+  straight back. Until 2026-12-04 it held three hours whatever the meeting was, which is why you
+  ran out after four meetings — fixed in `20261204100000_bot_hours.sql`.
+- **The two daily caps are about the day the MEETING is on**, not the day you pressed the switch.
+  Turning on ten meetings for next week spends nothing today.
 - **Reading the calendar itself costs nothing.** The calendar part of the service is free; only the
   bots cost money.
 - **A broad rule can spend your bot hours without you pressing anything.** That is what it is for,

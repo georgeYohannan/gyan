@@ -107,6 +107,9 @@ export const MESSAGES = {
     'Everybody in the meeting sees the notetaker by name, and it says in the chat that it is recording.',
   cancelled: 'Gyan will not join that meeting.',
   booked: 'Gyan will join that meeting.',
+  waiting:
+    'Turned on, but Gyan could not book a notetaker yet. It will try again when your calendar next changes, or press Try now.',
+  tryNow: 'Try now',
 } as const;
 
 /** The outcome word the sign-in sends back in the address, turned into a sentence. */
@@ -272,18 +275,31 @@ export async function listUpcoming(): Promise<{
 export async function chooseMeeting(
   eventId: string,
   on: boolean,
-): Promise<{ ok: true; scheduled: boolean; noteId: string | null } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; scheduled: boolean; noteId: string | null }
+  | { ok: false; message: string; chosen: 'on' | 'off' | null }
+> {
   const { data, error, response } = (await getSupabase().functions.invoke('calendar', {
     body: { action: 'choose', event_id: eventId, on },
   })) as {
-    data: { ok?: boolean; scheduled?: boolean; note_id?: string | null; message?: string } | null;
+    data: {
+      ok?: boolean;
+      scheduled?: boolean;
+      note_id?: string | null;
+      message?: string;
+      chosen?: 'on' | 'off' | null;
+    } | null;
     error: { message?: string } | null;
     response?: Response;
   };
 
   if (error || data?.ok === false) {
-    const said = await messageFrom(response);
-    return { ok: false, message: said ?? data?.message ?? MESSAGES.chooseProblem };
+    const refusal = await refusalFrom(response);
+    return {
+      ok: false,
+      message: refusal.message ?? data?.message ?? MESSAGES.chooseProblem,
+      chosen: refusal.chosen ?? data?.chosen ?? null,
+    };
   }
   return { ok: true, scheduled: data?.scheduled === true, noteId: data?.note_id ?? null };
 }
@@ -341,9 +357,29 @@ export function attendeeSentence(meeting: UpcomingMeeting, connectedEmail: strin
   return `${people}, ${outside} outside`;
 }
 
+/**
+ * Is this meeting turned on but not yet booked?
+ *
+ * It happens when Gyan was out of bot hours, or over a daily cap, at the moment somebody pressed
+ * Record. The choice is kept so the next calendar sync can book it, which means the switch is on
+ * and no notetaker exists -- a real state, and one the row has to say out loud rather than let
+ * somebody read as Off.
+ */
+export function isWaiting(meeting: UpcomingMeeting): boolean {
+  return !meeting.scheduled && meeting.chosen === 'on';
+}
+
+/** Whether the Record switch is on: what the person asked for, not what Gyan managed. */
+export function isOn(meeting: UpcomingMeeting): boolean {
+  return meeting.scheduled || meeting.chosen === 'on';
+}
+
 /** What one row says Gyan is going to do. Reads as a sentence, not a status code. */
 export function rowSentence(meeting: UpcomingMeeting): string {
   if (meeting.scheduled) return 'A notetaker is booked for this meeting.';
+  // Turned on, and Gyan could not book it. Said plainly, because the row used to read
+  // "Not recording: you turned this meeting on", which is two true halves and a contradiction.
+  if (isWaiting(meeting)) return MESSAGES.waiting;
   // The server already worked out why, in plain words, so the screen never has to guess.
   return `Not recording: ${meeting.why}.`;
 }
@@ -374,11 +410,27 @@ function readConnection(row: Record<string, unknown>): CalendarConnection {
  * non-2xx into an error without handing the body over. So the body is read off the response.
  */
 async function messageFrom(response: Response | undefined): Promise<string | undefined> {
-  if (!response) return undefined;
+  return (await refusalFrom(response)).message;
+}
+
+/**
+ * A refusal, read off the response: the plain words, and what the database kept.
+ *
+ * `chosen` is the half that matters for a switch. A booking Gyan could not make yet is still
+ * saved, so the switch must stay on; a refusal that saved nothing must put it back. Only the
+ * server knows which happened, so it says.
+ */
+async function refusalFrom(
+  response: Response | undefined,
+): Promise<{ message?: string; chosen?: 'on' | 'off' | null }> {
+  if (!response) return {};
   try {
-    const body = (await response.clone().json()) as { message?: unknown };
-    return typeof body.message === 'string' && body.message !== '' ? body.message : undefined;
+    const body = (await response.clone().json()) as { message?: unknown; chosen?: unknown };
+    return {
+      message: typeof body.message === 'string' && body.message !== '' ? body.message : undefined,
+      chosen: body.chosen === 'on' || body.chosen === 'off' ? body.chosen : null,
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }

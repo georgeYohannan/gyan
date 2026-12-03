@@ -178,6 +178,7 @@ const BUILT = [
   ['a name per upcoming meeting', 'upcoming-row-${meeting.id}'],
   ['a name per upcoming meeting switch', 'upcoming-toggle-${meeting.id}'],
   ['a name per upcoming meeting cancel', 'upcoming-cancel-${meeting.id}'],
+  ['a name per upcoming meeting retry', 'upcoming-retry-${meeting.id}'],
   ['a name per upcoming meeting note link', 'upcoming-open-${meeting.id}'],
 ] as const;
 

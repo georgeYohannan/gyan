@@ -1123,6 +1123,15 @@ export const HELP: Record<string, HelpEntry> = {
           'If a notetaker is already in the call, open the note and press Stop recording.',
         ],
       },
+      {
+        heading: 'If a meeting says it is waiting',
+        items: [
+          'It means you turned it on and Gyan had no meeting bot hours left at that moment.',
+          'Your choice is kept. Gyan books the notetaker when your calendar next changes and there is room.',
+          'Press Try now to ask again straight away, after freeing up hours.',
+          'Turn the switch off if you have changed your mind. That always wins.',
+        ],
+      },
     ],
     images: [
       {

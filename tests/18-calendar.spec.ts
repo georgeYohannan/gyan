@@ -16,7 +16,7 @@
  */
 import { expect, test } from '@playwright/test';
 
-import { FAKE_CALENDAR, gotoApp, installFakes, PLAN_PRO, signIn } from './fixtures/fake-api';
+import { FAKE_CALENDAR, gotoApp, installFakes, noteRow, PLAN_PRO, signIn } from './fixtures/fake-api';
 import { byId, DESKTOP, expectNoSideScroll, openSettingsPage, PHONE } from './fixtures/nav';
 
 /** An account with the switch on and hours to spend, which is what the founder's test account is. */
@@ -170,9 +170,16 @@ test('the list is in time order, soonest first', async ({ page }) => {
   await signIn(page);
   await gotoApp(page, '/upcoming');
 
+  // Wait for the LAST row to arrive before reading anything. innerText() takes whatever is on
+  // the page at that instant and does not retry, so without this the whole screen can still be
+  // a skeleton and both lookups come back -1 -- which is how this passed on its own and failed
+  // once in the full run, when everything is slower.
+  await expect(byId(page, 'upcoming-row-event-review')).toBeVisible();
+
   // Read off the page rather than from a locator per row: `getByTestId` with a regular
   // expression does not match a `data-testid` the way a string does.
   const order = (await byId(page, 'upcoming-screen').innerText()) ?? '';
+  expect(order).toContain('Monday stand-up');
   expect(order.indexOf('Monday stand-up')).toBeLessThan(order.indexOf('Acme kick-off'));
   expect(order.indexOf('Acme kick-off')).toBeLessThan(order.indexOf('Quarter review'));
 });
@@ -283,21 +290,52 @@ test('a meeting cannot be turned on before the notice is confirmed', async ({ pa
   await expect(byId(page, 'upcoming-toggle-event-standup')).toHaveAttribute('aria-checked', 'false');
 });
 
-test('a refusal puts the switch back rather than showing something that is not true', async ({
-  page,
-}) => {
+test('a refusal that saved nothing puts the switch back', async ({ page }) => {
+  // The checks that run BEFORE the choice is written -- no consent, the switch off, a meeting
+  // that has been cancelled. Nothing was kept, so the switch must not claim otherwise.
   await installFakes(page, {
     ...CONFIRMED,
-    calendarProblem: 'You have used all your meeting bot hours this month. They start again on the 1st.',
-    calendarProblemStatus: 402,
+    calendarProblem: 'Gyan could not change that meeting. Please try again.',
+    calendarProblemStatus: 400,
   });
   await signIn(page);
   await gotoApp(page, '/upcoming');
 
   await byId(page, 'upcoming-toggle-event-standup').click();
 
-  await expect(page.getByText(/used all your meeting bot hours/)).toBeVisible();
+  await expect(page.getByText(/could not change that meeting/)).toBeVisible();
   await expect(byId(page, 'upcoming-toggle-event-standup')).toHaveAttribute('aria-checked', 'false');
+  await expect(byId(page, 'upcoming-retry-event-standup')).toHaveCount(0);
+});
+
+/**
+ * The founder hit this on 4 December. Out of bot hours, the row showed a switch reading Off
+ * beside the sentence "Not recording: you turned this meeting on" -- two true halves that
+ * contradicted each other, and an Off that was a lie, because the choice really was saved and
+ * the next calendar sync would have booked the notetaker.
+ */
+test('a meeting Gyan could not book yet stays ON, and says it is waiting', async ({ page }) => {
+  await installFakes(page, {
+    ...CONFIRMED,
+    calendarProblem: 'You have used all your meeting bot hours this month. They start again on the 1st.',
+    calendarProblemStatus: 402,
+    // Out of hours is refused by the BOOKING, after the choice has been written down.
+    calendarProblemChosen: 'on',
+  });
+  await signIn(page);
+  await gotoApp(page, '/upcoming');
+
+  await byId(page, 'upcoming-toggle-event-standup').click();
+
+  // The refusal is still said plainly...
+  await expect(page.getByText(/used all your meeting bot hours/)).toBeVisible();
+  // ...and the switch agrees with the database rather than with what Gyan managed.
+  await expect(byId(page, 'upcoming-toggle-event-standup')).toHaveAttribute('aria-checked', 'true');
+  // The row says what is actually going on, and never the old contradiction.
+  await expect(page.getByText(/could not book a notetaker yet/)).toBeVisible();
+  await expect(page.getByText('Not recording: you turned this meeting on.')).toHaveCount(0);
+  // And there is a way to ask again without waiting for the calendar to change.
+  await expect(byId(page, 'upcoming-retry-event-standup')).toBeVisible();
 });
 
 test('a meeting already under way offers the note, not a switch', async ({ page }) => {
@@ -614,4 +652,46 @@ test('both screens have help, and it opens and closes', async ({ page }) => {
   await gotoApp(page, '/upcoming');
   await byId(page, 'help-button-upcoming').click();
   await expect(page.getByRole('heading', { name: 'Upcoming meetings', level: 2 })).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// A meeting that has not happened yet (prompt 15.1)
+// ---------------------------------------------------------------------------
+
+/**
+ * A booking made on Thursday for Monday used to be written down as 'joining', so Home showed a
+ * note claiming to be joining a call all weekend -- and asked the server for news about it every
+ * few seconds the whole time. It now says what is true.
+ */
+test('a meeting that is days away says Scheduled, not Joining', async ({ page }) => {
+  await installFakes(page, {
+    ...CONFIRMED,
+    notes: [
+      noteRow({ id: 'n-booked', title: 'Monday planning', source: 'bot', status: 'scheduled' }),
+      noteRow({ id: 'n-busy', title: 'Budget chat', status: 'transcribing' }),
+    ],
+  });
+  await signIn(page);
+
+  const booked = page.getByText('Monday planning');
+  await expect(booked).toBeVisible();
+  await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
+  // The word it used to show, and must not show again while nothing is happening.
+  await expect(page.getByText('Joining', { exact: true })).toHaveCount(0);
+  // A note that really is being worked on still says so, so this did not simply go quiet.
+  await expect(page.getByText('Transcribing', { exact: true })).toBeVisible();
+});
+
+test('a scheduled note offers nothing to stop, because nothing has started', async ({ page }) => {
+  await installFakes(page, {
+    ...CONFIRMED,
+    notes: [noteRow({ id: 'n-booked', title: 'Monday planning', source: 'bot', status: 'scheduled' })],
+  });
+  await signIn(page);
+  await gotoApp(page, '/note/n-booked');
+
+  await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
+  // Stop recording belongs to a bot that is in a call. This one is a booking, and it is cancelled
+  // from Upcoming meetings instead.
+  await expect(page.getByRole('button', { name: /Stop recording/i })).toHaveCount(0);
 });
