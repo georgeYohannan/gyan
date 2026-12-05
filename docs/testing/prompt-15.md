@@ -9,10 +9,11 @@ review, which has to be done before anybody other than you can connect Google Ca
 Google says takes up to ten days. Outlook needs no review at all and works for everybody from the
 first day.
 
-**Before you start, the one thing to know:** while Google's review is outstanding, **a Google
-connection stops working after seven days.** That is Google's own rule for an app it has not
-reviewed, not a fault in Gyan. When it happens the Integrations page says so and offers *Connect
-again*, which gives you another week. Outlook does not do this.
+**Before you start, the one thing to know:** while the Google project is still set to
+**Testing**, **a Google connection stops working after seven days.** That is Google's own rule for
+that setting, not a fault in Gyan. When it happens the Integrations page says so and offers
+*Connect again*, which gives you another week. Outlook does not do this. The seven days stop the
+moment you press **Publish app** (step 59) — which is sooner than the review coming back.
 
 ---
 
@@ -36,6 +37,9 @@ Supabase with the commands below, which never show you the value back.
    - Application home page: **https://gyantechai.com**
    - Application privacy policy link: **https://gyantechai.com/privacy**
    - Developer contact: **gyan@gyantechai.com**
+
+   Those two addresses are placeholders that get you through parts 1 to 6. **Google's review will
+   not accept them** — they are about a different product. Step 48 says what has to replace them.
 
    **Leave the publishing status as Testing for now.** Part 7 is where it is published.
 
@@ -350,32 +354,196 @@ Supabase with the commands below, which never show you the value back.
 
 ## Part 7 — Google's review, before anybody but you can connect
 
-**Everything above works now. None of it waits for this part.** But until Google has reviewed the
-app, only the addresses on your Test users list can connect Google Calendar, and their connection
-dies after seven days. Outlook has no such gate.
+**Everything above works now. None of it waits for this part.** But while the project is set to
+Testing, only the addresses on your Test users list can connect Google Calendar, and their
+connection dies after seven days. And until Google has reviewed the app, everybody who connects
+sees a *"Google hasn't verified this app"* warning first, and no more than **100 people** can ever
+connect. Outlook has no such gate.
 
-48. **Put the homepage and the privacy policy live first.** Google checks both, and they have to be
-    on the same domain:
-    - `https://gyantechai.com` — a real page about Gyan, not a holding page
-    - `https://gyantechai.com/privacy` — a privacy policy that says in plain words what Gyan does
-      with Google Calendar data: that it reads events to find meetings, that it keeps no calendar
-      content, and that disconnecting removes its access
+**There are two separate switches here, and they are easy to confuse.** *Publishing* is you
+pressing a button, takes a second, and ends the seven-day expiry and the Test users list.
+*Verification* is Google reviewing you, takes weeks, and ends the warning and the 100-person cap.
+Publishing comes first — Google will not review an app that is still in Testing.
+
+48. **Give Gyan its own page, and its own privacy policy, on gyantechai.com.** A person at Google
+    reads both by hand, and they are the two commonest reasons a submission comes back. **This is
+    the only part of Part 7 that is real work** — the video is twenty minutes, this is not.
+
+    **Where it stands today.** gyantechai.com is a page about a different product: AI voice agents,
+    chatbots and consulting for home services. Gyan the note-taker is not on it. And
+    `gyantechai.com/privacy` says nothing about calendars at all — it names Google once, for
+    Analytics, and its list of outside services does not include the one that holds the calendar
+    connection. Submitted as it stands, this is a refusal. Google's wording is not vague:
+    - the homepage "must accurately represent and identify you app or brand" and "fully describe
+      your apps functionality to users", and a rejection reason Google lists by name is *"My
+      application name on the homepage is not the same as the one on the OAuth consent screen."*
+      The consent screen says **Gyan**.
+    - the privacy policy "must comprehensively disclose how your app accesses, uses, stores, or
+      shares Google user data", and must not be "a template, example, or sample privacy policy".
+
+    **What has to go live.** Two pages, on the domain you already own and will verify in step 49:
+
+    - **A home page for Gyan** — say `https://gyantechai.com/gyan`. A real page: what Gyan is, that
+      it records and transcribes meetings, that it can send a notetaker to a meeting from your
+      calendar, and why it therefore asks to read your calendar. It **cannot be only a sign-in
+      page**, it **cannot redirect** to another address, and it must carry a link to the privacy
+      policy below.
+    - **A privacy policy for Gyan** — say `https://gyantechai.com/gyan/privacy`. It can sit
+      alongside the company's existing one. What it cannot be: the same address as the home page, a
+      PDF, or a policy shown inside an iframe. Google's reader cannot open any of those.
+
+    Whichever two addresses you choose, **go back to the consent screen and put those exact
+    addresses in the Application home page and Application privacy policy boxes** — step 3 had you
+    put the company homepage there. The privacy policy link on the home page and the one on the
+    consent screen have to be the same link, character for character.
+
+    **What the privacy policy has to say about the calendar.** Google checks for four things by
+    name: what is read, how it is used, who else sees it, and how long it is kept. Gyan's honest
+    answers are unusually good ones:
+    - **What it reads:** your upcoming events — titles, times, video links and who is invited — and
+      only for as long as the Upcoming meetings screen is in front of you.
+    - **What it keeps:** almost none of that. The mailbox address you connected, the calendar
+      service's own reference for your calendar, and — for a meeting you switched on — the event's
+      id and its start time. **The calendar records hold no event titles, no guest lists, no
+      descriptions and no meeting links.** The start time is stored for one reason only, so the
+      row can be deleted once the meeting is past. This is not a promise about intentions: it is
+      what the tables can physically hold, and `20261203100000_calendar.sql` says so in the table
+      itself.
+    - **The one exception, which has to be said out loud.** A meeting you actually record becomes
+      a note **named after that meeting**, and its meeting link is stored while the recording is
+      being arranged (`start_calendar_bot_note` in the same migration). That is the note you asked
+      for, and it lives and dies with your notes — but it does mean "Gyan never stores event
+      titles" would be false, and a privacy policy must not say it.
+    - **Who else sees it:** this one has to be said plainly, and it is the thing most likely to be
+      missed. The Google connection is passed straight to **Recall.ai**, the meeting-recording
+      service, which is what holds it and what reads the calendar on Gyan's behalf. Gyan never
+      keeps the connection itself. Recall.ai is **not** on the current privacy policy and has to be
+      added to it.
+    - **How it ends:** **Disconnect** takes Gyan's access away and deletes which meetings you
+      chose; the stored start times are purged after the meeting has passed.
+    - Plus a **Limited Use** paragraph: that Gyan uses Google calendar data only to provide these
+      features, does not sell it, does not use it for advertising, and does not use it to train
+      general-purpose AI models. Google's user data policy applies that requirement to sensitive
+      permissions, and this is one.
+
+    **Tell me when you want these two pages drafted.** I can write both from what the code actually
+    does, which is the part of a privacy policy that is hard to get right and easy to get wrong.
+    Putting them on the website is your side.
 
 49. **Verify the domain in Google Search Console.** Go to
     **https://search.google.com/search-console**, add `gyantechai.com` as a property, and follow the
     verification. Use the same Google account the Cloud project is on, or the verification will not
     count.
 
-50. **Record the demo video.** Google wants an unlisted YouTube video. It has to show, on screen:
-    - the consent screen with **Gyan** as the app name
-    - the **client ID** visible in the browser's address bar during the sign-in
-    - what the permission is actually used for — so: connect the calendar, then show the Upcoming
-      meetings list, then turn one meeting on
+### Before you record anything (about ten minutes)
 
-    Two or three minutes is plenty. No narration is needed.
+50. **Check which grade of permission you are asking for.** In the Cloud console open the page that
+    lists Gyan's permissions — **APIs & Services → OAuth consent screen → Data access**, which the
+    newer console calls **Google Auth Platform → Data access**. Find
+    `calendar.events.readonly`. It should be marked **Sensitive**.
 
-51. **Write the justification.** On the OAuth consent screen, next to
-    `calendar.events.readonly`, say in your own words:
+    **This is good news, and worth understanding before you start.** Google has two grades of
+    permission that need a review. **Sensitive** needs a person at Google to look at it: a video, a
+    written reason, a verified domain, and a wait. **Restricted** needs all of that *and* a yearly
+    security audit by an outside firm Google appoints, which costs thousands of dollars. Gmail and
+    Drive are restricted. **Calendar is not** — there is no Calendar permission anywhere on
+    [Google's list of restricted ones](https://support.google.com/cloud/answer/13464325). Gyan only
+    ever asks for the sensitive one. So: no audit, no fee, no third party. Just this part.
+
+51. **Take Gyan's access off your own Google account before you film.** Go to
+    **https://myaccount.google.com/connections** and remove **Gyan** if it is listed. If you did
+    step 46 it is already gone.
+
+    **Why this matters more than it sounds.** If the account you film with has already said yes to
+    Gyan, Google will not show the consent screen a second time — it signs you straight in. The
+    consent screen is the single most important thing in the video. Film with an account that has
+    never connected, or you will record a video with the main scene missing.
+
+52. **Where you are filming from. This is done.** Gyan's web app is deployed and live at
+    **https://gyan.expo.app**. Film there, not on `localhost:8081`. A reviewer seeing `localhost`
+    in the address bar is being shown a developer's laptop, not the app; a real address removes
+    that doubt.
+
+    The one secret this needed is already set:
+    ```
+    supabase secrets set CALENDAR_APP_URL=https://gyan.expo.app
+    ```
+    That is where the browser is sent back to after the sign-in, and it was checked end to end:
+    the `calendar-oauth` function now answers with a redirect to
+    `https://gyan.expo.app/settings/integrations?calendar=...`.
+
+    **Nothing in the Google console changes because of this.** What Google was given is
+    `CALENDAR_REDIRECT_URI`, which is the Supabase function's own address, and that did not move.
+
+    **Two things to know.** First, connecting a calendar from `localhost:8081` now finishes on the
+    deployed app rather than your local one, because that secret holds a single value. Switch it
+    back with the same command whenever you want to work locally again. Second, the deployed build
+    has the test-only plan switch compiled out, so do not go looking for it there; it is still in
+    your local build.
+
+    The address is `gyan.expo.app`, not `app.gyantechai.com`, because a custom domain is a paid
+    feature on Expo's hosting (Starter, $19/month, checked 2026-12-04) and the free plan has no
+    custom domain. Google never sees this address -- it is only what shows in the video -- so the
+    branded address is a launch decision, not a review one.
+
+53. **Put the consent screen into English.** Google asks for this in writing. The small language
+    chooser at the **bottom left of the consent screen** has to say **English** in the video. If
+    your Google account is set to another language, change it before you film.
+
+### Record the video (about twenty minutes, most of it retakes)
+
+54. **Start the screen recorder.** On a Mac press **Shift + Command + 5**, choose **Record Entire
+    Screen**, press **Record**. Stop it afterwards from the small ■ in the menu bar; the file lands
+    on your Desktop.
+
+    Before you press record: **close every other browser tab**, and anything showing your personal
+    mail, messages or bank. The reviewer sees your whole screen. Keep the browser window wide
+    enough that a long web address is readable end to end.
+
+55. **Film this, in this order, in one go.** The whole thing is about two minutes. **Do not edit it
+    afterwards** — Google wants one unbroken run from start to finish.
+
+    | Roughly | What you do on screen | Why Google needs it |
+    |---|---|---|
+    | 0:00 | Gyan open at **Settings → Integrations**, showing the name **Gyan** and the logo | proves the video is the app you submitted. Google checks the name and logo against the Branding page |
+    | 0:10 | Press **Connect Google Calendar**. Then **stop touching the mouse for five seconds** while the address bar shows `accounts.google.com/o/oauth2/...` | this is the only moment the **client ID** is on screen. Click once into the address bar so the whole address shows |
+    | 0:25 | Choose your Google account. The **"Google hasn't verified this app"** page appears → press **Advanced**, then **Go to Gyan** | shows it is this unverified app being reviewed, not some other one |
+    | 0:40 | **The consent screen. Hold still for five seconds.** It must show **Gyan**, the logo, the one permission line, and **English** at the bottom left | the shot that matters most. Google checks the permissions here are exactly the ones you submitted |
+    | 0:55 | Press **Continue**. You land back in Gyan and Integrations says the calendar is connected | the end of the sign-in, which Google calls the grant |
+    | 1:10 | Go to **Upcoming meetings** and let your real list appear, with titles and times | this is what the permission is actually *for*. Without this shot the video fails |
+    | 1:30 | Turn one meeting's **Record** switch to **On**, so the row says *A notetaker is booked for this meeting* | shows the person choosing one meeting, which is the whole argument in your written reason |
+    | 1:45 | Back on Integrations, press **Disconnect** and let the box list what goes | not required. It shows access can be taken away again, and reviewers like seeing it |
+
+56. **Say what you are doing out loud while you film.** An earlier version of this document said no
+    narration is needed. That was wrong in a way worth fixing: Google's own page says *"Voice or
+    text narration highlighting the points above can greatly help facilitate our review."* A silent
+    video is still accepted — a spoken one is read faster. Six lines is plenty, and you do not have
+    to be smooth:
+
+    > This is Gyan, an AI note-taker. I am connecting Google Calendar.
+    > This is the consent screen for Gyan, asking to read my calendar events.
+    > The permission is: see the events on all my calendars.
+    > Now I am back in Gyan, and these are my upcoming meetings, read from that calendar.
+    > I am turning the notetaker on for this one meeting.
+    > And this is disconnecting, which takes Gyan's access away again.
+
+57. **Put it on YouTube as Unlisted.** Go to **https://youtube.com/upload**, drag the file in, then:
+    - Title: **Gyan — Google Calendar OAuth demo**
+    - Choose **No, it's not made for kids**
+    - Visibility: **Unlisted**. **Not Private.**
+    - Copy the link.
+
+    **Unlisted and Private are not the same thing, and this is the commonest way a submission
+    stalls with no explanation.** Unlisted means anybody with the link can watch but it is not
+    searchable. Private means only accounts you name can watch — so the reviewer opens your link
+    and sees nothing. Check it yourself: open the link in a private browsing window where you are
+    not signed in to YouTube, and make sure it plays.
+
+### The written reason, and sending it
+
+58. **Write the justification.** On the **Data access** page, next to `calendar.events.readonly`,
+    there is a box asking how Gyan uses it. Google's own example starts with the words *"My app
+    will use..."*, so start the same way and then say this in your own words:
 
     > Gyan is an AI note-taker. It reads the user's upcoming calendar events so the user can choose
     > which meetings a notetaker should join and record. Read-only access to events is the narrowest
@@ -385,12 +553,41 @@ dies after seven days. Outlook has no such gate.
     > because users are frequently invited to meetings organised by other people and those are
     > exactly the meetings they want recorded.
 
-52. **Submit it**, then press **Publish app** on the consent screen. Google's own page says up to
-    ten days.
+59. **Publish first, then submit — in that order.** This is the opposite of what this document used
+    to say, and the old order does not work: Google's page says plainly that apps still in testing
+    *"are not applicable for verification."* So:
 
-53. When it comes back approved, **connect again and make a note in your diary for eight days
-    later**. If the connection is still working then, the seven-day expiry is gone and the review
-    really did land.
+    1. On the consent screen (**Audience** in the newer console), press **Publish app** and
+       confirm. The status changes from **Testing** to **In production**.
+    2. Press **Prepare for Verification**. Read the summary of what you are sending, then **Save
+       and Continue**.
+    3. Paste the **YouTube link** from step 57 and the **justification** from step 58.
+    4. Press **Submit for Verification**.
+
+    **What publishing does and does not do.** It does not make Gyan look approved. Until the review
+    is finished people still see the *"Google hasn't verified this app"* warning, and no more than
+    **100 people in total** can ever connect. What it does fix is the seven-day problem — see step
+    61.
+
+60. **Wait, and watch the gyan@gyantechai.com mailbox.** Google's help pages do not say how long it
+    takes, so plan for weeks rather than days, and expect at least one email asking for something:
+    a clearer video, a line added to the privacy policy, a homepage that is more than a sign-in
+    page. Answer it the same day you get it — the clock starts again with every round.
+
+    **Check which mailbox that email goes to.** Google writes to the project's owners and editors,
+    which is the Google account you made the Cloud project with, not necessarily the support
+    address you typed on the consent screen. If that is an account you do not read, add
+    gyan@gyantechai.com as an owner of the project now.
+
+61. **The seven-day expiry ends the moment you press Publish, not when the review comes back.** The
+    seven-day rule is about the **Testing** status, not about being unverified. Once Gyan is **In
+    production**, a connection keeps working while the review is still outstanding.
+
+    So on the day you submit: **connect your calendar again, and write "check Gyan's calendar is
+    still connected" in your diary for eight days later.** If it is still connected then, that
+    problem is behind you and you did not have to wait for the approval email to find out. If it
+    has disconnected, the publish did not take — tell me and send me the publishing status on the
+    consent screen.
 
 ---
 
@@ -416,7 +613,7 @@ notice, and every branch of what happens when a meeting moves or is cancelled.
 | "Gyan has not verified this app" | Expected, until part 7. Press **Advanced → Go to Gyan**. Only works for an address on your Test users list. |
 | "This sign-in could not be checked" | `CALENDAR_STATE_SECRET` is not set, or the sign-in took more than ten minutes. Start again. |
 | "Gyan could not finish connecting that calendar" | The sign-in worked but the calendar service refused. Check the Recall dashboard has credit, then send me the `calendar-oauth` function log. |
-| "Your calendar has disconnected" on Google | Google's seven-day rule, until part 7 is done. Press **Connect again**. |
+| "Your calendar has disconnected" on Google | Google's seven-day rule, which applies while the project is set to **Testing**. Press **Connect again**. It stops happening once you press **Publish app** (step 59). |
 | "Your calendar has disconnected" on Outlook | The client secret has expired (step 8), or you changed your Microsoft password. |
 | "Gyan could not check your calendar settings" on Integrations | The database half of step 13 never ran. `supabase db push` **without** `--remote` only updates the copy on your laptop and reports success. Run `supabase db push --remote`, then reload the page. |
 | "Meeting bot is switched off for this account" | Step 15. The switch is off. |
