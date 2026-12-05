@@ -98,7 +98,7 @@ export const MESSAGES = {
     'Gyan can watch your calendar and send a notetaker to the meetings you choose. It is switched off until the wording it shows everybody in the meeting has been checked by a lawyer.',
   disconnected: 'Your calendar has disconnected. Connect it again to keep meetings joining by themselves.',
   disconnectedWhyGoogle:
-    'Google ends the connection after seven days until Gyan has finished its review. Connecting again gives you another week.',
+    'Google ends the connection after seven days while Gyan is still in testing with Google. This stops once Gyan is published, even before the review has finished. Connecting again gives you another week.',
   needsConsent: 'Confirm the notice below before choosing a broader rule.',
   empty: 'No meetings with a video link in the next four weeks.',
   emptyWhy:

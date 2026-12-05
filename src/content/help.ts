@@ -1053,7 +1053,8 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'If Google says your calendar has disconnected',
         items: [
-          'Google ends the connection after seven days while Gyan is still being reviewed by Google. Connecting again gives you another week.',
+          'Google ends the connection after seven days while Gyan is still in testing with Google. Connecting again gives you another week.',
+          'This stops as soon as Gyan is published to production. It does not wait for Google to finish the review.',
           'Outlook does not do this. An Outlook connection lasts until you disconnect it or change your password.',
         ],
       },

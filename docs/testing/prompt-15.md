@@ -492,6 +492,10 @@ Publishing comes first — Google will not review an app that is still in Testin
 
 ### Record the video (about twenty minutes, most of it retakes)
 
+**Print `prompt-15-filming-card.md` first, or open it on your phone.** The recording captures your
+whole screen, so this document cannot be open while you film. The card is these steps on one page.
+
+
 54. **Start the screen recorder.** On a Mac press **Shift + Command + 5**, choose **Record Entire
     Screen**, press **Record**. Stop it afterwards from the small ■ in the menu bar; the file lands
     on your Desktop.
