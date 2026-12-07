@@ -87,19 +87,31 @@ export function AuthForm({
   }
 
   return (
-    <Screen testID={`auth-screen-${mode}`}>
-      {/* The logo goes ABOVE the title and stays small. This is the first screen anybody sees,
-          logged out, so it has to say whose app this is -- but the title is still the focal
-          point, and a mark big enough to compete with it would be a splash screen, not a form. */}
-      <View style={{ marginBottom: Spacing.four }}>
+    <Screen
+      testID={`auth-screen-${mode}`}
+      // A narrow column, centred in the window instead of pinned to the top left.
+      //
+      // Every other screen is a page of content and uses the full 800, but this one is a form
+      // of two fields. At 800 wide and top-aligned it sat in the corner of a large empty page,
+      // which is what made it look unfinished rather than calm. `flexGrow` rather than `flex`
+      // on purpose: flex would let a short window squash the form instead of scrolling it.
+      style={{ maxWidth: 440, flexGrow: 1, justifyContent: 'center' }}>
+      {/* Two groups, 24 points apart, each holding one thought: who this is, then what to do.
+          The logo stays small. The title is the focal point, and a mark big enough to compete
+          with it would be a splash screen, not a form. */}
+      <View style={{ gap: Spacing.two }}>
         <Logo size={32} nameSize={24} withName />
+        <Body color="textSecondary">Records your conversations and writes them up.</Body>
       </View>
 
       {/* The title IS this screen's focal point. There is one thing to do here, and three
           words set large say what it is faster than any panel around them could. */}
       <PageHeader display title={w.title} lead={w.intro} helpId={w.helpId} />
 
-      <GlassPanel style={{ gap: Spacing.three }}>
+      {/* Roomier than a default panel: this one holds the whole job of the screen. The blue
+          glow stays on the Log in button and is deliberately NOT repeated here -- one glowing
+          focal point per screen, which is the rule the Button component already states. */}
+      <GlassPanel style={{ gap: Spacing.three, padding: Spacing.four }}>
         <TextField
           testID="auth-email"
           label="Email"

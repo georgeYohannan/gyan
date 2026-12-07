@@ -1285,12 +1285,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/signup-390.png'),
-        alt: 'The Sign up screen on a phone. Create your account is set large, with Free to start. You get 5 meetings a month under it, then one panel holding an Email box, a Password box, the line At least 12 characters, and a glowing blue Sign up button. Already have an account? Log in sits below.',
+        alt: 'The Sign up screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Create your account is set large under it, then Free to start. You get 5 meetings a month, then one panel holding an Email box, a Password box, the line At least 12 characters, and a glowing blue Sign up button. Already have an account? Log in sits below.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/signup-1280.png'),
-        alt: 'The same Sign up screen on a wide web window, with the panel and the glowing blue Sign up button laid out wider.',
+        alt: 'The same Sign up screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
       },
     ],
   },
@@ -1307,12 +1307,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-390.png'),
-        alt: 'The Log in screen on a phone. Welcome back is set large, with Log in to see your notes under it, then one panel holding an Email box, a Password box and a glowing blue Log in button. New to Gyan? Sign up sits below.',
+        alt: 'The Log in screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Welcome back is set large under it, then Log in to see your notes, then one panel holding an Email box, a Password box and a glowing blue Log in button. New to Gyan? Sign up sits below.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-1280.png'),
-        alt: 'The same Log in screen on a wide web window, with the panel and the glowing blue Log in button laid out wider.',
+        alt: 'The same Log in screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
       },
     ],
   },
