@@ -3,7 +3,6 @@ import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
-import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { NavRow } from '@/components/ui/nav-row';
 import { PageHeader } from '@/components/ui/page-header';
@@ -134,9 +133,28 @@ export default function SettingsScreen() {
                 title="Team"
                 summary={team ? seatsSentence(team) : 'The people who share this account.'}
                 href="/settings/team"
+              />
+              {/* Log out lives WITH the account rows, not under them.
+                  It used to be a quiet button in the page footer, below all seven rows and
+                  two sections, on the reasoning that logging out should not look like a
+                  setting. The reasoning was sound and the result was not: the founder opened
+                  the app and reported there was no way to log out at all. A way out nobody
+                  can find is the same as not having one, so it is a row like its neighbours
+                  -- and it says which account it would be leaving. */}
+              <NavRow
+                testID="settings-log-out"
+                title={busy ? 'Logging out…' : 'Log out'}
+                summary={email ? `Signed in as ${email}` : 'End this session on this device.'}
+                onPress={logOut}
+                busy={busy}
                 divider={false}
               />
             </View>
+            {logOutError ? (
+              <Body small color="danger" accessibilityRole="alert">
+                {logOutError}
+              </Body>
+            ) : null}
           </Section>
 
           <Section title="How Gyan works">
@@ -170,23 +188,6 @@ export default function SettingsScreen() {
           </Section>
         </>
       )}
-
-      {/* Who you are and the way out. This was a glass panel with a heading over it, which
-          made logging out look like a seventh setting. It is a footer: the quietest thing on
-          the page, and the last. */}
-      <View style={{ gap: Spacing.three, paddingTop: Spacing.two }}>
-        <Body small color="textSecondary">
-          Signed in as {email}
-        </Body>
-        {logOutError ? (
-          <Body small color="danger" accessibilityRole="alert">
-            {logOutError}
-          </Body>
-        ) : null}
-        <View style={{ alignSelf: 'flex-start' }}>
-          <Button testID="settings-log-out" label="Log out" variant="secondary" loading={busy} onPress={logOut} />
-        </View>
-      </View>
 
       <View style={{ height: Spacing.six }} />
     </Screen>

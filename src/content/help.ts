@@ -898,12 +898,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-390.png'),
-        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage and Team; How Gyan works holds Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now. Signed in as test.a@example.com and a Log out button sit quietly at the bottom.',
+        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage, Team and Log out, which says Signed in as test.a@example.com underneath it; How Gyan works holds Integrations, Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now. Log out is the one row with no arrow, because it does something rather than opening a screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-1280.png'),
-        alt: 'The same Settings list on a wide web window, with the navigation as a sidebar down the left.',
+        alt: 'The same Settings list on a wide web window, with the navigation as a sidebar down the left. The sidebar ends in a footer holding the signed-in email address and a second Log out.',
       },
     ],
   },

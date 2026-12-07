@@ -109,3 +109,42 @@ test('Ask is a real destination, and it is built', async ({ page }) => {
   await expect(page.getByText('Not ready yet')).toHaveCount(0);
   await expect(page.getByTestId('ask-chat')).toBeVisible();
 });
+
+/**
+ * The way out.
+ *
+ * The founder opened the deployed app and reported there was no way to log out. There was one
+ * -- a quiet button under seven rows of Settings -- which is the same thing as not having one.
+ * It is now a row with the other account rows, and on a wide window a footer in the sidebar
+ * where people look for it first. Both are checked, because they are different code paths:
+ * the sidebar only exists above the wide breakpoint.
+ */
+test('the sidebar has a way out on a wide window', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await installFakes(page);
+  await signIn(page);
+
+  await expect(byId(page, 'nav-log-out')).toBeVisible();
+  await byId(page, 'nav-log-out').click();
+
+  // Logging out lands back on the front door, not on a blank page.
+  await expect(byId(page, 'auth-screen-log-in')).toBeVisible();
+});
+
+test('Settings has a way out at both widths', async ({ page }) => {
+  for (const size of [PHONE, DESKTOP]) {
+    await page.setViewportSize(size);
+    await installFakes(page);
+    await signIn(page);
+    await goTo(page, 'settings');
+
+    const out = byId(page, 'settings-log-out');
+    await expect(out).toBeVisible();
+    // It says which account it would be leaving.
+    await expect(page.getByText(/^Signed in as /)).toBeVisible();
+
+    await out.click();
+    await expect(byId(page, 'auth-screen-log-in')).toBeVisible();
+    await page.context().clearCookies();
+  }
+});

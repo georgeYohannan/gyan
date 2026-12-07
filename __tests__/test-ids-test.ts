@@ -45,6 +45,8 @@ const EXACT = [
   'nav-home',
   'nav-settings',
   'nav-ask',
+  // The way out of the app, in the sidebar footer on a wide web window.
+  'nav-log-out',
   // Home.
   'home-new-note',
   'home-filters',
