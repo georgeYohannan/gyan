@@ -464,10 +464,18 @@ Publishing comes first — Google will not review an app that is still in Testin
     in the address bar is being shown a developer's laptop, not the app; a real address removes
     that doubt.
 
-    The one secret this needed is already set:
+    Moving the app to a new address needs **two** secrets, not one. Both are already set:
     ```
     supabase secrets set CALENDAR_APP_URL=https://gyan.expo.app
+    supabase secrets set GYAN_APP_URL=https://gyan.expo.app
     ```
+    The first is where the browser is sent back to after the sign-in. The second is the list of
+    websites the server will answer at all -- and **without it every server call from the new
+    address fails**, with `blocked by CORS policy` in the browser console and
+    *"Gyan could not disconnect that calendar"* on screen. It was missed the first time and found
+    by testing Disconnect on the deployed app. `GYAN_APP_URL` also builds the links inside team
+    invite and recap emails, which until now pointed at `app.gyantechai.com` -- an address that
+    does not exist.
     That is where the browser is sent back to after the sign-in, and it was checked end to end:
     the `calendar-oauth` function now answers with a redirect to
     `https://gyan.expo.app/settings/integrations?calendar=...`.
