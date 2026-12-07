@@ -2,6 +2,7 @@ import { Tabs, TabList, TabTrigger, TabSlot, type TabTriggerSlotProps } from 'ex
 import { Pressable, type PressableProps, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Logo } from '@/components/ui/logo';
 import {
   Colors,
   FontFamily,
@@ -83,16 +84,9 @@ function Sidebar() {
         paddingTop: Spacing.four,
         gap: Spacing.one,
       }}>
-      <Text
-        style={{
-          fontFamily: FontFamily.heading,
-          fontSize: 22,
-          color: Colors.heading,
-          marginLeft: Spacing.three,
-          marginBottom: Spacing.four,
-        }}>
-        gyan
-      </Text>
+      <View style={{ marginLeft: Spacing.three, marginBottom: Spacing.four }}>
+        <Logo size={28} nameSize={22} withName />
+      </View>
       {PLACES.map((p) => (
         <TabTrigger key={p.name} name={p.name} asChild>
           <SideItem testID={p.testID}>{p.label}</SideItem>

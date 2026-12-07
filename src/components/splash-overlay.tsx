@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { Colors, FontFamily, Type } from '@/constants/theme';
+import { Logo } from '@/components/ui/logo';
+import { Colors, FontFamily, Spacing, Type } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
 
 /** If the layout pass never arrives, go anyway rather than sit on a navy screen. */
 const BACKSTOP_MS = 1000;
 
 /**
- * The first thing anybody sees: the Gyan name on navy, which fades once the app is ready.
+ * The first thing anybody sees: the Gyan mark and name on navy, which fades once the app is
+ * ready.
  *
  * It replaces an Expo starter animation that showed the EXPO logo on a bright blue background
  * (#208AEF, with a #3C9FFE to #0274DF gradient and a glow rotating 7200 degrees over four
@@ -85,12 +87,15 @@ export function AnimatedSplashOverlay() {
         },
         fade,
       ]}>
-      <Text
-        // Not a picture: the wordmark is type, the same type the sidebar uses, so it needs no
-        // asset and can never be the wrong logo.
-        style={{ fontFamily: FontFamily.heading, fontSize: Type.display, color: Colors.heading }}>
-        gyan
-      </Text>
+      <View style={{ alignItems: 'center', gap: Spacing.four }}>
+        <Logo size={88} />
+        <Text
+          // The mark is a picture, but the wordmark is type -- the same type the sidebar uses,
+          // so it stays sharp at any size and can never drift from the type scale.
+          style={{ fontFamily: FontFamily.heading, fontSize: Type.display, color: Colors.heading }}>
+          gyan
+        </Text>
+      </View>
     </Animated.View>
   );
 }

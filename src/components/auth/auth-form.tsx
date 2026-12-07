@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
+import { Logo } from '@/components/ui/logo';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
@@ -87,6 +88,13 @@ export function AuthForm({
 
   return (
     <Screen testID={`auth-screen-${mode}`}>
+      {/* The logo goes ABOVE the title and stays small. This is the first screen anybody sees,
+          logged out, so it has to say whose app this is -- but the title is still the focal
+          point, and a mark big enough to compete with it would be a splash screen, not a form. */}
+      <View style={{ marginBottom: Spacing.four }}>
+        <Logo size={32} nameSize={24} withName />
+      </View>
+
       {/* The title IS this screen's focal point. There is one thing to do here, and three
           words set large say what it is faster than any panel around them could. */}
       <PageHeader display title={w.title} lead={w.intro} helpId={w.helpId} />
