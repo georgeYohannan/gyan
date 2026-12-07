@@ -1,5 +1,5 @@
-// Supabase server function: deletes notes that are past their keeping time, and tidies up
-// old copies of people's data.
+// Supabase server function: deletes notes that are past their keeping time, tidies up
+// old copies of people's data, and drops calendar on/off rows for meetings that have passed.
 //
 // IT IS A DRY RUN UNLESS ASKED OUT LOUD. Called with nothing it changes NOTHING and reports
 // what it would do. Deleting has to be asked for: { "confirm": true }.
@@ -96,6 +96,18 @@ Deno.serve(async (req) => {
       await admin.storage.from(EXPORTS_BUCKET).remove(exports.map((e) => e.path));
     }
 
+    // --- choices about meetings that have already happened ---------------------------
+    // calendar_choices exists so a person's on or off is remembered. A day after the
+    // meeting, the row is dead weight. purge_calendar_choices is the delete, and nothing
+    // else calls it -- which is why those rows used to build up for ever. It deletes on
+    // sight, so a dry run must not call it: calling this function with nothing changes nothing.
+    let choicesPurged = 0;
+    if (reallyDelete) {
+      const { data: purged, error: purgeError } = await admin.rpc('purge_calendar_choices');
+      if (purgeError) throw new Error('purge_calendar_choices_failed');
+      choicesPurged = typeof purged === 'number' ? purged : 0;
+    }
+
     return reply({
       ok: true,
       dry_run: !reallyDelete,
@@ -105,6 +117,7 @@ Deno.serve(async (req) => {
       exports_due: exports.length,
       exports_deleted: reallyDelete ? exports.length : 0,
       bots_released: released,
+      choices_purged: choicesPurged,
     });
   } catch (e) {
     // The KIND of problem only. Never a path, a note or anybody's words.
