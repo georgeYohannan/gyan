@@ -17,7 +17,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { corsFor, pickKey } from '../_shared/guard.ts';
 import { provider } from '../_shared/meeting-bot/index.ts';
-import { runBotRecording } from '../bot/pipeline.ts';
+import { runSharedBotRecording, type SharedNote } from '../bot/pipeline.ts';
 
 declare const Deno: {
   env: { get(name: string): string | undefined };
@@ -67,14 +67,19 @@ Deno.serve(async (req) => {
 
   const admin = createClient(url, secretKey, { auth: { persistSession: false } });
 
-  // Which note is this about? By the service's own id for the bot, or -- only in the moment before
-  // that id has been written down -- by the note id the service was handed and echoed back.
-  const { data: noteId, error: findError } = await admin.rpc('bot_note_for_event', {
+  // WHICH NOTES is this about? Plural since 2026-12-03: one bot can be shared, because the
+  // founder chose one notetaker per meeting across the whole of Gyan. Two accounts in the same
+  // call share a bot and each keep their own note, so every one of them has to move.
+  //
+  // Found by the service's own id for the bot, or -- only in the moment before that id has been
+  // written down -- by the note id the service was handed and echoed back.
+  const { data: found, error: findError } = await admin.rpc('bot_note_for_event', {
     p_provider: provider.name,
     p_external_id: event.externalId,
     p_note_id: event.noteId && /^[0-9a-f-]{36}$/i.test(event.noteId) ? event.noteId : null,
   });
-  if (findError || typeof noteId !== 'string' || noteId === '') {
+  const noteIds = readNoteIds(found);
+  if (findError || noteIds.length === 0) {
     // Verified, but about a bot Gyan has no record of. Answered 200 so the service stops trying:
     // retrying for a day would not make a note appear.
     console.error('bot webhook was about a bot we do not know');
@@ -82,18 +87,28 @@ Deno.serve(async (req) => {
   }
 
   if (event.kind === 'phase') {
-    const { error } = await admin.rpc('record_bot_phase', {
-      p_meeting_id: noteId,
-      p_phase: event.phase,
-      p_reason: event.reason,
-    });
-    if (error) {
-      console.error('could not write the bot phase for', noteId);
+    // EVERY note, and a failure on ANY of them is worth a retry. Writing some and reporting
+    // success would leave one note stuck on "Joining" for ever with nothing to say why.
+    let failed = 0;
+    for (const noteId of noteIds) {
+      const { error } = await admin.rpc('record_bot_phase', {
+        p_meeting_id: noteId,
+        p_phase: event.phase,
+        p_reason: event.reason,
+      });
+      if (error) {
+        console.error('could not write the bot phase for', noteId);
+        failed++;
+      }
+    }
+    if (failed > 0) {
       // 500 so the service tries again. This one really is worth retrying: a note stuck on
-      // "Joining" because one write failed is the worst-looking outcome there is.
+      // "Joining" because one write failed is the worst-looking outcome there is. record_bot_phase
+      // only ever moves a note forwards, so writing the ones that worked a second time changes
+      // nothing.
       return reply({ error: 'could_not_record' }, 500);
     }
-    return reply({ ok: true, phase: event.phase });
+    return reply({ ok: true, phase: event.phase, notes: noteIds.length });
   }
 
   // ---------------------------------------------------------------------------
@@ -101,75 +116,113 @@ Deno.serve(async (req) => {
   // ---------------------------------------------------------------------------
   // This is slow: a download and an upload. The service's own handler timeout is 15 seconds, so it
   // is answered immediately and the work carries on in the background.
-  const { data: bot } = await admin
+  const { data: bots } = await admin
     .from('meeting_bots')
-    .select('account_id, requested_by, external_id, phase, max_minutes, recording_started_at, ended_at')
-    .eq('meeting_id', noteId)
-    .maybeSingle();
-  const row = bot as
-    | {
-        account_id: string;
-        requested_by: string | null;
-        external_id: string | null;
-        phase: string;
-        recording_started_at: string | null;
-        ended_at: string | null;
-      }
-    | null;
-  if (!row || row.phase === 'ready' || row.phase === 'failed') {
-    return reply({ ok: true, ignored: true });
-  }
+    .select('meeting_id, account_id, requested_by, external_id, phase, max_minutes, recording_started_at, ended_at')
+    .in('meeting_id', noteIds);
+  const rows = (Array.isArray(bots) ? bots : []) as {
+    meeting_id: string;
+    account_id: string;
+    requested_by: string | null;
+    external_id: string | null;
+    phase: string;
+    recording_started_at: string | null;
+    ended_at: string | null;
+  }[];
+
+  // A note that is already finished, or already failed, is left alone. With a shared bot some of
+  // them can be done and others not, so they are filtered one at a time rather than all or none.
+  const waiting = rows.filter((r) => r.phase !== 'ready' && r.phase !== 'failed');
+  if (waiting.length === 0) return reply({ ok: true, ignored: true });
 
   const work = (async () => {
-    // Who the transcript is bought for. The person who sent the bot, or -- if they have since been
-    // deleted -- the account owner, which is what claim_recap already does for an automatic send.
-    let actingFor = row.requested_by;
-    if (!actingFor) {
-      const { data: owner } = await admin
-        .from('accounts')
-        .select('owner_id')
-        .eq('id', row.account_id)
-        .maybeSingle();
-      actingFor = (owner as { owner_id?: string } | null)?.owner_id ?? null;
+    const notes: SharedNote[] = [];
+    for (const row of waiting) {
+      // Who the transcript is bought for. The person who sent the bot, or -- if they have since
+      // been deleted -- the account owner, which is what claim_recap already does for an automatic
+      // send. Worked out per note, because with a shared bot the notes are on different accounts.
+      let actingFor = row.requested_by;
+      if (!actingFor) {
+        const { data: owner } = await admin
+          .from('accounts')
+          .select('owner_id')
+          .eq('id', row.account_id)
+          .maybeSingle();
+        actingFor = (owner as { owner_id?: string } | null)?.owner_id ?? null;
+      }
+      const noteId = row.meeting_id;
+      notes.push({
+        noteId,
+        accountId: row.account_id,
+        // Gyan's own measurement, used only when the service does not say how long the recording
+        // is. Without it a recording of unknown length would be logged as costing nothing, which
+        // would quietly under-count the bill and let the daily caps drift.
+        fallbackSeconds: secondsBetween(row.recording_started_at, row.ended_at),
+        startTranscript: async () => {
+          if (!actingFor) return;
+          // The ordinary transcript step, through its own trusted-internal door. There is nobody
+          // sitting here waiting, so there is no login to pass on -- the project's secret key says
+          // this is our own server, and claim_transcription still checks in SQL that the person
+          // named is really on the note's account.
+          await fetch(`${url.replace(/\/+$/, '')}/functions/v1/transcribe`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              apikey: secretKey,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ meeting_id: noteId, user_id: actingFor }),
+          });
+        },
+      });
     }
 
-    await runBotRecording({
+    await runSharedBotRecording({
       db: admin,
       files: {
         upload: (path, body, contentType) =>
           admin.storage.from(BUCKET).upload(path, body, { contentType, upsert: true }),
       },
       provider,
-      noteId,
-      accountId: row.account_id,
-      externalId: row.external_id ?? event.externalId,
+      externalId: waiting[0].external_id ?? event.externalId,
       apiKey: botKey,
-      // Gyan's own measurement, used only when the service does not say how long the recording
-      // is. Without it a recording of unknown length would be logged as costing nothing, which
-      // would quietly under-count the bill and let the daily caps drift.
-      fallbackSeconds: secondsBetween(row.recording_started_at, row.ended_at),
-      startTranscript: async () => {
-        if (!actingFor) return;
-        // The ordinary transcript step, through its own trusted-internal door. There is nobody
-        // sitting here waiting, so there is no login to pass on -- the project's secret key says
-        // this is our own server, and claim_transcription still checks in SQL that the person
-        // named is really on the note's account.
-        await fetch(`${url.replace(/\/+$/, '')}/functions/v1/transcribe`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${secretKey}`,
-            apikey: secretKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ meeting_id: noteId, user_id: actingFor }),
-        });
-      },
+      notes,
     });
   })();
   EdgeRuntime.waitUntil(work);
 
-  return reply({ ok: true, accepted: true }, 202);
+  return reply({ ok: true, accepted: true, notes: waiting.length }, 202);
 });
+
+/**
+ * The note ids a lookup handed back.
+ *
+ * bot_note_for_event used to return one uuid and now returns a set of them, which Supabase hands
+ * over as an array of rows. BOTH shapes are read, because a function that has been replaced in a
+ * migration is not the same thing as a database that has had that migration pushed -- and a
+ * webhook that silently stopped matching anything would look exactly like a bot that never ran.
+ */
+function readNoteIds(data: unknown): string[] {
+  const out: string[] = [];
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value) && !out.includes(value)) {
+      out.push(value);
+    }
+  };
+  if (typeof data === 'string') {
+    add(data);
+  } else if (Array.isArray(data)) {
+    for (const row of data) {
+      if (typeof row === 'string') add(row);
+      else if (row && typeof row === 'object') {
+        // A set-returning function with one unnamed output column comes back keyed by the
+        // function's own name.
+        for (const value of Object.values(row as Record<string, unknown>)) add(value);
+      }
+    }
+  }
+  return out;
+}
 
 /** How long the bot was recording, by Gyan's own clock. Null when it cannot be worked out. */
 function secondsBetween(from: string | null, to: string | null): number | null {

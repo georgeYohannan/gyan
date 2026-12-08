@@ -77,7 +77,8 @@ export const NO_FILTERS: NoteFilters = {
 };
 
 /** The database writes statuses in lower case; the app shows them in Title Case. */
-const STATUS_TO_DB: Record<Status, string> = {
+export const STATUS_TO_DB: Record<Status, string> = {
+  Scheduled: 'scheduled',
   Uploading: 'uploading',
   Joining: 'joining',
   'In waiting room': 'waiting',

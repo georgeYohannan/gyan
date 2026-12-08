@@ -35,6 +35,9 @@ test('Settings is in the main navigation, and every row says what is set', async
   await expect(page.getByText('Sam Carter. Gyan writes in English.')).toBeVisible();
   await expect(page.getByText('Free plan. 2 of 5 meetings used this month.')).toBeVisible();
   await expect(page.getByText('3 of 5 seats')).toBeVisible();
+  await expect(
+    page.getByText('Connect Google Calendar or Outlook so meetings join by themselves.'),
+  ).toBeVisible();
   await expect(page.getByText('The account owner only')).toBeVisible();
   await expect(page.getByText('Two-factor sign in is off. Signs you out after 30 minutes of doing nothing.')).toBeVisible();
   await expect(page.getByText('Delete a note, or delete your account.')).toBeVisible();
@@ -49,6 +52,7 @@ test('each row opens its own page, and each page has a way back', async ({ page 
     ['profile', 'Profile'],
     ['plan', 'Plan and usage'],
     ['team', 'Team'],
+    ['integrations', 'Integrations'],
     ['recaps', 'Recap emails'],
     ['security', 'Security'],
     ['data', 'Data and privacy'],
@@ -288,6 +292,7 @@ test('every Settings page has a ? button that opens its own help', async ({ page
     ['profile', 'Profile', 'Your profile'],
     ['plan', 'Plan and usage', 'Plan and usage'],
     ['team', 'Team', 'Your team'],
+    ['integrations', 'Integrations', 'Integrations'],
     ['security', 'Security', 'Security'],
     ['data', 'Data and privacy', 'Data and privacy'],
   ] as const) {

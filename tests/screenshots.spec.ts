@@ -9,6 +9,7 @@ import {
   ASK_MESSAGES,
   CHAT_MESSAGES,
   DELETE_CHECK,
+  FAKE_CALENDAR,
   gotoApp,
   installFakes,
   noteRow,
@@ -895,3 +896,120 @@ for (const w of WIDTHS) {
     );
   });
 }
+
+/**
+ * Connecting a calendar, and the Upcoming meetings list (prompt 15).
+ *
+ * Every meeting title, address and name on screen is made up -- they come from FAKE_MEETINGS in
+ * tests/fixtures/fake-api.ts. That is a rule rather than a convenience: these pictures go into
+ * the in-app help panel, where a real customer's meeting title would be a real leak.
+ */
+async function shootCalendar(
+  { page, context }: { page: import('@playwright/test').Page; context: import('@playwright/test').BrowserContext },
+  file: string,
+  size: { width: number; height: number },
+  data: Partial<FakeData>,
+  /** What to do once the screen is up, for the pictures that show a state somebody caused. */
+  andThen?: (page: import('@playwright/test').Page) => Promise<void>,
+  /** Where to go. Integrations by default; the Upcoming list for the others. */
+  where: '/settings/integrations' | '/upcoming' = '/settings/integrations',
+) {
+  await page.setViewportSize(size);
+  await installFakes(page, data);
+  await signIn(page);
+  await gotoApp(page, where);
+  const heading = where === '/upcoming' ? 'Upcoming meetings' : 'Integrations';
+  await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+  if (andThen) await andThen(page);
+  await page.waitForTimeout(600); // let the fonts settle
+  await page.screenshot({ path: `${IMAGES}/${file}`, fullPage: true });
+  await context.clearCookies();
+}
+
+const CAL_ON = { botEnabled: true, planAndUsage: PLAN_PRO };
+const CAL_CONNECTED = {
+  ...CAL_ON,
+  calendar: { ...FAKE_CALENDAR, has_consent: true },
+};
+
+for (const w of WIDTHS) {
+  test(`Integrations before anything is connected at ${w.name} pixels`, async ({ page, context }) => {
+    await shootCalendar(
+      { page, context },
+      `integrations-${w.name}.png`,
+      { width: w.width, height: w.full },
+      CAL_ON,
+    );
+  });
+
+  test(`Integrations with a calendar connected at ${w.name} pixels`, async ({ page, context }) => {
+    await shootCalendar(
+      { page, context },
+      `integrations-connected-${w.name}.png`,
+      // Taller: the connection, three rules, the skip words box, the switch and the name all
+      // sit one under another, and anything past the viewport is simply not in the picture.
+      { width: w.width, height: w.full + (w.width < 768 ? 700 : 400) },
+      CAL_CONNECTED,
+    );
+  });
+
+  test(`Upcoming meetings at ${w.name} pixels`, async ({ page, context }) => {
+    await shootCalendar(
+      { page, context },
+      `upcoming-${w.name}.png`,
+      { width: w.width, height: w.full },
+      CAL_CONNECTED,
+      undefined,
+      '/upcoming',
+    );
+  });
+
+  test(`a meeting with a notetaker booked at ${w.name} pixels`, async ({ page, context }) => {
+    await shootCalendar(
+      { page, context },
+      `upcoming-scheduled-${w.name}.png`,
+      { width: w.width, height: w.full },
+      CAL_CONNECTED,
+      async (p) => {
+        // Turned on the way a person would, so the picture shows the real result rather than
+        // a state made up in the fake.
+        await p.getByTestId('upcoming-toggle-event-standup').click();
+        await expect(p.getByText('A notetaker is booked for this meeting.')).toBeVisible();
+      },
+      '/upcoming',
+    );
+  });
+}
+
+/**
+ * Two phone-only pictures.
+ *
+ * The consent notice and the empty list say the same thing at both widths, and the help panel
+ * shows the phone one first, so a second copy would be two pictures of one idea.
+ */
+test('the auto-join notice at 390 pixels', async ({ page, context }) => {
+  await shootCalendar(
+    { page, context },
+    'integrations-consent-390.png',
+    // Tall, because the point of the picture is the five lines AND the tick box under them, and
+    // React Native Web scrolls an inner element -- anything past the viewport is simply not in
+    // the picture however much fullPage is asked for.
+    { width: 390, height: 2300 },
+    { ...CAL_ON, calendar: { ...FAKE_CALENDAR } },
+    async (p) => {
+      await p.getByTestId('integrations-rule-any-link').click();
+      await expect(p.getByTestId('integrations-consent-panel')).toBeVisible();
+    },
+  );
+});
+
+test('an empty Upcoming meetings list at 390 pixels', async ({ page, context }) => {
+  await shootCalendar(
+    { page, context },
+    'upcoming-empty-390.png',
+    { width: 390, height: 700 },
+    { ...CAL_CONNECTED, calendarMeetings: [] },
+    undefined,
+    '/upcoming',
+  );
+});

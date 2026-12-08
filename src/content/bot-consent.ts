@@ -166,3 +166,67 @@ export function browserConsentFingerprint(
   }
   return `${BROWSER_CONSENT_VERSION}-${a.toString(16).padStart(8, '0')}-${text.length}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// LETTING THE BOT JOIN BY ITSELF, FROM A CALENDAR (prompt 15)
+//
+// This is the words for the thing docs/decisions.md spent a dated entry refusing on 2026-11-21:
+// an auto-join rule that records meetings the person has not looked at one by one. The founder
+// reversed that on 2026-12-03, having been shown the argument. These lines are the only place in
+// Gyan where that reversal is said out loud to the person it affects, which makes them the most
+// important paragraph in this file.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What the person confirms ONCE, the first time they let Gyan join meetings by itself.
+ *
+ * ONCE, NOT PER MEETING, and that is the whole difficulty. The bot's three lines are confirmed
+ * before every single bot, so each one is a statement about a meeting the person was looking at.
+ * A rule is a standing instruction about meetings that do not exist yet, so the confirmation has
+ * to cover a shape of thing rather than a thing. There is no honest way to make that as strong as
+ * a per-meeting tick, so instead the lines say plainly what is being given up.
+ *
+ * FIVE LINES, AND THE FIRST FOUR ARE FACTS RATHER THAN PROMISES, the same structure the browser
+ * wording uses. The first is the one people do not think about until it happens: a rule will pick
+ * up meetings they have forgotten about. The second and third are the brakes, named here so the
+ * person knows they exist before they need them. The fourth is what everybody else in those
+ * meetings will see. Only the fifth is something the person undertakes.
+ *
+ * Stored on the calendar connection with its version and fingerprint, and copied onto every
+ * single bot the rule creates, so no recording ever exists without a consent behind it.
+ */
+export const AUTO_JOIN_CONSENT_LINES = [
+  'Gyan will join meetings you have not looked at one by one. A rule decides, and it will pick up meetings you had forgotten were in your calendar.',
+  'You can stop any one of them. Turn a meeting off in Upcoming meetings and Gyan leaves it alone, even when the rule says otherwise.',
+  'You can keep words out. Any meeting whose title contains a word on your skip list is never joined.',
+  'Everybody in the call will see the notetaker, by name, and it says in the meeting chat that it is recording. Nothing is recorded in secret.',
+  'I have the right to record these meetings, and I will tell the people in them.',
+] as const;
+
+/** The heading above those lines, and the words on the tick box. */
+export const AUTO_JOIN_CONSENT_TITLE = 'Before Gyan joins by itself';
+export const AUTO_JOIN_CONSENT_TICK = 'I understand all five, and I confirm the last one';
+export const AUTO_JOIN_CONSENT_NOT_TICKED = 'Tick the box above to let Gyan join meetings by itself.';
+
+/** Raise this whenever any of the auto-join words above change, so a fresh confirmation is asked for. */
+export const AUTO_JOIN_CONSENT_VERSION = 'a1';
+
+/**
+ * A short fingerprint of the exact auto-join words confirmed.
+ *
+ * Same mechanism and same reason as the other two, and deliberately a third separate function
+ * rather than one shared function taking a version: these are three different statements about
+ * three different things, and a single function would let a change to one silently invalidate
+ * confirmations already stored for the others.
+ */
+export function autoJoinConsentFingerprint(
+  lines: readonly string[] = AUTO_JOIN_CONSENT_LINES,
+): string {
+  const text = lines.join('\n');
+  let a = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    a ^= text.charCodeAt(i);
+    a = Math.imul(a, 0x01000193) >>> 0;
+  }
+  return `${AUTO_JOIN_CONSENT_VERSION}-${a.toString(16).padStart(8, '0')}-${text.length}`;
+}

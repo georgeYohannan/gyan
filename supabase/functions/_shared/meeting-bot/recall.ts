@@ -22,12 +22,21 @@ import {
   ProviderError,
   type AudioLookup,
   type BotPhase,
+  type CalendarConnection,
+  type CalendarEvent,
+  type CalendarEventPage,
+  type CalendarProvider,
+  type CalendarStatus,
+  type CalendarWebhookEvent,
+  type ConnectCalendarRequest,
   type FoundAudio,
   type MeetingBotProvider,
   type Platform,
   type ProviderEvent,
+  type ScheduleBotRequest,
   type StartBotRequest,
 } from './provider.ts';
+import { platformFor } from './platforms.ts';
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -594,6 +603,462 @@ async function deleteRecording(o: {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Calendars
+// ---------------------------------------------------------------------------
+//
+// Written from Recall.ai's Calendar V2 pages, read on 2026-12-03.
+//
+// NOTE THE VERSION JUMP. Bots are on /api/v1/. Calendars are on /api/v2/, which is a different
+// version of the same API on the same host with the same key -- not a different product. Getting
+// this wrong gives a 404, not a helpful message, so the two constants below are kept apart.
+//
+// V2 RATHER THAN V1, on purpose. Their overview page says "We generally recommend the Calendar V2
+// integration". V1 is "Recall-Managed Bot Scheduling" -- the service decides which meetings get a
+// bot from the person's own preferences held at the service. V2 is "App-Managed": Gyan decides.
+// Gyan has to decide, because the whole feature is about which meetings a person chose, and
+// because the consent and the plan caps are Gyan's to enforce and cannot be delegated.
+//
+// FOUR THINGS THEIR PAGES DO NOT SAY, which this part is defensive about:
+//
+//   1. Where the title and the attendees live. Their event schema has no field for either; both
+//      are inside `raw`, which is the calendar provider's own object -- Google's `summary` or
+//      Microsoft's `subject`. So `readEventFields` below reads BOTH spellings of everything and
+//      falls back rather than trusting one.
+//   2. How far ahead events are synced. Their scheduling guide says 28 days of future events, so
+//      the Upcoming screen says so too rather than looking empty for no reason.
+//   3. Whether deleting a calendar deletes the events they hold. Their retention page says
+//      calendar events are kept "up to 88 days for Calendar V1 and V2" and is silent about
+//      delete. So docs/security/vendors.md says 88 days and does not claim better.
+//   4. Any page size for the events list. So the cursor is simply followed until it stops. The
+//      following itself lives in supabase/functions/calendar/pipeline.ts, which is the only place
+//      that walks pages -- and which stops after twenty of them, so a service that always hands
+//      one back cannot hang a function.
+
+/** The calendar half of the API. A different version of the same thing; see the note above. */
+const CALENDAR_BASE = `${BASE}/api/v2`;
+
+/** Their words for the two services. Gyan's words are 'google' and 'microsoft'. */
+const CALENDAR_PLATFORM: Record<CalendarProvider, string> = {
+  google: 'google_calendar',
+  microsoft: 'microsoft_outlook',
+};
+
+async function connectCalendar(request: ConnectCalendarRequest): Promise<CalendarConnection> {
+  const go = request.fetcher ?? fetch;
+  let res: Response;
+  try {
+    res = await go(`${CALENDAR_BASE}/calendars/`, {
+      method: 'POST',
+      headers: { Authorization: `Token ${request.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platform: CALENDAR_PLATFORM[request.provider],
+        oauth_client_id: request.oauthClientId,
+        oauth_client_secret: request.oauthClientSecret,
+        // Straight through, and gone. See ConnectCalendarRequest.
+        oauth_refresh_token: request.oauthRefreshToken,
+        oauth_email: request.email,
+      }),
+    });
+  } catch {
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotConnect, true);
+  }
+  if (!res.ok) {
+    await logRefusal('connecting a calendar', res);
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotConnect, res.status >= 500);
+  }
+  const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!answer || typeof answer.id !== 'string' || answer.id === '') {
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotConnect, true);
+  }
+  return {
+    externalId: answer.id,
+    status: readStatus(answer.status),
+    email: typeof answer.platform_email === 'string' ? answer.platform_email : null,
+  };
+}
+
+async function retrieveCalendar(o: {
+  externalId: string;
+  apiKey: string;
+  fetcher?: typeof fetch;
+}): Promise<CalendarConnection> {
+  const go = o.fetcher ?? fetch;
+  let res: Response;
+  try {
+    res = await go(`${CALENDAR_BASE}/calendars/${encodeURIComponent(o.externalId)}/`, {
+      headers: { Authorization: `Token ${o.apiKey}` },
+    });
+  } catch {
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotRead, true);
+  }
+  // Gone at their end is the same thing as disconnected at ours, and is not worth an error.
+  if (res.status === 404) {
+    return { externalId: o.externalId, status: 'disconnected', email: null };
+  }
+  if (!res.ok) {
+    await logRefusal('reading a calendar', res);
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotRead, res.status >= 500);
+  }
+  const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  return {
+    externalId: o.externalId,
+    status: readStatus(answer?.status),
+    email: typeof answer?.platform_email === 'string' ? answer.platform_email : null,
+  };
+}
+
+/**
+ * "Deletes a calendar. This will disconnect the calendar."
+ *
+ * Their scheduling guide says this "will immediately clean up bots scheduled to their calendar",
+ * so nothing has to be unscheduled first. A bot shared with another calendar keeps running for
+ * that one, which is the point of sharing it.
+ */
+async function deleteCalendar(o: {
+  externalId: string;
+  apiKey: string;
+  fetcher?: typeof fetch;
+}): Promise<void> {
+  const go = o.fetcher ?? fetch;
+  let res: Response;
+  try {
+    res = await go(`${CALENDAR_BASE}/calendars/${encodeURIComponent(o.externalId)}/`, {
+      method: 'DELETE',
+      headers: { Authorization: `Token ${o.apiKey}` },
+    });
+  } catch {
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotDisconnect, true);
+  }
+  // Already gone is the outcome being asked for.
+  if (!res.ok && res.status !== 404) {
+    await logRefusal('disconnecting a calendar', res);
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotDisconnect, res.status >= 500);
+  }
+}
+
+async function listCalendarEvents(o: {
+  externalId: string;
+  apiKey: string;
+  from?: string;
+  changedSince?: string;
+  next?: string | null;
+  fetcher?: typeof fetch;
+}): Promise<CalendarEventPage> {
+  const go = o.fetcher ?? fetch;
+
+  // THE CURSOR IS FOLLOWED EXACTLY AS GIVEN. Their webhooks page says to request the `next` URL
+  // without changing its query parameters, so nothing is added to it and nothing read out of it.
+  let url: string;
+  if (o.next) {
+    url = o.next;
+  } else {
+    const params = new URLSearchParams({ calendar_id: o.externalId });
+    // Their own sample skips deleted events in the screen; asking for them to be left out is
+    // cheaper than fetching and dropping them. A cancelled meeting still arrives through the sync
+    // path, which asks by `updated_at__gte` and does not filter.
+    if (!o.changedSince) params.set('is_deleted', 'false');
+    if (o.from) params.set('start_time__gte', o.from);
+    if (o.changedSince) params.set('updated_at__gte', o.changedSince);
+    url = `${CALENDAR_BASE}/calendar-events/?${params.toString()}`;
+  }
+
+  let res: Response;
+  try {
+    res = await go(url, { headers: { Authorization: `Token ${o.apiKey}` } });
+  } catch {
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotRead, true);
+  }
+  if (!res.ok) {
+    await logRefusal('reading calendar events', res);
+    throw new ProviderError(BOT_MESSAGES.calendarCouldNotRead, res.status === 429 || res.status >= 500);
+  }
+  const answer = (await res.json().catch(() => null)) as
+    | { results?: unknown; next?: unknown }
+    | null;
+  const rows = Array.isArray(answer?.results) ? answer.results : [];
+  return {
+    events: rows
+      .map((row) => readCalendarEvent(row))
+      .filter((e): e is CalendarEvent => e !== null),
+    next: typeof answer?.next === 'string' && answer.next !== '' ? answer.next : null,
+  };
+}
+
+async function scheduleBotForEvent(request: ScheduleBotRequest): Promise<{ externalId: string | null }> {
+  const go = request.fetcher ?? fetch;
+
+  // THE WHOLE CONFIG, EVERY TIME. Their scheduling guide: this endpoint "does not support partial
+  // updates", so a second call that left something out would quietly drop it. It is therefore
+  // built from the same pieces startBot uses rather than from a remembered copy.
+  const botConfig: Record<string, unknown> = {
+    bot_name: request.botName.slice(0, 100),
+    join_at: request.joinAt,
+    recording_config: {
+      audio_mixed_mp3: {},
+      video_mixed_mp4: null,
+      retention: { type: 'timed', hours: request.retentionHours },
+    },
+    automatic_leave: {
+      waiting_room_timeout: WAITING_ROOM_SECONDS[request.platform],
+      everyone_left_timeout: { timeout: EVERYONE_LEFT_SECONDS },
+    },
+    chat: {
+      on_bot_join: { send_to: 'everyone', message: request.consentMessage },
+      on_participant_join: { message: request.consentMessage, exclude_host: false },
+    },
+  };
+  if (request.maxMinutes && request.maxMinutes > 0) {
+    (botConfig.automatic_leave as Record<string, unknown>).in_call_recording_timeout =
+      Math.round(request.maxMinutes * 60);
+  }
+
+  let res: Response;
+  try {
+    res = await go(`${CALENDAR_BASE}/calendar-events/${encodeURIComponent(request.eventId)}/bot/`, {
+      method: 'POST',
+      headers: { Authorization: `Token ${request.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deduplication_key: request.deduplicationKey.slice(0, 2000),
+        bot_config: botConfig,
+      }),
+    });
+  } catch {
+    throw new ProviderError(BOT_MESSAGES.scheduleFailed, true);
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    console.error(
+      `bot service refused scheduling a calendar bot: HTTP ${res.status} ${text.slice(0, 400) || '(no body)'}`,
+    );
+    throw new ProviderError(messageForScheduleStatus(res.status, text), retryableSchedule(res.status));
+  }
+
+  // The answer is the updated event. Its newest bot is the one just booked. Their schema gives no
+  // promise about the order, so it is matched on the key that was sent rather than taken as last.
+  const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  const bots = Array.isArray(answer?.bots) ? answer.bots : [];
+  for (const bot of bots) {
+    const row = bot as Record<string, unknown>;
+    if (row.deduplication_key === request.deduplicationKey && typeof row.bot_id === 'string') {
+      return { externalId: row.bot_id };
+    }
+  }
+  // Booked, but the id was not in the answer. Not a failure: the first status event carries the
+  // note id in its metadata, which is exactly the window bot_note_for_event's second lookup is
+  // there for.
+  return { externalId: null };
+}
+
+/**
+ * Plain words for a refusal to schedule.
+ *
+ * Their guide lists the messages by text rather than by code, so the text is what is matched. A
+ * message nobody has seen before falls through to Gyan's own sentence instead of being shown raw:
+ * their wording is theirs, and a person in the app cannot act on it.
+ */
+export function messageForScheduleStatus(status: number, body: string): string {
+  const text = (body ?? '').toLowerCase();
+  if (text.includes('does not have valid meeting url')) return BOT_MESSAGES.scheduleNoLink;
+  if (text.includes('has ended')) return BOT_MESSAGES.scheduleEnded;
+  if (text.includes('is cancelled')) return BOT_MESSAGES.scheduleCancelled;
+  if (text.includes('calendar is not connected')) return BOT_MESSAGES.calendarDisconnected;
+  if (status === 429) return 'Gyan is booking a lot of notetakers just now. Please try again in a minute.';
+  return BOT_MESSAGES.scheduleFailed;
+}
+
+/**
+ * Which refusals are worth another go.
+ *
+ *   507 -- the event was moved to start within about five minutes; their guide says retry.
+ *   409 -- two requests touched the same deduplication key at once; their guide says retry with
+ *          backoff. This is a real case here, because one meeting can be turned on by two people.
+ *   429 -- rate limited.
+ */
+function retryableSchedule(status: number): boolean {
+  return status === 507 || status === 409 || status === 429 || status >= 500;
+}
+
+async function unscheduleBotForEvent(o: {
+  eventId: string;
+  apiKey: string;
+  fetcher?: typeof fetch;
+}): Promise<void> {
+  const go = o.fetcher ?? fetch;
+  let res: Response;
+  try {
+    res = await go(`${CALENDAR_BASE}/calendar-events/${encodeURIComponent(o.eventId)}/bot/`, {
+      method: 'DELETE',
+      headers: { Authorization: `Token ${o.apiKey}` },
+    });
+  } catch {
+    throw new ProviderError(BOT_MESSAGES.cancelFailed, true);
+  }
+  // Nothing booked, or the event is gone: both are the outcome being asked for.
+  if (!res.ok && res.status !== 404 && res.status !== 400) {
+    await logRefusal('cancelling a calendar bot', res);
+    throw new ProviderError(BOT_MESSAGES.cancelFailed, res.status >= 500);
+  }
+}
+
+/**
+ * A calendar webhook, checked and translated.
+ *
+ * The SAME signature scheme as a bot status event -- same headers, same secret, same raw-bytes
+ * rule -- so signatureMatches is reused unchanged and there is one place where that is got right.
+ * Only the body is shaped differently.
+ */
+async function verifyCalendarEvent(o: {
+  headers: Headers;
+  rawBody: string;
+  secret: string;
+  now?: Date;
+}): Promise<CalendarWebhookEvent | null> {
+  const id = o.headers.get('webhook-id') ?? o.headers.get('svix-id');
+  const timestamp = o.headers.get('webhook-timestamp') ?? o.headers.get('svix-timestamp');
+  const signature = o.headers.get('webhook-signature') ?? o.headers.get('svix-signature');
+  if (!id || !timestamp || !signature) return null;
+  if (!(await signatureMatches({ id, timestamp, signature, rawBody: o.rawBody, secret: o.secret, now: o.now }))) {
+    return null;
+  }
+  return readCalendarWebhook(o.rawBody);
+}
+
+/** Their two calendar event names, and nothing else. Anything unknown is dropped quietly. */
+export function readCalendarWebhook(rawBody: string): CalendarWebhookEvent {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    return { kind: 'ignore', why: 'not json' };
+  }
+  const body = parsed as { event?: unknown; data?: Record<string, unknown> } | null;
+  if (!body || typeof body.event !== 'string') return { kind: 'ignore', why: 'no event name' };
+  const data = body.data ?? {};
+  const externalId = typeof data.calendar_id === 'string' ? data.calendar_id : null;
+  if (!externalId) return { kind: 'ignore', why: 'no calendar id' };
+
+  if (body.event === 'calendar.sync_events') {
+    return {
+      kind: 'sync',
+      externalId,
+      // Their page calls it the moment everything before it is already known about. Re-reading
+      // from it rather than from the whole window is what keeps a sync cheap.
+      since: typeof data.last_updated_ts === 'string' ? data.last_updated_ts : null,
+    };
+  }
+  if (body.event === 'calendar.update') {
+    return { kind: 'calendar', externalId };
+  }
+  return { kind: 'ignore', why: `event ${body.event}` };
+}
+
+function readStatus(value: unknown): CalendarStatus {
+  if (value === 'connected' || value === 'connecting' || value === 'disconnected') return value;
+  // Anything else is treated as not working, which is the safe way round: a calendar Gyan is
+  // unsure about schedules nothing.
+  return 'disconnected';
+}
+
+/** One row of their events list, reduced to Gyan's own shape. Null when it is unusable. */
+export function readCalendarEvent(row: unknown): CalendarEvent | null {
+  const e = row as Record<string, unknown> | null;
+  if (!e || typeof e.id !== 'string' || e.id === '') return null;
+  if (typeof e.start_time !== 'string' || e.start_time === '') return null;
+
+  const meetingUrl = typeof e.meeting_url === 'string' && e.meeting_url !== '' ? e.meeting_url : null;
+  const fields = readEventFields(e.raw);
+
+  return {
+    id: e.id,
+    icalUid: typeof e.ical_uid === 'string' && e.ical_uid !== '' ? e.ical_uid : null,
+    // A meeting with no title is normal; "Untitled meeting" is better on a screen than a blank.
+    title: fields.title || 'Untitled meeting',
+    startsAt: e.start_time,
+    endsAt: typeof e.end_time === 'string' && e.end_time !== '' ? e.end_time : null,
+    meetingUrl,
+    // Worked out from the link with Gyan's own reader, NOT from their `meeting_platform` field.
+    // Their enum includes platforms Gyan cannot send a bot to, and the three it can are decided by
+    // docs/product-spec.md, not by a vendor.
+    platform: meetingUrl ? platformFor(meetingUrl) : null,
+    attendees: fields.attendees,
+    organizerEmail: fields.organizerEmail,
+    isDeleted: e.is_deleted === true || fields.cancelled,
+    bots: (Array.isArray(e.bots) ? e.bots : [])
+      .map((b) => {
+        const bot = b as Record<string, unknown>;
+        if (typeof bot.bot_id !== 'string') return null;
+        return {
+          externalId: bot.bot_id,
+          deduplicationKey:
+            typeof bot.deduplication_key === 'string' ? bot.deduplication_key : null,
+          startsAt: typeof bot.start_time === 'string' ? bot.start_time : null,
+        };
+      })
+      .filter((b): b is { externalId: string; deduplicationKey: string | null; startsAt: string | null } => b !== null),
+  };
+}
+
+/**
+ * The title, the attendees and the organiser, out of the calendar provider's OWN object.
+ *
+ * Their event schema has no field for any of the three; all of it is inside `raw`, which is
+ * Google's Event resource or Microsoft Graph's event resource depending on which was connected.
+ * The two name everything differently, so BOTH spellings are read:
+ *
+ *   title      Google `summary`           Microsoft `subject`
+ *   attendees  Google `attendees[].email` Microsoft `attendees[].emailAddress.address`
+ *   organiser  Google `organizer.email`   Microsoft `organizer.emailAddress.address`
+ *   cancelled  Google `status: cancelled` Microsoft `isCancelled: true`
+ *
+ * Google's own documentation warns that an attendee's `displayName` is not guaranteed, which is
+ * why the address is what everything is decided on and the name is only ever shown.
+ */
+export function readEventFields(raw: unknown): {
+  title: string;
+  attendees: { email: string; name: string | null }[];
+  organizerEmail: string | null;
+  cancelled: boolean;
+} {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const title =
+    (typeof r.summary === 'string' && r.summary) || (typeof r.subject === 'string' && r.subject) || '';
+
+  const attendees: { email: string; name: string | null }[] = [];
+  for (const one of Array.isArray(r.attendees) ? r.attendees : []) {
+    const a = one as Record<string, unknown>;
+    const google = typeof a.email === 'string' ? a.email : null;
+    const microsoft =
+      a.emailAddress && typeof (a.emailAddress as Record<string, unknown>).address === 'string'
+        ? ((a.emailAddress as Record<string, unknown>).address as string)
+        : null;
+    const email = (google ?? microsoft ?? '').trim().toLowerCase();
+    if (email === '') continue;
+    const name =
+      (typeof a.displayName === 'string' && a.displayName) ||
+      (a.emailAddress && typeof (a.emailAddress as Record<string, unknown>).name === 'string'
+        ? ((a.emailAddress as Record<string, unknown>).name as string)
+        : '') ||
+      '';
+    attendees.push({ email, name: name === '' ? null : name });
+  }
+
+  const org = (r.organizer ?? {}) as Record<string, unknown>;
+  const organizerEmail =
+    (typeof org.email === 'string' ? org.email : null) ??
+    (org.emailAddress && typeof (org.emailAddress as Record<string, unknown>).address === 'string'
+      ? ((org.emailAddress as Record<string, unknown>).address as string)
+      : null);
+
+  return {
+    title: title.trim(),
+    attendees,
+    organizerEmail: organizerEmail ? organizerEmail.trim().toLowerCase() : null,
+    cancelled: r.status === 'cancelled' || r.isCancelled === true,
+  };
+}
+
 export const provider: MeetingBotProvider = {
   name: NAME,
   usdPerHour: USD_PER_HOUR,
@@ -602,4 +1067,12 @@ export const provider: MeetingBotProvider = {
   verifyEvent,
   findAudio,
   deleteRecording,
+  connectCalendar,
+  retrieveCalendar,
+  deleteCalendar,
+  listCalendarEvents,
+  scheduleBotForEvent,
+  unscheduleBotForEvent,
+  verifyCalendarEvent,
 };
+

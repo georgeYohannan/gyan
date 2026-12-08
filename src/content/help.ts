@@ -898,12 +898,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-390.png'),
-        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage and Team; How Gyan works holds Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now. Signed in as test.a@example.com and a Log out button sit quietly at the bottom.',
+        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage, Team and Log out, which says Signed in as test.a@example.com underneath it; How Gyan works holds Integrations, Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now. Log out is the one row with no arrow, because it does something rather than opening a screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-1280.png'),
-        alt: 'The same Settings list on a wide web window, with the navigation as a sidebar down the left.',
+        alt: 'The same Settings list on a wide web window, with the navigation as a sidebar down the left. The sidebar ends in a footer holding the signed-in email address and a second Log out.',
       },
     ],
   },
@@ -1014,6 +1014,155 @@ export const HELP: Record<string, HelpEntry> = {
       },
     ],
   },
+  settingsIntegrations: {
+    id: 'settingsIntegrations',
+    title: 'Integrations',
+    sentences: [
+      'Connect Google Calendar or Outlook and Gyan can send a notetaker to meetings in your calendar.',
+      'Gyan can only read your calendar. It can never change, move or delete anything in it.',
+      'Nothing about a meeting is saved. Gyan reads the title, the time and who is invited each time you open the list, and keeps only which meetings you turned on.',
+      'By default nothing is recorded until you turn that meeting on yourself.',
+    ],
+    lists: [
+      {
+        heading: 'When Gyan joins by itself',
+        items: [
+          'Only meetings I turn on: nothing is recorded until you say so. This is the safest setting and the one you start with.',
+          'Meetings I organise: Gyan joins any meeting with a video link that you set up. Meetings other people invite you to are left alone.',
+          'Every meeting with a video link: Gyan joins them all, including ones other people set up.',
+          'The last two ask you to confirm a notice first, once. They record meetings you have not looked at one by one, so it is worth reading.',
+        ],
+      },
+      {
+        heading: 'Meetings to leave alone',
+        items: [
+          'Skip words: any meeting whose title contains one of your words is never joined. Capital letters make no difference.',
+          'Skip meetings with no outside guests: leaves alone the meetings where everybody invited has the same email ending as you.',
+          'Both of these only ever stop Gyan recording. Neither can make it record something.',
+          'Turning one meeting off in Upcoming meetings beats everything here.',
+        ],
+      },
+      {
+        heading: 'Disconnect',
+        items: [
+          'Removes Gyan\u2019s access to your calendar and deletes which meetings you had turned on.',
+          'Any notetaker already booked for a future meeting is cancelled.',
+          'Notes you have already made are kept.',
+        ],
+      },
+      {
+        heading: 'If Google says your calendar has disconnected',
+        items: [
+          'Google ends the connection after seven days while Gyan is still in testing with Google. Connecting again gives you another week.',
+          'This stops as soon as Gyan is published to production. It does not wait for Google to finish the review.',
+          'Outlook does not do this. An Outlook connection lasts until you disconnect it or change your password.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/integrations-390.png'),
+        alt: 'The Integrations page on a phone before anything is connected, with Connect Google Calendar and Connect Outlook buttons.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/integrations-1280.png'),
+        alt: 'The same Integrations page on a wide web window.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/integrations-connected-390.png'),
+        alt: 'The Integrations page with a Google Calendar account connected, showing the three auto-join rules, the skip words box and a Disconnect button.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/integrations-connected-1280.png'),
+        alt: 'The same connected Integrations page on a wide web window.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/integrations-consent-390.png'),
+        alt: 'The notice Gyan asks you to confirm before it joins meetings by itself, with five lines and a tick box.',
+      },
+    ],
+  },
+
+  upcoming: {
+    id: 'upcoming',
+    title: 'Upcoming meetings',
+    sentences: [
+      'Every meeting in your calendar that a notetaker could join, for the next four weeks.',
+      'Turn one on and Gyan joins it at the right time by itself. You do not have to be there.',
+      'Everybody in the meeting sees the notetaker by name, and it says in the chat that it is recording.',
+      'Turning a meeting off here always wins, even when one of your rules would have joined it.',
+    ],
+    lists: [
+      {
+        heading: 'What each meeting shows',
+        items: [
+          'When it is, which is how most people find the one they are looking for.',
+          'What it is called, and whether you set it up.',
+          'Which platform, and how many people are invited, including how many are from outside.',
+          'One line saying whether Gyan will record it, and why.',
+        ],
+      },
+      {
+        heading: 'Why a meeting might not be listed',
+        items: [
+          'It has no video link. Gyan only lists meetings a notetaker could actually join.',
+          'It is more than four weeks away.',
+          'It has already started. Gyan leaves a meeting under way exactly as it is.',
+          'It is not on your main calendar. Gyan reads one calendar, the main one on the account you connected.',
+        ],
+      },
+      {
+        heading: 'If the meeting moves or is cancelled',
+        items: [
+          'Move it and the notetaker moves with it. You do not have to do anything.',
+          'Cancel it and the notetaker is cancelled too.',
+          'If a notetaker is already in the call, open the note and press Stop recording.',
+        ],
+      },
+      {
+        heading: 'If a meeting says it is waiting',
+        items: [
+          'It means you turned it on and Gyan had no meeting bot hours left at that moment.',
+          'Your choice is kept. Gyan books the notetaker when your calendar next changes and there is room.',
+          'Press Try now to ask again straight away, after freeing up hours.',
+          'Turn the switch off if you have changed your mind. That always wins.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/upcoming-390.png'),
+        alt: 'The Upcoming meetings list on a phone, with three meetings and a Record switch on each.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/upcoming-1280.png'),
+        alt: 'The same Upcoming meetings list on a wide web window.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/upcoming-scheduled-390.png'),
+        alt: 'One meeting with its Record switch on, an orange left edge, and a Cancel the notetaker button.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/upcoming-scheduled-1280.png'),
+        alt: 'The same booked meeting on a wide web window.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/upcoming-empty-390.png'),
+        alt: 'The Upcoming meetings screen with no meetings to show, explaining that Gyan only lists meetings with a video link.',
+      },
+    ],
+  },
+
   settingsSecurity: {
     id: 'settingsSecurity',
     title: 'Security',
@@ -1136,12 +1285,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/signup-390.png'),
-        alt: 'The Sign up screen on a phone. Create your account is set large, with Free to start. You get 5 meetings a month under it, then one panel holding an Email box, a Password box, the line At least 12 characters, and a glowing blue Sign up button. Already have an account? Log in sits below.',
+        alt: 'The Sign up screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Create your account is set large under it, then Free to start. You get 5 meetings a month, then one panel holding an Email box, a Password box, the line At least 12 characters, and a glowing blue Sign up button. Already have an account? Log in sits below.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/signup-1280.png'),
-        alt: 'The same Sign up screen on a wide web window, with the panel and the glowing blue Sign up button laid out wider.',
+        alt: 'The same Sign up screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
       },
     ],
   },
@@ -1158,12 +1307,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-390.png'),
-        alt: 'The Log in screen on a phone. Welcome back is set large, with Log in to see your notes under it, then one panel holding an Email box, a Password box and a glowing blue Log in button. New to Gyan? Sign up sits below.',
+        alt: 'The Log in screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Welcome back is set large under it, then Log in to see your notes, then one panel holding an Email box, a Password box and a glowing blue Log in button. New to Gyan? Sign up sits below.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-1280.png'),
-        alt: 'The same Log in screen on a wide web window, with the panel and the glowing blue Log in button laid out wider.',
+        alt: 'The same Log in screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
       },
     ],
   },

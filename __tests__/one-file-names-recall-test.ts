@@ -85,6 +85,17 @@ describe('the provider layer is real, not decoration', () => {
       /leave_call/,
       /automatic_leave/,
       /media_shortcuts/,
+      // The calendar half (prompt 15). Same rule: the paths, the version and the service's own
+      // words for the two calendar platforms stay in the one file, or the swap stops being one
+      // edit the day somebody copies a URL into a screen.
+      /api\/v2\/calendar/i,
+      /calendar-events/,
+      /google_calendar/,
+      /microsoft_outlook/,
+      /deduplication_key/,
+      /oauth_refresh_token/,
+      /last_updated_ts/,
+      /calendar\.sync_events/,
     ];
     const offenders: string[] = [];
     for (const file of files) {

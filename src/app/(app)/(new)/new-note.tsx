@@ -16,6 +16,7 @@ import { TextField } from '@/components/ui/text-field';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { canExtractAudio, extractAudio, readDuration } from '@/lib/audio-extract';
 import { canRecordMeeting, unavailableReason } from '@/lib/browser-capture';
+import { getCalendar } from '@/lib/calendar';
 import { getBotSettings, getMeetingMinutesAllowed } from '@/lib/meeting-bot';
 import { getPlanAndUsage, type PlanAndUsage } from '@/lib/plans';
 import {
@@ -59,6 +60,11 @@ export default function NewNoteScreen() {
   /** The plan, for the bot hours line. Only asked for because the bot card needs it. */
   const [plan, setPlan] = useState<PlanAndUsage>();
   /**
+   * Whether a calendar is connected, which is the only reason the Upcoming meetings card
+   * appears at all. A card leading to an empty screen is worse than no card.
+   */
+  const [hasCalendar, setHasCalendar] = useState(false);
+  /**
    * The longest one note may be, in minutes, from the plans table.
    *
    * Undefined means either "no limit on this plan" or "could not ask", and both let an upload
@@ -74,6 +80,11 @@ export default function NewNoteScreen() {
       () => setBotEnabled(false),
     );
     getPlanAndUsage().then(setPlan, () => undefined);
+    // A failure here hides the card, which is the safe way to be wrong.
+    getCalendar().then(
+      (c) => setHasCalendar(!!c),
+      () => setHasCalendar(false),
+    );
     getMeetingMinutesAllowed().then(setMaxMinutes, () => undefined);
   }, []);
 
@@ -250,6 +261,18 @@ export default function NewNoteScreen() {
           disabledLabel={!botEnabled ? 'Coming soon' : undefined}
           onPress={botEnabled ? () => router.push('/meeting-link') : undefined}
         />
+        {/* Only once a calendar is connected (prompt 15). It is not dimmed when there is no
+            calendar, it is absent: a card that leads to an empty screen tells somebody to do
+            something and then does not help them do it. Connecting one is on Settings >
+            Integrations, which is where the explanation already lives. */}
+        {botEnabled && hasCalendar ? (
+          <ChoiceCard
+            testID="new-note-upcoming"
+            title="Upcoming meetings"
+            description="Choose which meetings in your calendar Gyan joins."
+            onPress={() => router.push('/upcoming')}
+          />
+        ) : null}
       </Section>
 
       {mode === 'upload' && !limitReached ? (

@@ -675,8 +675,13 @@ begin
   end if;
 
   -- An event for a bot id we have never heard of finds nothing, rather than guessing.
-  if public.bot_note_for_event('recall', 'bot-ext-1') = note_a
-     and public.bot_note_for_event('recall', 'who-is-this') is null then
+  --
+  -- Written as a SET since prompt 15: bot_note_for_event used to return one uuid and now returns
+  -- every note that bot feeds, because one bot can be shared by two accounts in the same call.
+  -- The old form, `... = note_a and ... is null`, now fails with "argument of AND must not return
+  -- a set" -- which is exactly the kind of breakage this file exists to catch.
+  if (select array_agg(x) from public.bot_note_for_event('recall', 'bot-ext-1') as x) = array[note_a]
+     and not exists (select 1 from public.bot_note_for_event('recall', 'who-is-this')) then
     raise notice 'PASS: an event is matched by the bot id, and an unknown id matches nothing';
   else
     raise notice 'FAIL: event matching is wrong';
@@ -1290,6 +1295,646 @@ begin
     end if;
   exception when sqlstate 'P0001' then
     raise notice 'FAIL: retranscribe refuses a browser recording';
+  end;
+end $$;
+reset role;
+
+-- ===========================================================================
+-- CONNECTING A CALENDAR (prompt 15)
+-- ===========================================================================
+
+\echo '--- 24. the calendar: the switch, the consent, and whose calendar it is (prompt 15) ---'
+
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  b_account uuid := (select id from public.accounts where owner_id = 'bbbbbbbb-0000-4000-8000-000000000002');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  other uuid := 'bbbbbbbb-0000-4000-8000-000000000002';
+  cal_a uuid;
+  cal_b uuid;
+  note uuid := 'cccccccc-0000-4000-8000-00000000d001';
+  started record;
+  pro_plan uuid := (select id from public.plans where name = 'Pro');
+begin
+  -- Section 19 owns the daily caps and has already turned them. This section books several bots
+  -- on one account on one day to test the CALENDAR, and on Pro a single live bot reserves three
+  -- hours against a two-hour cap -- so the second booking would be refused for a reason that has
+  -- nothing to do with what is being checked here. The cap is lifted for this section and put
+  -- back at the end of it, and the day's existing spend is cleared with it.
+  delete from public.ai_usage where kind = 'bot';
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('joining', 'waiting', 'recording');
+  update public.security_settings
+  set bot_hours_per_day_account = null, bot_hours_per_day_service = null
+  where kind = 'meeting_bot';
+
+  -- A calendar belongs to a PERSON. Two people can each connect one, even on one account.
+  cal_a := public.connect_calendar(a_account, person, 'google', 'cal-ext-a', 'Sam@Example.com');
+  if (select connected_email from public.calendar_connections where id = cal_a) = 'sam@example.com' then
+    raise notice 'PASS: a calendar connects, and the address is stored lowercased';
+  else
+    raise notice 'FAIL: the connected address was stored as %',
+      (select connected_email from public.calendar_connections where id = cal_a);
+  end if;
+
+  -- Connecting the same service again REPLACES the row rather than making a second one.
+  perform public.connect_calendar(a_account, person, 'google', 'cal-ext-a2', 'sam@example.com');
+  if (select count(*) from public.calendar_connections where user_id = person) = 1 then
+    raise notice 'PASS: connecting again replaces the connection instead of stacking up';
+  else
+    raise notice 'FAIL: % connections exist for one person',
+      (select count(*) from public.calendar_connections where user_id = person);
+  end if;
+
+  -- Somebody who is not on the account cannot have a calendar attached to it.
+  begin
+    perform public.connect_calendar(a_account, other, 'google', 'cal-ext-x', 'b@example.com');
+    raise notice 'FAIL: a calendar was attached to an account the person is not on';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a calendar cannot be attached to somebody else''s account';
+  end;
+
+  -- THERE IS NO COLUMN FOR A REFRESH TOKEN, and that is the whole promise of storing nothing.
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'calendar_connections'
+      and column_name in ('refresh_token', 'oauth_refresh_token', 'access_token', 'token')
+  ) then
+    raise notice 'PASS: there is no column anywhere for a calendar token';
+  else
+    raise notice 'FAIL: calendar_connections has somewhere to put a token';
+  end if;
+
+  -- And no column for anything about a meeting but the one timestamp the purge needs.
+  if (select array_agg(column_name::text order by column_name)
+      from information_schema.columns
+      where table_schema = 'public' and table_name = 'calendar_choices')
+     = array['connection_id', 'created_at', 'decision', 'event_external_id', 'ical_uid', 'starts_at'] then
+    raise notice 'PASS: a choice stores six things, and none of them is a title or an attendee';
+  else
+    raise notice 'FAIL: calendar_choices holds %',
+      (select array_agg(column_name::text order by column_name) from information_schema.columns
+       where table_schema = 'public' and table_name = 'calendar_choices');
+  end if;
+
+  -- ---------------------------------------------------------------------
+  -- A BROAD RULE CANNOT BE SET WITHOUT THE CONSENT. The database keeps this
+  -- rule, not the app, so an old client cannot switch one on.
+  -- ---------------------------------------------------------------------
+  begin
+    perform public.save_calendar_rules_for(person, 'any_link', '{}'::text[], false, null, null);
+    raise notice 'FAIL: a broad auto-join rule was set with no consent';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a broad auto-join rule is refused without the consent';
+  end;
+
+  -- The safe rule needs no consent, which is what makes it the one you start on.
+  perform public.save_calendar_rules_for(person, 'chosen', array['Private', '  '], false, null, null);
+  if (select rule from public.calendar_connections where user_id = person) = 'chosen'
+     and (select skip_words from public.calendar_connections where user_id = person) = array['private'] then
+    raise notice 'PASS: the safe rule saves with no consent, and skip words are tidied up';
+  else
+    raise notice 'FAIL: the safe rule saved as % with words %',
+      (select rule from public.calendar_connections where user_id = person),
+      (select skip_words from public.calendar_connections where user_id = person);
+  end if;
+
+  -- With the consent, the broad rule is allowed.
+  perform public.save_calendar_rules_for(person, 'any_link', '{}'::text[], true, 'a1', 'a1-hash');
+  if (select rule from public.calendar_connections where user_id = person) = 'any_link'
+     and (select consented_at from public.calendar_connections where user_id = person) is not null then
+    raise notice 'PASS: with the consent, a broad rule is allowed, and the moment is stored';
+  else
+    raise notice 'FAIL: the broad rule did not take';
+  end if;
+
+  -- AND SAVING AGAIN WITHOUT REPEATING THE CONSENT MUST NOT WIPE IT. Getting this wrong would
+  -- make the notice reappear after every single save.
+  perform public.save_calendar_rules_for(person, 'organizer', '{}'::text[], true, null, null);
+  if (select consent_version from public.calendar_connections where user_id = person) = 'a1' then
+    raise notice 'PASS: saving again keeps the consent that was already given';
+  else
+    raise notice 'FAIL: saving again threw the consent away';
+  end if;
+
+  -- ---------------------------------------------------------------------
+  -- THE SWITCH. It is off for this account's calendar until somebody turns
+  -- it on by hand, and with it off nothing can be scheduled.
+  -- ---------------------------------------------------------------------
+  delete from public.integrations where account_id = a_account and kind = 'meeting_bot';
+  if (select bot_enabled from public.calendar_for_user(person)) = false then
+    raise notice 'PASS: with no switch row, the calendar reports the bot as off';
+  else
+    raise notice 'FAIL: the calendar thinks the bot is on with no switch row';
+  end if;
+
+  begin
+    perform public.start_calendar_bot_note(note, (select id from public.calendar_connections where user_id = person),
+      'recall', 'meet', 'https://meet.google.com/abc-defg-hij', 'event-1', 'key-1', 'A meeting');
+    raise notice 'FAIL: a calendar scheduled a bot with the switch off';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: THE SWITCH OFF BLOCKS A CALENDAR BOT, in the database';
+  end;
+
+  -- Turn it on, and give the account hours, the way the founder does in the dashboard.
+  insert into public.integrations (account_id, kind, settings)
+  values (a_account, 'meeting_bot', '{"enabled": true, "bot_name": null}'::jsonb)
+  on conflict (account_id, kind) do update set settings = excluded.settings;
+  update public.accounts set plan_id = pro_plan where id = a_account;
+  delete from public.usage where account_id = a_account;
+
+  select * into started from public.start_calendar_bot_note(
+    note, (select id from public.calendar_connections where user_id = person),
+    'recall', 'meet', 'https://meet.google.com/abc-defg-hij', 'event-1', 'key-1', 'A meeting') as t;
+  if started.bot_name is not null then
+    raise notice 'PASS: with the switch on, a calendar meeting books a bot';
+  else
+    raise notice 'FAIL: the bot has no name';
+  end if;
+
+  -- THE CONSENT IS COPIED ONTO THE BOT'S OWN ROW, so no recording exists without one behind it.
+  if (select consent_version from public.meeting_bots where meeting_id = note) = 'a1'
+     and (select consent_text_hash from public.meeting_bots where meeting_id = note) = 'a1-hash' then
+    raise notice 'PASS: the auto-join consent is written onto the bot''s own row';
+  else
+    raise notice 'FAIL: the bot row carries consent %',
+      (select consent_version from public.meeting_bots where meeting_id = note);
+  end if;
+
+  -- And a connection with NO consent cannot book one, whatever else is true.
+  update public.calendar_connections set consent_version = null, consent_text_hash = null
+  where user_id = person;
+  begin
+    perform public.start_calendar_bot_note('cccccccc-0000-4000-8000-00000000d002'::uuid,
+      (select id from public.calendar_connections where user_id = person),
+      'recall', 'meet', 'https://meet.google.com/abc-defg-hij', 'event-2', 'key-2', 'Another');
+    raise notice 'FAIL: a bot was booked with no consent on the connection';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: A CALENDAR BOT CANNOT EXIST WITHOUT A CONSENT BEHIND IT';
+  end;
+  update public.calendar_connections set consent_version = 'a1', consent_text_hash = 'a1-hash'
+  where user_id = person;
+
+  -- ---------------------------------------------------------------------
+  -- One bot, several notes (the price of one notetaker per meeting).
+  -- ---------------------------------------------------------------------
+  cal_b := public.connect_calendar(b_account, other, 'microsoft', 'cal-ext-b', 'b@other.test');
+  insert into public.integrations (account_id, kind, settings)
+  values (b_account, 'meeting_bot', '{"enabled": true, "bot_name": null}'::jsonb)
+  on conflict (account_id, kind) do update set settings = excluded.settings;
+  update public.accounts set plan_id = pro_plan where id = b_account;
+  update public.calendar_connections set consent_version = 'a1', consent_text_hash = 'a1-hash'
+  where id = cal_b;
+
+  perform public.start_calendar_bot_note('cccccccc-0000-4000-8000-00000000d003'::uuid, cal_b,
+    'recall', 'meet', 'https://meet.google.com/abc-defg-hij', 'event-b', 'key-1', 'Same call');
+
+  -- The same provider id on BOTH notes, which the old unique index would have refused.
+  perform public.attach_bot(note, 'bot-shared');
+  perform public.attach_bot('cccccccc-0000-4000-8000-00000000d003'::uuid, 'bot-shared');
+  if (select count(*) from public.bot_note_for_event('recall', 'bot-shared')) = 2 then
+    raise notice 'PASS: ONE BOT CAN FEED TWO NOTES, on two different accounts';
+  else
+    raise notice 'FAIL: a shared bot found % notes',
+      (select count(*) from public.bot_note_for_event('recall', 'bot-shared'));
+  end if;
+
+  -- ---------------------------------------------------------------------
+  -- CANCEL, CHANGE YOUR MIND, TURN IT ON AGAIN. People do this constantly.
+  -- ---------------------------------------------------------------------
+  -- Cancelling marks the note failed but leaves the calendar and the event on the row, as the
+  -- history of what happened. If the "one live bot per meeting" index counted that dead row, the
+  -- second go would be refused with a duplicate key.
+  perform public.fail_bot(note, 'You cancelled the notetaker for this meeting.');
+  begin
+    perform public.start_calendar_bot_note('cccccccc-0000-4000-8000-00000000d004'::uuid,
+      (select id from public.calendar_connections where user_id = person),
+      'recall', 'meet', 'https://meet.google.com/abc-defg-hij', 'event-1', 'key-1b', 'Again');
+    raise notice 'PASS: a cancelled meeting can be turned back on';
+  exception when others then
+    raise notice 'FAIL: turning a cancelled meeting back on was refused (%)', sqlerrm;
+  end;
+
+  -- But two LIVE bots for one meeting are still refused, which is what the index is for.
+  begin
+    perform public.start_calendar_bot_note('cccccccc-0000-4000-8000-00000000d005'::uuid,
+      (select id from public.calendar_connections where user_id = person),
+      'recall', 'meet', 'https://meet.google.com/abc-defg-hij', 'event-1', 'key-1c', 'Third');
+    raise notice 'FAIL: one meeting got two live notetakers';
+  exception when unique_violation then
+    raise notice 'PASS: one meeting cannot have two live notetakers';
+  end;
+
+  -- ---------------------------------------------------------------------
+  -- Old choices are swept up.
+  -- ---------------------------------------------------------------------
+  perform public.set_calendar_choice_for((select id from public.calendar_connections where user_id = person),
+    'event-old', null, 'on', pg_catalog.now() - interval '3 days');
+  perform public.set_calendar_choice_for((select id from public.calendar_connections where user_id = person),
+    'event-soon', null, 'on', pg_catalog.now() + interval '1 day');
+  perform public.purge_calendar_choices();
+  if (select count(*) from public.calendar_choices
+      where connection_id = (select id from public.calendar_connections where user_id = person)) = 1 then
+    raise notice 'PASS: a choice about a meeting that has passed is swept up, and a future one is kept';
+  else
+    raise notice 'FAIL: the purge left % rows',
+      (select count(*) from public.calendar_choices);
+  end if;
+
+  -- Disconnecting takes the choices with it.
+  perform public.disconnect_calendar(person, (select id from public.calendar_connections where user_id = person));
+  if not exists (select 1 from public.calendar_connections where user_id = person)
+     and not exists (select 1 from public.calendar_choices) then
+    raise notice 'PASS: disconnecting deletes the connection AND every choice under it';
+  else
+    raise notice 'FAIL: something survived the disconnect';
+  end if;
+
+  -- And nobody can disconnect somebody else's.
+  begin
+    perform public.disconnect_calendar(person, cal_b);
+    raise notice 'FAIL: one person disconnected another person''s calendar';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: nobody can disconnect a calendar that is not theirs';
+  end;
+
+  -- The caps go back exactly as they were, so nothing after this section runs without them.
+  update public.security_settings
+  set bot_hours_per_day_account = 2, bot_hours_per_day_service = 6
+  where kind = 'meeting_bot';
+end $$;
+reset role;
+
+\echo '--- 25. a calendar is read by its owner and by nobody else (prompt 15) ---'
+
+-- Narrower than every other read rule in Gyan on purpose: notes are shared across an account
+-- because that is the product, but which mailbox a colleague connected is not.
+-- `request.jwt.claim.sub`, which is what the auth.uid() stand-in in 01-supabase-stand-ins.sql
+-- really reads. The JSON `request.jwt.claims` form does nothing here and made both halves of
+-- this check meaningless.
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+select case
+  when (select count(*) from public.calendar_connections) = 1
+    then 'PASS: B can read B''s own calendar connection'
+  else 'FAIL: B sees ' || (select count(*) from public.calendar_connections) || ' connections'
+end;
+reset role; reset request.jwt.claim.sub;
+
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+select case
+  when (select count(*) from public.calendar_connections) = 0
+    then 'PASS: A cannot see B''s calendar connection at all'
+  else 'FAIL: A sees ' || (select count(*) from public.calendar_connections) || ' of B''s connections'
+end;
+reset role; reset request.jwt.claim.sub;
+
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+
+-- And the app cannot reach any of the doors that spend money or act for somebody else.
+do $$
+declare
+  blocked text[] := array[
+    'connect_calendar', 'calendar_for_event', 'calendar_for_user', 'calendar_choices_for',
+    'set_calendar_status', 'disconnect_calendar', 'bot_note_for_calendar_event',
+    'bot_notes_for_calendar_events',
+    'update_calendar_bot', 'set_calendar_choice_for', 'save_calendar_rules_for',
+    'bot_enabled_for_user', 'start_calendar_bot_note', 'purge_calendar_choices'
+  ];
+  one text;
+  open_doors text[] := '{}';
+begin
+  foreach one in array blocked loop
+    if exists (
+      select 1 from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = one
+        and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+    ) then
+      open_doors := open_doors || one;
+    end if;
+  end loop;
+  if open_doors = '{}'::text[] then
+    raise notice 'PASS: the app can reach none of the fourteen server-only calendar doors';
+  else
+    raise notice 'FAIL: the app can reach %', open_doors;
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+\echo '--- 26. bot hours: reserve what a meeting costs, not what the plan allows (prompt 15.1) ---'
+
+-- THE CAPS ARE NOT LIFTED IN THIS SECTION. Raising them out of the way is exactly the shortcut
+-- that let the bug through the first time: section 24 turned both daily caps off so it could test
+-- the calendar, and so nothing ever noticed that one booking for next Tuesday used up today's
+-- two hours, or that a thirty-minute meeting was holding three hours of a ten-hour allowance.
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  pro_plan uuid := (select id from public.plans where name = 'Pro');
+  conn uuid;
+  note uuid;
+  reserved integer;
+  booked integer := 0;
+  n integer;
+  released integer;
+  stale_note uuid := 'cccccccc-0000-4000-8000-00000000e001';
+  live_note  uuid := 'cccccccc-0000-4000-8000-00000000e002';
+  booked_note uuid;
+  tomorrow timestamptz := pg_catalog.now() + interval '1 day';
+begin
+  -- A clean slate for this account's spending, and the real caps put back exactly as the
+  -- migration seeds them: 10 hours a month on Pro, 2 hours a day, 3 hours the longest meeting.
+  delete from public.ai_usage where kind = 'bot';
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  update public.security_settings
+  set bot_hours_per_day_account = 2, bot_hours_per_day_service = 6
+  where kind = 'meeting_bot';
+  insert into public.integrations (account_id, kind, settings)
+  values (a_account, 'meeting_bot', '{"enabled": true, "bot_name": null}'::jsonb)
+  on conflict (account_id, kind) do update set settings = excluded.settings;
+  update public.accounts set plan_id = pro_plan where id = a_account;
+  delete from public.usage where account_id = a_account;
+
+  conn := public.connect_calendar(a_account, person, 'google', 'cal-hours-a', 'sam@example.com');
+  perform public.save_calendar_rules_for(person, 'chosen', '{}'::text[], false, 'a1', 'a1-hash');
+
+  -- -------------------------------------------------------------------------
+  -- A thirty-minute meeting is not a three-hour meeting.
+  -- -------------------------------------------------------------------------
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-30', 'key-30', 'Half an hour',
+    tomorrow, 30);
+  select reserved_minutes into reserved from public.meeting_bots where meeting_id = note;
+  if reserved = 60 then
+    raise notice 'PASS: a 30 minute meeting reserves 1 hour, not the plan''s 3';
+  else
+    raise notice 'FAIL: a 30 minute meeting reserved % minutes', reserved;
+  end if;
+
+  -- And the note does not claim to be joining a call that is a day away.
+  if (select status from public.meetings where id = note) = 'scheduled'
+     and (select phase from public.meeting_bots where meeting_id = note) = 'scheduled' then
+    raise notice 'PASS: a meeting tomorrow is Scheduled, not Joining';
+  else
+    raise notice 'FAIL: a meeting tomorrow is %', (select status from public.meetings where id = note);
+  end if;
+
+  -- A meeting longer than the plan allows is still capped by the plan.
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-long', 'key-long', 'All afternoon',
+    tomorrow, 300);
+  select reserved_minutes into reserved from public.meeting_bots where meeting_id = note;
+  if reserved = 180 then
+    raise notice 'PASS: a 5 hour meeting reserves the plan''s 3 hours and no more';
+  else
+    raise notice 'FAIL: a 5 hour meeting reserved % minutes', reserved;
+  end if;
+
+  -- A calendar that gives no end time falls back to the old number rather than guessing low.
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-noend', 'key-noend', 'No end time',
+    tomorrow, null);
+  select reserved_minutes into reserved from public.meeting_bots where meeting_id = note;
+  if reserved = 180 then
+    raise notice 'PASS: a meeting with no end time reserves the plan maximum, as it always did';
+  else
+    raise notice 'FAIL: a meeting with no end time reserved % minutes', reserved;
+  end if;
+
+  -- A bot sent from a pasted link is untouched by any of this.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where account_id = a_account and phase in ('scheduled', 'joining', 'waiting', 'recording');
+  note := gen_random_uuid();
+  perform public.start_bot_note(note, a_account, person, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'v1', 'hash-1');
+  if (select reserved_minutes from public.meeting_bots where meeting_id = note) is null
+     and (select status from public.meetings where id = note) = 'joining' then
+    raise notice 'PASS: a pasted link still reserves what it always did, and still says Joining';
+  else
+    raise notice 'FAIL: a pasted link booking changed behaviour';
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- TODAY'S CAP IS ABOUT TODAY.
+  -- -------------------------------------------------------------------------
+  -- The daily cap is 2 hours. Three one-hour meetings on a day next week spend nothing today, so
+  -- all three must be allowed. Before this fix the second one was refused.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where account_id = a_account and phase in ('scheduled', 'joining', 'waiting', 'recording');
+  booked := 0;
+  for n in 1..3 loop
+    begin
+      note := gen_random_uuid();
+      perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+        'https://meet.google.com/abc-defg-hij', 'ev-week-' || n, 'key-week-' || n, 'Next week',
+        pg_catalog.now() + interval '7 days', 30);
+      booked := booked + 1;
+    exception when sqlstate 'P0001' then
+      null;
+    end;
+  end loop;
+  if booked = 3 then
+    raise notice 'PASS: three meetings on a day next week all book, although today''s cap is 2 hours';
+  else
+    raise notice 'FAIL: only % of 3 meetings for next week could be booked', booked;
+  end if;
+
+  -- But the cap still bites for what is happening TODAY. A pasted-link bot has no meeting time,
+  -- so it is spending now: two of them fill the two hours and the third is refused.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where account_id = a_account and phase in ('scheduled', 'joining', 'waiting', 'recording');
+  booked := 0;
+  for n in 1..3 loop
+    begin
+      note := gen_random_uuid();
+      perform public.start_bot_note(note, a_account, person, 'recall', 'meet',
+        'https://meet.google.com/abc-defg-hij', 'v1', 'hash-1');
+      booked := booked + 1;
+    exception when sqlstate 'P0001' then
+      null;
+    end;
+  end loop;
+  if booked = 1 then
+    raise notice 'PASS: the daily cap still refuses a third bot sent right now';
+  else
+    raise notice 'FAIL: % bots were sent today against a 2 hour cap', booked;
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- THE MONTH STILL HOLDS. Ten hours is ten hours.
+  -- -------------------------------------------------------------------------
+  -- Ten half-hour meetings, each on its own day, each reserving an hour. All ten fit. The
+  -- eleventh must be refused -- otherwise the day-by-day view above would be a way of booking a
+  -- year's worth of meetings in one afternoon.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+  booked := 0;
+  for n in 1..11 loop
+    begin
+      note := gen_random_uuid();
+      perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+        'https://meet.google.com/abc-defg-hij', 'ev-month-' || n, 'key-month-' || n, 'A meeting',
+        pg_catalog.now() + (n || ' days')::interval, 30);
+      booked := booked + 1;
+    exception when sqlstate 'P0001' then
+      null;
+    end;
+  end loop;
+  if booked = 10 then
+    raise notice 'PASS: ten 30 minute meetings fit a 10 hour month, and the eleventh is refused';
+  else
+    raise notice 'FAIL: % of 11 half-hour meetings were booked against a 10 hour month', booked;
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- NOTHING HOLDS BUDGET FOR EVER.
+  -- -------------------------------------------------------------------------
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+
+  -- One bot abandoned in 'joining' a week ago, and one really recording a meeting that started
+  -- ten minutes ago. Exactly one of them should be let go.
+  insert into public.meetings (id, account_id, created_by, title, source, status)
+  values (stale_note, a_account, person, 'Abandoned', 'bot', 'joining'),
+         (live_note, a_account, person, 'In progress', 'bot', 'recording');
+  insert into public.meeting_bots
+    (meeting_id, account_id, requested_by, provider, platform, meeting_url, bot_name,
+     phase, phase_rank, consent_version, consent_text_hash, max_minutes, scheduled_start, created_at)
+  values
+    (stale_note, a_account, person, 'recall', 'meet', 'https://meet.google.com/abc-defg-hij',
+     'gyan', 'joining', 0, 'v1', 'hash-1', 180, pg_catalog.now() - interval '7 days',
+     pg_catalog.now() - interval '7 days'),
+    (live_note, a_account, person, 'recall', 'meet', 'https://meet.google.com/abc-defg-hij',
+     'gyan', 'recording', 2, 'v1', 'hash-1', 180, pg_catalog.now() - interval '10 minutes',
+     pg_catalog.now() - interval '10 minutes');
+
+  released := public.release_stale_bots();
+  if (select phase from public.meeting_bots where meeting_id = stale_note) = 'failed'
+     and (select phase from public.meeting_bots where meeting_id = live_note) = 'recording' then
+    raise notice 'PASS: a bot abandoned last week is released, and one recording now is left alone';
+  else
+    raise notice 'FAIL: the sweep left % and %',
+      (select phase from public.meeting_bots where meeting_id = stale_note),
+      (select phase from public.meeting_bots where meeting_id = live_note);
+  end if;
+
+  -- And the note says what happened, rather than looking busy for ever.
+  if (select status from public.meetings where id = stale_note) = 'failed'
+     and (select error_message from public.meetings where id = stale_note) is not null then
+    raise notice 'PASS: the abandoned note is marked failed, with a reason a person can read';
+  else
+    raise notice 'FAIL: the abandoned note is %', (select status from public.meetings where id = stale_note);
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- AND THE HOURS REALLY COME BACK.
+  -- -------------------------------------------------------------------------
+  -- private.bot_hours_used is shut to everybody, including this script, which is the point of it
+  -- -- so the proof is behaviour, not arithmetic. Ten abandoned bookings from last week hold the
+  -- whole month. The eleventh must go through anyway, because the sweep runs inside the booking.
+  -- That is exactly what happens to a person: they try again and it works.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+
+  for n in 1..10 loop
+    note := gen_random_uuid();
+    insert into public.meetings (id, account_id, created_by, title, source, status)
+    values (note, a_account, person, 'Abandoned', 'bot', 'joining');
+    insert into public.meeting_bots
+      (meeting_id, account_id, requested_by, provider, platform, meeting_url, bot_name,
+       phase, phase_rank, consent_version, consent_text_hash, max_minutes, scheduled_start, created_at)
+    values
+      (note, a_account, person, 'recall', 'meet', 'https://meet.google.com/abc-defg-hij',
+       'gyan', 'joining', 0, 'v1', 'hash-1', 60, pg_catalog.now() - interval '7 days',
+       pg_catalog.now() - interval '7 days');
+  end loop;
+
+  begin
+    note := gen_random_uuid();
+    perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-after', 'key-after', 'After the sweep',
+      tomorrow, 30);
+    raise notice 'PASS: a month full of abandoned bookings no longer blocks a new one';
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: abandoned bookings still hold the whole allowance';
+  end;
+
+  -- -------------------------------------------------------------------------
+  -- A SCHEDULED BOOKING CAN STILL START.
+  -- -------------------------------------------------------------------------
+  -- 'scheduled' and 'joining' share a rank, so without the extra clause in record_bot_phase the
+  -- out-of-order guard would refuse the first real event and a booking could never begin.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+  note := gen_random_uuid();
+  perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+    'https://meet.google.com/abc-defg-hij', 'ev-start', 'key-start', 'Monday',
+    tomorrow, 30);
+  perform public.record_bot_phase(note, 'joining');
+  if (select status from public.meetings where id = note) = 'joining'
+     and (select phase from public.meeting_bots where meeting_id = note) = 'joining' then
+    raise notice 'PASS: a scheduled booking really starts when the bot sets off';
+  else
+    raise notice 'FAIL: a scheduled booking stuck at %', (select status from public.meetings where id = note);
+  end if;
+
+  perform public.record_bot_phase(note, 'waiting');
+  perform public.record_bot_phase(note, 'joining');
+  if (select phase from public.meeting_bots where meeting_id = note) = 'waiting' then
+    raise notice 'PASS: a repeated joining event still cannot drag a bot backwards';
+  else
+    raise notice 'FAIL: the bot went back to %', (select phase from public.meeting_bots where meeting_id = note);
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- CANCELLING GIVES THE HOURS BACK AT ONCE.
+  -- -------------------------------------------------------------------------
+  -- Again proved by what a person can do next, not by reading a number. Fill the month, watch
+  -- the next one be refused, cancel one, and watch it go through.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+  note := null;
+  for n in 1..10 loop
+    booked_note := gen_random_uuid();
+    perform public.start_calendar_bot_note(booked_note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-full-' || n, 'key-full-' || n, 'A meeting',
+      pg_catalog.now() + (n || ' days')::interval, 30);
+  end loop;
+
+  begin
+    note := gen_random_uuid();
+    perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-over', 'key-over', 'One too many',
+      tomorrow, 30);
+    raise notice 'FAIL: an eleventh hour was booked against a ten hour month';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: the month is full, and Gyan says so';
+  end;
+
+  perform public.fail_bot(booked_note, 'You cancelled the notetaker for this meeting.');
+  begin
+    note := gen_random_uuid();
+    perform public.start_calendar_bot_note(note, conn, 'recall', 'meet',
+      'https://meet.google.com/abc-defg-hij', 'ev-again', 'key-again', 'Room again',
+      tomorrow, 30);
+    raise notice 'PASS: cancelling one booking makes room for another at once';
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: cancelling a booking did not give its hours back';
   end;
 end $$;
 reset role;

@@ -6,6 +6,11 @@ This tab has 3 parts: the database tables, the steps a note goes through, and th
 
 A "meeting" is 1 note. An "account" is the paying workspace that owns notes and seats.
 
+**This list was out of step until 2026-12-03 and is now complete.** It listed `chunks`, which has
+never been created, and it was missing eight tables that exist. `__tests__/migrations-test.ts`
+asserts the exact list of tables the migrations create, so if this table and the code ever drift
+apart again, that test is what says so.
+
 | Table | Holds | Key columns |
 | --- | --- | --- |
 | profiles | 1 row per person | id (same as login id), display_name, preferred_language, is_admin (default false) |
@@ -20,11 +25,21 @@ A "meeting" is 1 note. An "account" is the paying workspace that owns notes and 
 | action_items | To-dos | id, meeting_id, text, owner_name, due_text, start_ms, done |
 | mind_maps | Topic tree | id, meeting_id, language, tree |
 | translations | Saved translations | id, meeting_id, kind (transcript, summary, action_items, or chat_message), source_id, language, content, created_at. Unique on kind, source_id, language |
-| chunks | Searchable pieces of transcript | id, meeting_id, account_id, start_ms, end_ms, text, embedding (vector) |
+| ~~chunks~~ | **Never created.** It waits on the embedding model being chosen (see Open decisions). Search is done with Postgres text search on `meetings.search_tsv` instead | — |
 | chat_threads | Side chat conversations | id, account_id, user_id, meeting_id (empty means all notes), created_at |
 | chat_messages | Messages in a thread | id, thread_id, role (user or assistant), content, language, sources, created_at |
-| integrations | Slack, Teams, and email settings | id, account_id, kind, settings, created_at. Unique on account_id, kind. Keep any token encrypted. Recap emails use kind `recap_email`, with settings `{ to_owner, to_members, auto_send }`. Missing means the safe default: the owner only, and no automatic sending |
+| integrations | Slack, Teams, email and feature settings | id, account_id, kind, settings, created_at. Unique on account_id, kind. Keep any token encrypted. Recap emails use kind `recap_email`, with settings `{ to_owner, to_members, auto_send }`. The meeting bot switch uses kind `meeting_bot`, with settings `{ enabled, bot_name }`; **a missing row means OFF**, and `save_meeting_bot_settings` cannot write `enabled` whatever it is handed, so turning it on happens in the Supabase dashboard and nowhere else. Missing means the safe default in both cases |
 | ai_usage | Cost tracking for the admin page | id, account_id, meeting_id, kind, provider, units, cost, created_at |
+| meeting_bots | One row per note that came from a meeting bot. Added in prompt 14 | meeting_id (same as the note), account_id, requested_by, provider, external_id, platform (zoom, meet or teams), meeting_url (**emptied the moment recording starts**), bot_name, phase (joining, waiting, recording, processing, ready, failed), phase_rank, failure_reason, consent_version, consent_text_hash, consented_at, max_minutes, joined_at, recording_started_at, ended_at, recording_seconds, media_deleted_at. Prompt 15 added calendar_connection_id, calendar_event_id and shared_bot_key, all empty for a bot sent by pasting a link. Prompt 15.1 added the phase `scheduled` (a meeting that has not happened yet), `reserved_minutes` (what this booking expects to use, as against `max_minutes`, which is the hard stop that makes a bot leave a runaway call) and `scheduled_start` (when the meeting is due; a time, not calendar content). Both new columns are empty for a bot sent by pasting a link, which keeps exactly its old behaviour |
+| browser_recordings | One row per meeting recorded from the browser with no bot. Added in prompt 14.6 | meeting_id, account_id, recorded_by, consent_version, consent_text_hash, consented_at, parts_uploaded, seconds_recorded, last_part_at, mime_type, max_minutes, finished_at, finished_reason (stopped, limit or interrupted) |
+| calendar_connections | One row per PERSON per calendar service. Added in prompt 15 | id, account_id, user_id, provider (google or microsoft), external_id (the bot service's id for the calendar), connected_email, status (connecting, connected or disconnected), rule (chosen, organizer or any_link), skip_words, skip_without_outside_guests, consent_version, consent_text_hash, consented_at. Unique on user_id, provider. **Not a row on `integrations`**, which is unique on (account_id, kind) and so holds one row per ACCOUNT: a calendar belongs to a person, and two people on one account must be able to have one each. **There is no column for a refresh token and there never will be** |
+| calendar_choices | Which single meetings the person turned on or off. Added in prompt 15 | connection_id, event_external_id, ical_uid, decision (on or off), starts_at. Primary key on connection_id, event_external_id. **This is the ONLY thing Gyan stores about a meeting.** No title, no attendee, no meeting URL. `starts_at` is there for one reason: so `purge_calendar_choices` can delete the row a day after the meeting has passed |
+| audit_log | What has happened on an account. Append-only, even for the project's own secret key. Added in prompt 11 | id, account_id, actor_user_id, action, target_type, target_id, meeting_id, detail, created_at. Deliberately **no foreign keys**, and it never holds the words of a meeting. Actions: sign_in, note_view, note_export, note_share, note_delete, settings_change, team_change, account_delete, retention_delete, consent_accept, two_factor_on, two_factor_off, data_export, and (prompt 15) calendar_connect and calendar_disconnect |
+| consent_records | The once-per-person sign-in notice | user_id, version. Unique on the pair, so agreeing twice changes nothing. A statement about ONE meeting goes on `meeting_bots` or `browser_recordings` instead, which is why those carry their own consent columns |
+| security_settings | Every rate limit and safety cap, one row per kind | kind, and the numbers for it. Includes bot_hours_per_day_account (2) and bot_hours_per_day_service (6). Since 2026-12-04 both count a booking on the day its **meeting** is, not the day somebody pressed the switch |
+| account_privacy | How long notes are kept, what emails may carry, and the automatic sign-out time | account_id, retention_days, email_summaries, inactivity_minutes |
+| rate_limits | The counters behind those limits. Server only, with no read rule at all | — |
+| export_log | One row per copy of somebody's data that was built | account_id, user_id, path, created_at |
 | email_log | One row per email Gyan tried to send | id, account_id, meeting_id, kind, recipient_user_id, recipient_email, language, translated, result (sent or failed), provider_id, error_message, sent_by (empty for an automatic send), auto, created_at |
 
 The search column on chunks needs a vector size. The size depends on which embedding model you pick, and notes can be in any language, so pick a multilingual one. This is an open decision. Ask Claude Code to check the current docs before creating the column.
@@ -68,6 +83,22 @@ it has three steps of its own, and from step 2 onward it is indistinguishable fr
   `<account id>/<note id>/meeting.mp3`, and the service is asked to delete its own copy. The cost
   of the bot goes into `ai_usage` as `kind = 'bot'`, in minutes, in the same step. The note becomes
   `queued`, which is where an upload starts, and step 2 below carries on unchanged.
+
+**A calendar note (built in prompt 15) is a bot note with somebody else deciding when.** It has no
+steps of its own: a rule or a switch in Upcoming meetings decides, `start_calendar_bot_note` writes
+the note and the `meeting_bots` row in the one step that checks the switch, the monthly meetings,
+the bot hours and both daily caps, and from step 0b onward it is the list above exactly. Two things
+are different and only two: the consent comes from the calendar connection rather than from a box
+somebody has just ticked, because a rule joins meetings nobody looked at one by one; and the bot may
+be **shared**, so one recording can feed several notes on different accounts (see docs/decisions.md,
+2026-12-03). Nothing about the meeting is stored but the note's own title and its start time.
+
+**One more difference, added 2026-12-04:** a meeting more than ten minutes away starts at
+`scheduled` rather than `joining`, and step 0b's first event is what moves it on. `scheduled` is
+the only status no screen polls, because nothing is happening: a booking can sit there for weeks.
+It also reserves only `reserved_minutes` of the account's bot hours rather than the plan's longest
+allowed meeting, and anything still unfinished long after its meeting is released by
+`public.release_stale_bots()`, which runs inside the next booking.
 
 **No transcript is ever bought from the bot service.** Deepgram does that job and is already paid
 for, so the request deliberately asks for audio only.

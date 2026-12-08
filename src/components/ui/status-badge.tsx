@@ -18,8 +18,14 @@ import { Body } from './body';
  * "Getting the recording" is the stretch after a call has ended, while the bot service puts the
  * audio together and hands it over. It was shown as "Recording" until 2026-11-30, which told
  * somebody their finished call was still being recorded.
+ *
+ * "Scheduled" comes first because it happens first, and is the only one that can sit still for
+ * days: a meeting in the calendar that has been turned on but has not started. Added 2026-12-04,
+ * when a booking made on Thursday for Monday was showing as "Joining" the whole weekend, with
+ * Home asking it for news every few seconds. Nothing is happening yet, and the word now says so.
  */
 export const STATUSES = [
+  'Scheduled',
   'Uploading',
   'Joining',
   'In waiting room',
@@ -34,6 +40,9 @@ export const STATUSES = [
 export type Status = (typeof STATUSES)[number];
 
 const look: Record<Status, { fill: string; border: string; text: 'text' | 'link' | 'success' | 'danger' }> = {
+  // Nothing is happening yet, so it gets the quiet body colour rather than the blue the working
+  // states use. No new colour is invented, so nothing new has to be checked for contrast.
+  Scheduled: { fill: Colors.glass, border: Colors.glassBorder, text: 'text' },
   Uploading: { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   // A bot's three states reuse the quiet glass look the other working states already have, so
   // nothing new is invented and no new colour has to be checked for contrast.
@@ -55,6 +64,10 @@ const look: Record<Status, { fill: string; border: string; text: 'text' | 'link'
  * strip on a note row -- which was fine while it held four words and became a trap the moment
  * prompt 14 added three more. One copy means a fix reaches every one of them at once, which is
  * the same argument _shared/guard.ts makes about the server's checks.
+ *
+ * 'Scheduled' is LEFT OUT ON PURPOSE, and it is the only word in STATUSES that is. A booking for
+ * next Monday is not work in progress; adding it here would have Home asking the server for news
+ * about it, every few seconds, all weekend.
  */
 export const WORKING_STATUSES: readonly Status[] = [
   'Uploading',

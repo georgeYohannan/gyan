@@ -1,7 +1,9 @@
 import { Tabs, TabList, TabTrigger, TabSlot, type TabTriggerSlotProps } from 'expo-router/ui';
+import { useState } from 'react';
 import { Pressable, type PressableProps, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Logo } from '@/components/ui/logo';
 import {
   Colors,
   FontFamily,
@@ -12,6 +14,7 @@ import {
   TabBarHeight,
   WideBreakpoint,
 } from '@/constants/theme';
+import { useAuth } from '@/lib/auth';
 
 /**
  * Getting around on the web: a bar along the bottom on a phone-sized window, a sidebar down
@@ -83,21 +86,91 @@ function Sidebar() {
         paddingTop: Spacing.four,
         gap: Spacing.one,
       }}>
-      <Text
-        style={{
-          fontFamily: FontFamily.heading,
-          fontSize: 22,
-          color: Colors.heading,
-          marginLeft: Spacing.three,
-          marginBottom: Spacing.four,
-        }}>
-        gyan
-      </Text>
+      <View style={{ marginLeft: Spacing.three, marginBottom: Spacing.four }}>
+        <Logo size={28} nameSize={22} withName />
+      </View>
       {PLACES.map((p) => (
         <TabTrigger key={p.name} name={p.name} asChild>
           <SideItem testID={p.testID}>{p.label}</SideItem>
         </TabTrigger>
       ))}
+
+      <AccountFooter />
+    </View>
+  );
+}
+
+/**
+ * Who you are, and the way out, at the bottom of the sidebar.
+ *
+ * This is where people look for it on a web app, and it was not there: the only way out of
+ * Gyan was a quiet button under seven rows of Settings, which the founder could not find at
+ * all. `marginTop: 'auto'` is what pins it to the bottom of the column rather than letting it
+ * sit under the last nav item.
+ *
+ * Deliberately NOT a tab, so it carries no selected state and no brand-blue marker -- it is
+ * not one of the five places, and dressing it as one would make the sidebar lie about where
+ * you are. On a narrow window there is no sidebar, so Settings is the way out there; the row
+ * on that screen is the one both widths share.
+ */
+function AccountFooter() {
+  const { session, signOut } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const email = session?.user?.email ?? '';
+
+  async function logOut() {
+    setBusy(true);
+    await signOut();
+    setBusy(false);
+  }
+
+  return (
+    <View
+      style={{
+        marginTop: 'auto',
+        paddingTop: Spacing.three,
+        paddingBottom: Spacing.four,
+        borderTopWidth: 1,
+        borderTopColor: Colors.glassBorder,
+        gap: Spacing.one,
+      }}>
+      {email ? (
+        <Text
+          numberOfLines={1}
+          style={{
+            fontFamily: FontFamily.body,
+            fontSize: 13,
+            color: Colors.textSecondary,
+            // Lines up with the nav labels above, which start past a 3pt marker and its gap.
+            paddingLeft: Spacing.three + 3 + Spacing.three,
+            paddingRight: Spacing.three,
+          }}>
+          {email}
+        </Text>
+      ) : null}
+      <Pressable
+        testID="nav-log-out"
+        accessibilityRole="button"
+        accessibilityLabel="Log out"
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        onPress={logOut}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: Spacing.three,
+          minHeight: MinTouchTarget,
+          paddingHorizontal: Spacing.three,
+          borderRadius: Radius.pill,
+          backgroundColor: pressed ? Colors.glass : 'transparent',
+        })}>
+        {/* The same empty 3pt column the nav items reserve for their selected marker, so the
+            label starts where theirs do. This row never fills it: it is not a destination. */}
+        <View style={{ width: 3 }} />
+        <Text style={{ fontFamily: FontFamily.body, fontSize: 15, color: Colors.textSecondary }}>
+          {busy ? 'Logging out…' : 'Log out'}
+        </Text>
+      </Pressable>
     </View>
   );
 }

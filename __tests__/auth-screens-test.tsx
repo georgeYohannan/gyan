@@ -95,3 +95,54 @@ describe('Log in screen', () => {
     expect(await screen.findByText(/do not match/)).toBeTruthy();
   });
 });
+
+/**
+ * The front door, looked at as a page rather than as a form.
+ *
+ * These two screens are the only ones a logged-out visitor can reach, so they carry the one
+ * job no other screen has: saying whose app this is and what it does. That was missing -- the
+ * founder opened the deployed app and found no logo anywhere -- so it is pinned here.
+ */
+describe('The logged-out front door', () => {
+  test.each([
+    ['log in', <LogInScreen />],
+    ['sign up', <SignUpScreen />],
+  ])('%s says whose app this is and what it does', async (_name, element) => {
+    await render(element);
+    expect(screen.getByText('gyan')).toBeTruthy();
+    expect(screen.getByText('Records your conversations and writes them up.')).toBeTruthy();
+  });
+
+  test('the column is narrow and centred, not pinned to a corner', async () => {
+    // At the full 800 the form sat top-left in a large empty page, which is what made the
+    // screen look unfinished. `flexGrow` rather than `flex` so a short window scrolls instead
+    // of squashing the fields.
+    const { toJSON } = await render(<LogInScreen />);
+    const tree = JSON.stringify(toJSON());
+    expect(tree).toContain('"maxWidth":440');
+    expect(tree).toContain('"justifyContent":"center"');
+    expect(tree).toContain('"flexGrow":1');
+  });
+
+  test('only the blue button glows, so the screen keeps one focal point', async () => {
+    // Counting the word boxShadow does not work: Reanimated renders the button's style twice.
+    // What matters is WHICH surfaces glow -- the brand-blue button, and nothing made of glass.
+    const glowing: Record<string, unknown>[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== 'object') return;
+      const n = node as { props?: { style?: unknown }; children?: unknown };
+      const styles = [n.props?.style].flat(3).filter(Boolean) as Record<string, unknown>[];
+      const flat = Object.assign({}, ...styles) as Record<string, unknown>;
+      if (flat.boxShadow) glowing.push(flat);
+      walk(n.children);
+    };
+    const { toJSON } = await render(<LogInScreen />);
+    walk(toJSON());
+
+    expect(glowing.length).toBeGreaterThan(0);
+    for (const style of glowing) {
+      expect(style.backgroundColor).toEqual('#0066FF');
+    }
+  });
+});

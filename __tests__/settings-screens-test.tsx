@@ -177,9 +177,21 @@ describe('the Settings list', () => {
     await act(async () => {
       render(<SettingsScreen />);
     });
-    await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Log out' })));
+    // Log out is a row among the account rows now, not a button in the page footer, so its
+    // accessible name carries the account it would be leaving: "Log out. Signed in as ...".
+    await act(async () => fireEvent.press(screen.getByTestId('settings-log-out')));
     expect(mockSignOut).toHaveBeenCalled();
     expect(await screen.findByText('We could not reach the internet.')).toBeTruthy();
+  });
+
+  test('Log out sits with the account rows and names the account', async () => {
+    await act(async () => {
+      render(<SettingsScreen />);
+    });
+    const row = screen.getByTestId('settings-log-out');
+    // A row that does something, not a door: no "link" role and no chevron promising a screen.
+    expect(row.props.accessibilityRole).toEqual('button');
+    expect(screen.getByText(/^Signed in as /)).toBeTruthy();
   });
 });
 

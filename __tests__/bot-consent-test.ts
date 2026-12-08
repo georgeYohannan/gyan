@@ -26,6 +26,12 @@ import {
   BROWSER_CONSENT_TITLE,
   BROWSER_CONSENT_VERSION,
   TELL_THE_MEETING_SENTENCE,
+  AUTO_JOIN_CONSENT_LINES,
+  AUTO_JOIN_CONSENT_NOT_TICKED,
+  AUTO_JOIN_CONSENT_TICK,
+  AUTO_JOIN_CONSENT_TITLE,
+  AUTO_JOIN_CONSENT_VERSION,
+  autoJoinConsentFingerprint,
   botChatNotice as appNotice,
   botConsentFingerprint,
   browserConsentFingerprint,
@@ -35,6 +41,8 @@ import {
   BROWSER_CONSENT_VERSION as serverBrowserVersion,
 } from '../supabase/functions/join-recording/settings';
 import {
+  AUTO_JOIN_CONSENT_HASH as serverAutoJoinHash,
+  AUTO_JOIN_CONSENT_VERSION as serverAutoJoinVersion,
   BOT_CONSENT_HASH as serverHash,
   BOT_CONSENT_VERSION as serverVersion,
   botChatNotice as serverNotice,
@@ -312,5 +320,96 @@ describe('the one file holds both, and says so', () => {
   test('and the file explains why it is still called bot-consent', () => {
     const file = fs.readFileSync(path.join(root, 'src/content/bot-consent.ts'), 'utf8');
     expect(file).toContain('still called bot-consent.ts');
+  });
+});
+
+describe('what the person confirms before Gyan joins meetings by itself', () => {
+  // This is the wording for the thing docs/decisions.md spent a dated entry refusing on
+  // 2026-11-21, and that the founder reversed on 2026-12-03. These lines are the only place in
+  // Gyan where the reversal is said out loud to the person it affects.
+
+  test('it is asked ONCE, so it has to say what is being given up', () => {
+    expect(AUTO_JOIN_CONSENT_LINES).toHaveLength(5);
+    // The first line is the part people do not think about until it happens.
+    expect(AUTO_JOIN_CONSENT_LINES[0]).toContain('not looked at one by one');
+    expect(AUTO_JOIN_CONSENT_LINES[0]).toContain('forgotten');
+  });
+
+  test('both brakes are named before the person needs them', () => {
+    const all = AUTO_JOIN_CONSENT_LINES.join(' ');
+    // Turning one meeting off has to beat the rule, and the person has to know it does.
+    expect(all).toContain('Turn a meeting off');
+    expect(all).toContain('skip list');
+  });
+
+  test('it says everybody in the call will see the notetaker', () => {
+    // CLAUDE.md hard rule 8: never record or join without a clear notice for the people in it.
+    const all = AUTO_JOIN_CONSENT_LINES.join(' ');
+    expect(all).toContain('Everybody in the call will see');
+    expect(all).toContain('meeting chat');
+    expect(all).toContain('Nothing is recorded in secret');
+  });
+
+  test('only the LAST line is something the person undertakes', () => {
+    // The first four are facts, the same structure the browser wording uses. A promise the
+    // person cannot keep is worse than a fact they did not know.
+    expect(AUTO_JOIN_CONSENT_LINES[4]).toMatch(/^I /);
+    for (const line of AUTO_JOIN_CONSENT_LINES.slice(0, 4)) {
+      expect(line).not.toMatch(/^I /);
+    }
+  });
+
+  test('every line is a short, plain sentence', () => {
+    for (const line of AUTO_JOIN_CONSENT_LINES) {
+      expect(line.length).toBeLessThan(200);
+      expect(line.trim()).toBe(line);
+      expect(line).toMatch(/[.!]$/);
+    }
+  });
+
+  test('there is a heading, a tick and a refusal, and the tick names the count', () => {
+    expect(AUTO_JOIN_CONSENT_TITLE).toBe('Before Gyan joins by itself');
+    expect(AUTO_JOIN_CONSENT_TICK).toContain('five');
+    expect(AUTO_JOIN_CONSENT_NOT_TICKED).toContain('Tick the box');
+  });
+});
+
+describe('the app and the server agree on the auto-join wording', () => {
+  test('the version matches', () => {
+    expect(serverAutoJoinVersion).toBe(AUTO_JOIN_CONSENT_VERSION);
+  });
+
+  test('AND SO DOES THE FINGERPRINT OF THE EXACT WORDS', () => {
+    // The server mirrors this as a plain string because it cannot import from the app. Change
+    // the words and forget this, and a calendar rule would refuse to schedule anything -- so
+    // this test is what turns silent breakage into a loud failure before it ships.
+    expect(serverAutoJoinHash).toBe(autoJoinConsentFingerprint());
+  });
+
+  test('all THREE kinds of consent are told apart, and none can stand in for another', () => {
+    const versions = [BOT_CONSENT_VERSION, BROWSER_CONSENT_VERSION, AUTO_JOIN_CONSENT_VERSION];
+    expect(new Set(versions).size).toBe(3);
+    const prints = [botConsentFingerprint(), browserConsentFingerprint(), autoJoinConsentFingerprint()];
+    expect(new Set(prints).size).toBe(3);
+  });
+
+  test('the fingerprint changes when the lines change', () => {
+    const changed = autoJoinConsentFingerprint([
+      ...AUTO_JOIN_CONSENT_LINES.slice(1),
+      'Something else.',
+    ]);
+    expect(changed).not.toBe(autoJoinConsentFingerprint());
+  });
+
+  test('the version is in the fingerprint, so raising one moves the other', () => {
+    expect(autoJoinConsentFingerprint()).toContain(AUTO_JOIN_CONSENT_VERSION);
+  });
+
+  test('the DRAFT marker covers the auto-join wording too', () => {
+    const file = fs.readFileSync(path.join(root, 'src/content/bot-consent.ts'), 'utf8');
+    expect(file).toContain('AUTO_JOIN_CONSENT_LINES');
+    // The reversal is recorded where the words are, not only in a decisions file.
+    expect(file).toContain('2026-11-21');
+    expect(file).toContain('2026-12-03');
   });
 });
