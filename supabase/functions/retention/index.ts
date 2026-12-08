@@ -77,6 +77,16 @@ Deno.serve(async (req) => {
       if (error) throw new Error('run_retention_failed');
     }
 
+    // --- on/off rows for meetings that are over ------------------------------------------
+    // calendar_choices.starts_at exists so these can be found. The SQL deletes a row a day
+    // after that time. A dry run must not: called with nothing, this function changes nothing.
+    let choicesPurged = 0;
+    if (reallyDelete) {
+      const { data: purged, error: purgeError } = await admin.rpc('purge_calendar_choices');
+      if (purgeError) throw new Error('purge_calendar_choices_failed');
+      choicesPurged = typeof purged === 'number' ? purged : 0;
+    }
+
     // --- bots that never finished ---------------------------------------------------------
     // A bot stuck in 'joining' holds its hours against the account's monthly allowance for ever.
     // The booking path sweeps these too, and that is the one that matters -- you only notice a
@@ -105,6 +115,7 @@ Deno.serve(async (req) => {
       exports_due: exports.length,
       exports_deleted: reallyDelete ? exports.length : 0,
       bots_released: released,
+      choices_purged: choicesPurged,
     });
   } catch (e) {
     // The KIND of problem only. Never a path, a note or anybody's words.
