@@ -71,7 +71,7 @@ export const ZOOM_ROW: RawPlatformRow = {
   key: 'zoom',
   label: 'Zoom',
   enabled: true,
-  maturity: 'beta',
+  maturity: 'tested',
   sort_order: 30,
   hosts: [
     { match: 'exact', value: 'zoom.us' },
@@ -167,4 +167,19 @@ export const PLATFORM_ROWS: RawPlatformRow[] = [
 /** The same five with one of them switched off, for the "the founder turned it off" cases. */
 export function rowsWithOff(key: string): RawPlatformRow[] {
   return PLATFORM_ROWS.map((row) => (row.key === key ? { ...row, enabled: false } : row));
+}
+
+/**
+ * The same five with one of them back on Beta.
+ *
+ * EVERY REAL PLATFORM IS TESTED since 2026-12-09, when the founder held a real meeting on the
+ * last of the five. That is good news and it quietly took a whole path out of the tests: the grey
+ * badge, and the line saying nobody has tried this one against a real call.
+ *
+ * That path is not dead. It is what the NEXT platform will show on the day it is added, and a
+ * thing nothing exercises is a thing that stops working without anybody noticing. So the tests
+ * keep a made-up Beta row rather than letting the case disappear.
+ */
+export function rowsWithBeta(key: string): RawPlatformRow[] {
+  return PLATFORM_ROWS.map((row) => (row.key === key ? { ...row, maturity: 'beta' } : row));
 }

@@ -24,6 +24,7 @@
  */
 import { expect, test } from '@playwright/test';
 
+import { rowsWithBeta } from '../__mocks__/platform-rows';
 import { gotoApp, installFakes, noteRow, PLAN_PRO, signIn } from './fixtures/fake-api';
 import { byId, DESKTOP, expectNoSideScroll, PHONE } from './fixtures/nav';
 
@@ -177,16 +178,16 @@ test('each platform says whether anybody has really tested it', async ({ page })
   await signIn(page);
   await gotoApp(page, '/meeting-link');
 
-  // Four of the five have joined a real call: Google Meet and Teams in prompt 14, Webex and GoTo
-  // on 2026-12-09, when the founder held a real meeting on each and got a note back. Zoom has
-  // not, and the badge says so rather than letting somebody find out in a client call. Nothing
-  // moves to Tested until the founder says they tested it.
+  // All five have joined a real call: Google Meet and Teams in prompt 14, then Webex, GoTo and
+  // finally Zoom on 2026-12-09, when the founder held a real meeting on each and got a note back
+  // from every one. Nothing moves to Tested until the founder says they tested it, which is why
+  // this took from prompt 14 to here.
   for (const [link, word] of [
     ['https://meet.google.com/abc-defg-hij', 'Tested'],
     ['https://teams.live.com/meet/9312345678901', 'Tested'],
     [WEBEX, 'Tested'],
     [GOTO, 'Tested'],
-    ['https://zoom.us/j/1234567890', 'Beta'],
+    ['https://zoom.us/j/1234567890', 'Tested'],
   ] as const) {
     await byId(page, 'meeting-link-url').fill(link);
     await expect(byId(page, 'meeting-link-maturity')).toHaveText(word);
@@ -194,17 +195,24 @@ test('each platform says whether anybody has really tested it', async ({ page })
 });
 
 test('Beta says it in words as well, not only as a badge', async ({ page }) => {
-  await installFakes(page, ON);
+  // NO REAL PLATFORM IS BETA ANY MORE, since the founder tested the last of the five on
+  // 2026-12-09. That is good news that quietly takes a whole path out of the tests -- so this
+  // one uses a made-up Beta row instead of letting the case disappear. It is what the NEXT
+  // platform somebody adds will show on its first day, and a thing nothing exercises is a thing
+  // that stops working without anybody noticing.
+  await installFakes(page, { ...ON, platforms: rowsWithBeta('zoom') });
   await signIn(page);
   await gotoApp(page, '/meeting-link');
 
-  // Zoom, since 2026-12-09: the last platform nobody has held a real meeting on.
   await byId(page, 'meeting-link-url').fill('https://zoom.us/j/1234567890');
+  await expect(byId(page, 'meeting-link-maturity')).toHaveText('Beta');
   await expect(byId(page, 'meeting-link-maturity-note')).toContainText(
     'Nobody has tested Gyan against a real call on this one yet',
   );
 
+  // And the platforms beside it in the same table are unaffected: a Tested one says nothing.
   await byId(page, 'meeting-link-url').fill('https://meet.google.com/abc-defg-hij');
+  await expect(byId(page, 'meeting-link-maturity')).toHaveText('Tested');
   await expect(byId(page, 'meeting-link-maturity-note')).toBeHidden();
 });
 

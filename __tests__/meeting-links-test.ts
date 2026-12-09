@@ -18,7 +18,13 @@
 import fs from 'fs';
 import path from 'path';
 
-import { GOTO_ROW, PLATFORM_ROWS, rowsWithOff, WEBEX_ROW } from '../__mocks__/platform-rows';
+import {
+  GOTO_ROW,
+  PLATFORM_ROWS,
+  rowsWithBeta,
+  rowsWithOff,
+  WEBEX_ROW,
+} from '../__mocks__/platform-rows';
 import * as server from '../supabase/functions/_shared/meeting-bot/platforms';
 import * as app from '@/lib/meeting-links';
 
@@ -336,10 +342,19 @@ describe('the test rows are the rows the database really has', () => {
     expect(maturity).toBe(row.maturity);
   });
 
-  test('only Zoom is still Beta, and it is Beta because nobody has tested it', () => {
-    // 2026-12-09: the founder held a real meeting on Google Meet, Teams, Webex and GoTo and got a
-    // note from each. Zoom was not among the four, so Zoom does not get the badge.
-    expect(rows.filter((r) => r.maturity === 'beta').map((r) => r.key)).toEqual(['zoom']);
+  test('EVERY platform has joined a real call, so none of them says Beta', () => {
+    // 2026-12-09: the founder held a real meeting on all five and got a note back from each.
+    // Zoom was the last and had been Beta the longest -- docs/product-spec.md feature 10 said
+    // "Zoom is untested against a real call" from prompt 14 until that day.
+    expect(rows.filter((r) => r.maturity === 'beta')).toEqual([]);
+  });
+
+  test('and the Beta word still works, for whichever platform comes next', () => {
+    // The case that just stopped happening in real life. It has to go on working: it is what the
+    // next platform added will show on its first day.
+    const beta = app.readPlatforms(rowsWithBeta('zoom'));
+    expect(beta.find((p) => p.key === 'zoom')?.maturity).toBe('beta');
+    expect(beta.filter((p) => p.maturity === 'tested')).toHaveLength(4);
   });
 
   // EVERY WORD, not only the name. An earlier version of this file checked the label and the

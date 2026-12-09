@@ -391,7 +391,20 @@
   this was Gyan refusing to get one out of somebody's call when they asked. The db-check now
   turns that handle for all four live phases and for a finished bot.
 
-- **2026-12-09: Webex and GoTo Meeting are Tested. Zoom is not.** The founder held a real meeting
+- **2026-12-09 (later the same day): Zoom is Tested too, so no platform is Beta any more.** The
+  founder tested Zoom after the other four, and it worked. That completes the set: all five
+  platforms have had a real meeting held on them, a notetaker sent to it, and a note with a
+  transcript come back. Zoom had been Beta the longest — `docs/product-spec.md` feature 10 said
+  "Zoom is untested against a real call" from prompt 14 until this day.
+
+  **The Beta path is kept alive on purpose.** No real row uses it now, which quietly removes a
+  whole case from the tests: the grey badge and the line saying nobody has tried this one. That
+  is exactly what the next platform will show on its first day, so `rowsWithBeta` makes a row up
+  and both the Jest tests and the browser scripts go on exercising it. A thing nothing exercises
+  is a thing that stops working without anybody noticing.
+
+- **2026-12-09: Webex and GoTo Meeting are Tested. Zoom is not.** *(Superseded the same day by
+  the entry above, when Zoom was tested as well. Kept because the reasoning is still the rule.)* The founder held a real meeting
   on Google Meet, Microsoft Teams, Webex and GoTo Meeting, sent a notetaker to each, and got a
   note back from every one. That is the only thing that moves a platform off Beta — not a passing
   test, not a careful reading of the vendor's pages, and not the fact that we shipped it. Four of

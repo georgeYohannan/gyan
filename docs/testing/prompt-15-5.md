@@ -6,15 +6,13 @@ can switch one off yourself if it starts misbehaving.
 
 This checklist walks you through setting it up and testing it. Follow it in order.
 
-**Done, on 2026-12-09.** You held a real meeting on Google Meet, Microsoft Teams, Webex and GoTo
-Meeting and got a note back from every one. Webex and GoTo now say **Tested** in the app, which
-is a word only you can hand out.
+**Done, on 2026-12-09. All five.** You held a real meeting on Google Meet, Microsoft Teams,
+Webex, GoTo Meeting and Zoom, sent a notetaker to each, and got a note back from every one. All
+five now say **Tested** in the app — a word only you can hand out, and one Zoom had been waiting
+for since prompt 14.
 
-**Zoom is the one left.** It was not among the four, so it still says **Beta**. It is also the
-platform with the most left to go wrong — the only one where recording needs the host to answer
-a prompt inside about sixty seconds. Part 5 is where you would test it.
-
-The rest of this page is kept as the record of what was set up and what to do if it breaks.
+The rest of this page is kept as the record of what was set up, and as the thing to reach for
+when something breaks. The troubleshooting table at the bottom is the useful part.
 
 ---
 
@@ -151,8 +149,8 @@ Nothing else. No new secret, no new vendor account, no new permission.
    ```
 
    The screen should say **Gyan joins your Webex call as gyan Notetaker (...)** with a green
-   **Tested** badge beside it, since 2026-12-09. Paste a Zoom link to see the other one: a grey
-   **Beta** badge and a line saying nobody has tested it against a real call yet.
+   **Tested** badge beside it, since 2026-12-09. Every platform says Tested now; the grey
+   **Beta** badge is what a newly added platform would show until you had tested it.
 
 10. Under that, there should be a short list headed **Worth knowing about Webex**, with three
    lines: a PIN or password stops it, webinars stop it, and speaker names can come back missing.
@@ -189,8 +187,7 @@ Nothing else. No new secret, no new vendor account, no new permission.
 
     (Slack huddles are not a mistake or an oversight. The bot service has no huddle bot at all.)
 
-13. Paste a Google Meet link and check it still says **Tested**, not Beta. Four of the five say
-    Tested now; only Zoom says Beta.
+13. Paste a Google Meet link and check it still says **Tested**, not Beta. All five say Tested.
 
 ---
 
@@ -248,11 +245,12 @@ refuses it too — so it is not just the screen being polite.
 
 ## Part 5 — The real test, with real meetings (about 30 minutes)
 
-> **Done on 2026-12-09 for Webex and GoTo Meeting. Both passed, and both are Tested now.**
-> What is written below is kept because Zoom has still never been tested against a real call, and
-> these are the steps for doing it. Use a plain Zoom meeting link — the `/j/` kind — not a
-> webinar registration link. Watch for the moment the note says **In the call**: that is Zoom
-> asking you to allow recording, and you have about a minute to answer it.
+> **Done on 2026-12-09, on all five platforms. Every one passed.**
+> What is written below is kept as the recipe, for the next platform that gets added or the next
+> time something needs checking against a real call. One thing worth remembering from the Zoom
+> run: use a plain meeting link — the `/j/` kind — not a webinar registration link, and watch
+> for the moment the note says **In the call**. That is Zoom asking you to allow recording, and
+> you have about a minute to answer it.
 
 This is the part that decides whether Webex and GoTo move from **Beta** to **Tested**. Nothing I
 can run will decide it. **Do not skip it, and do not let me mark anything Tested until you have

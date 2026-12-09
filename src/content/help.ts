@@ -447,7 +447,8 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Every platform shows one of these two words next to its name when you paste a link.',
           'Tested: Gyan has joined a real call on that platform and the notes arrived.',
-          'Beta: nobody has tested it against a real call yet. It may not work. Google Meet, Microsoft Teams, Webex and GoTo Meeting are Tested, all four against real meetings on 2026-12-09. Zoom is still Beta.',
+          'Beta: nobody has tested it against a real call yet. It may not work.',
+          'All five platforms are Tested. A real meeting was held on each one, with a notetaker sent to it and a note coming back.',
           'A platform only becomes Tested after a real meeting on it has worked.',
         ],
       },
