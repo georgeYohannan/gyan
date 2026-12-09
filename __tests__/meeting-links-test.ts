@@ -301,8 +301,45 @@ describe('the test rows are the rows the database really has', () => {
   // `check (platform in ('zoom', 'meet', 'teams'))`, which would match first.
   const seeds = sql.slice(sql.indexOf('insert into public.meeting_platforms'));
 
-  test.each(rows)('$key is seeded with the same label and maturity', (row) => {
-    expect(seeds).toContain(`('${row.key}', '${row.label}', true, '${row.maturity}', `);
+  test.each(rows)('$key is seeded with the same label', (row) => {
+    expect(seeds).toContain(`('${row.key}', '${row.label}', true, `);
+  });
+
+  /**
+   * TESTED OR BETA, which is a promise to somebody about to point this at a client call.
+   *
+   * It does not live in the seed any more: the seed is where a platform STARTS, and Beta is where
+   * every platform starts. A platform moves to Tested in a migration of its own, on the day the
+   * founder holds a real meeting on it, so this reads the seed and then every later file in
+   * order, exactly as the database does.
+   */
+  test.each(rows)('$key says the same Tested or Beta as the database would', (row) => {
+    const all = fs
+      .readdirSync(path.dirname(MIGRATION))
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .map((f) => fs.readFileSync(path.join(path.dirname(MIGRATION), f), 'utf8'));
+
+    // Where it starts: the seed line, whose fourth value is the maturity.
+    const seeded = seeds.match(
+      new RegExp(`\\('${row.key}', '[^']+', true, '(tested|beta)',`),
+    );
+    expect(seeded).not.toBeNull();
+    let maturity = seeded![1];
+
+    // Then every `update ... set maturity = ...` that names this platform, in file order.
+    for (const sql of all) {
+      for (const m of sql.matchAll(/set maturity = '(tested|beta)'[\s\S]{0,200}?;/g)) {
+        if (m[0].includes(`'${row.key}'`)) maturity = m[1];
+      }
+    }
+    expect(maturity).toBe(row.maturity);
+  });
+
+  test('only Zoom is still Beta, and it is Beta because nobody has tested it', () => {
+    // 2026-12-09: the founder held a real meeting on Google Meet, Teams, Webex and GoTo and got a
+    // note from each. Zoom was not among the four, so Zoom does not get the badge.
+    expect(rows.filter((r) => r.maturity === 'beta').map((r) => r.key)).toEqual(['zoom']);
   });
 
   // EVERY WORD, not only the name. An earlier version of this file checked the label and the

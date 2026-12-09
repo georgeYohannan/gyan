@@ -103,7 +103,7 @@ export const WEBEX_ROW: RawPlatformRow = {
   key: 'webex',
   label: 'Webex',
   enabled: true,
-  maturity: 'beta',
+  maturity: 'tested',
   sort_order: 40,
   hosts: [{ match: 'suffix', value: '.webex.com' }],
   path_rules: [
@@ -128,7 +128,7 @@ export const GOTO_ROW: RawPlatformRow = {
   key: 'goto',
   label: 'GoTo Meeting',
   enabled: true,
-  maturity: 'beta',
+  maturity: 'tested',
   sort_order: 50,
   hosts: [
     { match: 'exact', value: 'app.goto.com' },

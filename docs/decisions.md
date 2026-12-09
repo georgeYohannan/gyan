@@ -391,3 +391,26 @@
   this was Gyan refusing to get one out of somebody's call when they asked. The db-check now
   turns that handle for all four live phases and for a finished bot.
 
+- **2026-12-09: Webex and GoTo Meeting are Tested. Zoom is not.** The founder held a real meeting
+  on Google Meet, Microsoft Teams, Webex and GoTo Meeting, sent a notetaker to each, and got a
+  note back from every one. That is the only thing that moves a platform off Beta — not a passing
+  test, not a careful reading of the vendor's pages, and not the fact that we shipped it. Four of
+  the five now carry the green badge.
+
+  **Zoom was not among the four, so Zoom keeps saying Beta.** It is also the platform with the
+  most left to go wrong: the only one where recording needs the host to answer a prompt inside
+  about sixty seconds, and therefore the only one where the new "In the call" stage carries the
+  orange edge. A wrong badge there would cost somebody more than anywhere else.
+
+  The badge lives in `meeting_platforms.maturity`, so this was a one-line `update` in a migration
+  rather than a code change — the founder could have done the same thing in the dashboard. The
+  drift test in `__tests__/meeting-links-test.ts` now replays the seed and every later migration
+  in file order to work out what the database would actually say, because the seed is only where
+  a platform starts.
+
+- **2026-12-09: "Getting the recording" takes 30 to 45 seconds, and that is the bot service, not
+  Gyan.** The founder asked. Between the call ending and the note moving on, the service is
+  assembling the audio and handing it over; Gyan is waiting for one webhook and has nothing to
+  poll faster. It does not come out of anybody's bot hours either: `bot_recording_ready` bills
+  `recording_seconds`, which is time the bot spent recording, and the bot has already left.
+

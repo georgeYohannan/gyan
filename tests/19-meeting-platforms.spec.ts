@@ -177,15 +177,16 @@ test('each platform says whether anybody has really tested it', async ({ page })
   await signIn(page);
   await gotoApp(page, '/meeting-link');
 
-  // Google Meet and Teams have joined a real call (docs/product-spec.md feature 10). Zoom, Webex
-  // and GoTo have not, and the badge says so rather than letting somebody find out in a client
-  // call. Nothing moves to Tested until the founder says they tested it.
+  // Four of the five have joined a real call: Google Meet and Teams in prompt 14, Webex and GoTo
+  // on 2026-12-09, when the founder held a real meeting on each and got a note back. Zoom has
+  // not, and the badge says so rather than letting somebody find out in a client call. Nothing
+  // moves to Tested until the founder says they tested it.
   for (const [link, word] of [
     ['https://meet.google.com/abc-defg-hij', 'Tested'],
     ['https://teams.live.com/meet/9312345678901', 'Tested'],
+    [WEBEX, 'Tested'],
+    [GOTO, 'Tested'],
     ['https://zoom.us/j/1234567890', 'Beta'],
-    [WEBEX, 'Beta'],
-    [GOTO, 'Beta'],
   ] as const) {
     await byId(page, 'meeting-link-url').fill(link);
     await expect(byId(page, 'meeting-link-maturity')).toHaveText(word);
@@ -197,7 +198,8 @@ test('Beta says it in words as well, not only as a badge', async ({ page }) => {
   await signIn(page);
   await gotoApp(page, '/meeting-link');
 
-  await byId(page, 'meeting-link-url').fill(WEBEX);
+  // Zoom, since 2026-12-09: the last platform nobody has held a real meeting on.
+  await byId(page, 'meeting-link-url').fill('https://zoom.us/j/1234567890');
   await expect(byId(page, 'meeting-link-maturity-note')).toContainText(
     'Nobody has tested Gyan against a real call on this one yet',
   );

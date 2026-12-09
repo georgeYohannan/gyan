@@ -447,7 +447,7 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Every platform shows one of these two words next to its name when you paste a link.',
           'Tested: Gyan has joined a real call on that platform and the notes arrived.',
-          'Beta: nobody has tested it against a real call yet. It may not work. Google Meet and Microsoft Teams are Tested; Zoom, Webex and GoTo Meeting are Beta.',
+          'Beta: nobody has tested it against a real call yet. It may not work. Google Meet, Microsoft Teams, Webex and GoTo Meeting are Tested, all four against real meetings on 2026-12-09. Zoom is still Beta.',
           'A platform only becomes Tested after a real meeting on it has worked.',
         ],
       },
@@ -508,12 +508,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/meeting-link-webex-390.png'),
-        alt: 'The same screen on a phone with a Webex address pasted in. It says Gyan joins your Webex call as gyan Notetaker (Sam Carter), with a grey Beta badge on the line below and a quiet line saying nobody has tested Gyan against a real call on this one yet, it may not work. Under that, somebody already in the call has to let Gyan in and Webex needs no permission to record once it is in. Then a short list headed Worth knowing about Webex: a meeting that needs a PIN or a password cannot be joined, Webex webinars cannot be joined, and speaker names can come back missing if the host is on a free Webex plan with captions turned off.',
+        alt: 'The same screen on a phone with a Webex address pasted in. It says Gyan joins your Webex call as gyan Notetaker (Sam Carter), with a green Tested badge on the line below. Under that, somebody already in the call has to let Gyan in and Webex needs no permission to record once it is in. Then a short list headed Worth knowing about Webex: a meeting that needs a PIN or a password cannot be joined, Webex webinars cannot be joined, and speaker names can come back missing if the host is on a free Webex plan with captions turned off. Under the heading Before Gyan joins are the three things being confirmed, a ticked box, and the Send the bot button.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/meeting-link-webex-1280.png'),
-        alt: 'The same Webex view on a wide web window. The Beta badge sits on the same line as the sentence naming the platform rather than below it, and the three Worth knowing about Webex lines read across in one column.',
+        alt: 'The same Webex view on a wide web window. The green Tested badge sits on the same line as the sentence naming the platform rather than below it, and the three Worth knowing about Webex lines read across in one column.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
