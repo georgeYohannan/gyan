@@ -99,6 +99,46 @@ test('the platforms that are still on carry on working', async ({ page }) => {
   await expect(page.getByText(/Gyan joins your GoTo Meeting call/)).toBeVisible();
 });
 
+test('WITH THE TABLE EMPTY, Gyan says it is OUR fault and not the link', async ({ page }) => {
+  // The exact state the founder hit on 2026-12-09: `supabase db push` had gone to a local copy
+  // of Postgres rather than the real project, so meeting_platforms did not exist. A perfectly
+  // good Zoom link was then refused with "Gyan could not read that as a meeting link", which
+  // sent them hunting for a typo in a link that was fine.
+  await installFakes(page, {
+    ...ON,
+    platformsOff: ['meet', 'teams', 'zoom', 'webex', 'goto'],
+  });
+  await signIn(page);
+  await gotoApp(page, '/meeting-link');
+
+  await byId(page, 'meeting-link-url').fill('https://us06web.zoom.us/w/83452245027?tk=abc');
+
+  // Zoom is still a platform Gyan knows, so this is the switched-off message, and it does not
+  // trail off into a list of other platforms when there are none left.
+  const said = byId(page, 'meeting-link-platform-off');
+  await expect(said).toContainText('Gyan has Zoom switched off just now.');
+  await expect(said).not.toContainText('It still joins');
+  await expect(byId(page, 'meeting-link-send')).toBeDisabled();
+  // And the way on is still offered, because uploading a recording works whatever the table says.
+  await expect(byId(page, 'meeting-link-ways-on')).toBeVisible();
+});
+
+test('and a link to nothing Gyan knows says the honest thing too', async ({ page }) => {
+  await installFakes(page, {
+    ...ON,
+    platformsOff: ['meet', 'teams', 'zoom', 'webex', 'goto'],
+  });
+  await signIn(page);
+  await gotoApp(page, '/meeting-link');
+
+  await byId(page, 'meeting-link-url').fill('https://acme.slack.com/huddle/T01/C02');
+
+  const said = byId(page, 'meeting-link-unsupported');
+  await expect(said).toContainText('This is a problem at our end, not with your link.');
+  // The broken English the first version produced: "to a a video call call".
+  await expect(said).not.toContainText('a a video call');
+});
+
 // ---------------------------------------------------------------------------
 // 2. The master switch still blocks everything
 // ---------------------------------------------------------------------------

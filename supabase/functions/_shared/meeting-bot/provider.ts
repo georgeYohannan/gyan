@@ -481,6 +481,16 @@ export const BOT_MESSAGES = {
   // are, because "paste a Zoom, Google Meet or Microsoft Teams link" was still being said long
   // after there were five of them.
   badLink: 'Gyan could not read that as a meeting link. Paste the whole link to the call.',
+  /**
+   * NO PLATFORMS AT ALL, which is not a thing about the link.
+   *
+   * The only way to get here is the `meeting_platforms` table being missing or empty -- a
+   * database that has not had `supabase db push` run on it. Saying "Gyan could not read that as a
+   * meeting link" would blame a link that is perfectly good and send somebody hunting for a typo
+   * in it, which is exactly what happened to the founder on 2026-12-09 with a valid Zoom link.
+   */
+  noPlatformsSetUp:
+    'Gyan cannot send a bot to any kind of call just now. This is a problem at our end, not with your link. Uploading a recording or pasting a transcript still works.',
   couldNotStart: 'Gyan could not send a bot to that call just now. Please try again.',
   couldNotStop: 'Gyan could not reach the bot to stop it. It will leave by itself when the call ends.',
   // The same sentence as the failure of the same name, said once. These three names are kept
@@ -515,10 +525,18 @@ export const BOT_MESSAGES = {
  * the founder has five switched on -- which is exactly what happened to the sentence above.
  */
 export function badLinkFor(platforms: MeetingPlatform[]): string {
+  // No platforms is not the same thing as an unrecognised link, and must not be said as if it
+  // were. See BOT_MESSAGES.noPlatformsSetUp.
+  if (platforms.every((p) => !p.enabled)) return BOT_MESSAGES.noPlatformsSetUp;
   return `Gyan could not read that as a meeting link. Paste the whole link to a ${platformList(platforms)} call.`;
 }
 
 /** What to say when a platform Gyan does know about has been switched off. */
 export function platformOffFor(platform: { label: string }, platforms: MeetingPlatform[]): string {
-  return `Gyan has ${platform.label} switched off just now. It still joins a ${platformList(platforms)} call.`;
+  const off = `Gyan has ${platform.label} switched off just now.`;
+  // Only name the others when there ARE others. "It still joins a a video call call" is what
+  // the first version of this said with an empty table.
+  return platforms.some((p) => p.enabled)
+    ? `${off} It still joins a ${platformList(platforms)} call.`
+    : off;
 }

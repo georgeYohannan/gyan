@@ -174,6 +174,46 @@ describe('sending a bot', () => {
     }
   });
 
+  test('WITH NO PLATFORMS AT ALL, it does not blame the link', async () => {
+    // The only way to get here is the meeting_platforms table being missing or empty -- a
+    // database that has not had `supabase db push --remote` run on it. It happened on
+    // 2026-12-09, to a perfectly good Zoom link, and the message sent the founder hunting for a
+    // typo in a link that was fine. An empty table is not a fact about the link.
+    const { db, calls } = fakeDb(started);
+    const result = await runStartBot({
+      ...startOptions({ link: 'https://us06web.zoom.us/w/83452245027?tk=abc', platforms: [] }),
+      db,
+      provider: fakeProvider(),
+    });
+
+    expect(result.ok).toBe(false);
+    const said = result.ok === false ? result.message : '';
+    expect(said).toBe(BOT_MESSAGES.noPlatformsSetUp);
+    expect(said).toContain('not with your link');
+    expect(said).not.toContain('could not read that as a meeting link');
+    // And the broken English the first version of this produced: "to a a video call call".
+    expect(said).not.toMatch(/\ba a\b/);
+    expect(calls).toEqual([]);
+  });
+
+  test('and the same is true when every platform is switched off', async () => {
+    const allOff = readPlatforms(
+      PLATFORM_ROWS.map((row) => ({ ...row, enabled: false })),
+    );
+    const { db } = fakeDb(started);
+    const result = await runStartBot({
+      ...startOptions({ link: 'https://zoom.us/j/1234567890', platforms: allOff }),
+      db,
+      provider: fakeProvider(),
+    });
+    expect(result.ok).toBe(false);
+    // Zoom IS known, so this is the "switched off" message -- and it must not go on to offer a
+    // list of other platforms when there are none left to offer.
+    const said = result.ok === false ? result.message : '';
+    expect(said).toBe('Gyan has Zoom switched off just now.');
+    expect(said).not.toMatch(/\ba a\b/);
+  });
+
   test('THE PLATFORM ROW DECIDES whether the notice is sent and how long it waits', async () => {
     // Both used to be tables inside the vendor's file. GoTo cannot carry the notice at all, so
     // the request must not even try -- see __tests__/bot-provider-test.ts for the wire shape.

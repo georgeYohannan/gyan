@@ -70,7 +70,9 @@ test('Profile: a new name is saved, and the Settings list says the new name', as
   await openSettings(page);
   await page.getByRole('link', { name: /^Profile\./ }).click();
 
-  await expect(page.getByText('test.a@example.com')).toBeVisible();
+  // THIS row, by name, not any copy of the address on the page. On a wide window the sidebar
+  // footer shows the signed-in address too, so a loose match found two and failed here.
+  await expect(page.getByTestId('settings-profile-email')).toContainText('test.a@example.com');
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Sam Carter-Jones');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByText('Saved')).toBeVisible();

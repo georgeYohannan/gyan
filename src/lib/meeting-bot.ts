@@ -72,7 +72,7 @@ export const MESSAGES = {
   nameProblem: 'Gyan could not save that name. Please try again.',
   notOwner: 'Only the account owner can change what the bot is called.',
   noPlatforms:
-    'Gyan cannot send a bot to any kind of call just now. Uploading a recording or pasting a transcript still works.',
+    'Gyan cannot send a bot to any kind of call just now. This is a problem at our end, not with your link. Uploading a recording or pasting a transcript still works.',
   /**
    * The SHORT half, for the screen.
    *
@@ -93,6 +93,9 @@ export const MESSAGES = {
  * into the database.
  */
 export function badLinkMessage(platforms: MeetingPlatform[]): string {
+  // No platforms at all is not a thing about the link, and saying so would send somebody hunting
+  // for a typo in a link that is perfectly good. It happened: a valid Zoom link, 2026-12-09.
+  if (platforms.every((p) => !p.enabled)) return MESSAGES.noPlatforms;
   return `Gyan could not read that as a meeting link. Paste the whole link to a ${platformList(platforms)} call.`;
 }
 
@@ -101,7 +104,10 @@ export function platformOffMessage(
   platform: MeetingPlatform,
   platforms: MeetingPlatform[],
 ): string {
-  return `Gyan has ${platform.label} switched off just now. It still joins a ${platformList(platforms)} call.`;
+  const off = `Gyan has ${platform.label} switched off just now.`;
+  return platforms.some((p) => p.enabled)
+    ? `${off} It still joins a ${platformList(platforms)} call.`
+    : off;
 }
 
 /** The Tested or Beta word beside a platform's name, and what it means. */

@@ -20,11 +20,19 @@ that matters.
 account you already have. That is the good news from the research: neither one needs you to create
 a developer app, an integration or a secret.
 
-1. Push the database change to the **test** project:
+1. Push the database change to the **test** project. **The `--remote` matters:**
 
    ```
-   supabase db push
+   npx supabase db push --remote
    ```
+
+   **Without `--remote` it goes to a local copy of Postgres on your own machine and says
+   "Local database is up to date".** That looks like success and changes nothing in the project
+   the app actually talks to. It cost an hour on 2026-12-09: a perfectly good Zoom link was
+   refused with a 400 because `meeting_platforms` did not exist in the real project.
+
+   The CLI tells you which one it is picking, on the first line of its output. Read that line.
+   It should name `gyan`, not `local stack`.
 
    This adds two tables (`meeting_platforms` and `bot_attempts`) and one column
    (`meeting_bots.failure_code`). It changes no existing data.
@@ -32,16 +40,19 @@ a developer app, an integration or a secret.
 2. Deploy the two server functions that changed:
 
    ```
-   supabase functions deploy bot
-   supabase functions deploy bot-webhook
+   npx supabase functions deploy bot
+   npx supabase functions deploy bot-webhook
    ```
 
 3. Deploy the calendar functions too, because they now read the same platform table:
 
    ```
-   supabase functions deploy calendar
-   supabase functions deploy calendar-webhook
+   npx supabase functions deploy calendar
+   npx supabase functions deploy calendar-webhook
    ```
+
+   If any of those says it cannot tell which project to use, add `--project-ref gyan`'s id, which
+   the `db push` line above prints for you.
 
 4. In the Supabase dashboard, open **Table Editor**, then **meeting_platforms**. You should see
    **five rows**: Google Meet, Microsoft Teams, Zoom, Webex and GoTo Meeting. All five have
@@ -287,7 +298,9 @@ What they cannot do is tell you whether a real Webex meeting will let a real not
 | "Nobody let Gyan into the meeting" | Somebody in the call has to admit the notetaker. On Google Meet that has to be somebody signed in to the host's Workspace. |
 | The notetaker joins GoTo but says nothing in the chat | That is correct. GoTo does not let a bot write in the chat at all. Its name in the participant list is the notice, and telling the room is your job. |
 | "Meeting link is coming soon" | The master switch is off for that account. `integrations`, the row where `kind` is `meeting_bot`. |
-| Five rows are missing from `meeting_platforms` | `supabase db push` has not been run against this project. |
+| Five rows are missing from `meeting_platforms` | `npx supabase db push --remote` has not been run against this project. Without `--remote` it pushes to a local copy on your own machine and reports success. |
+| "Gyan cannot send a bot to any kind of call just now. This is a problem at our end, not with your link." | The same thing: `meeting_platforms` is not in the project the app is talking to. Your link is fine. |
+| A 400 in the browser console when you press Send the bot | Open the Supabase dashboard, Edge Functions, `bot`, then Logs. It prints the refusal and, when the bot service refused, their own words. That is always faster than guessing. |
 
 ---
 

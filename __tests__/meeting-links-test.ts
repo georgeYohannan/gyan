@@ -57,6 +57,10 @@ const REAL: [string, string][] = [
   ['https://acme.zoom.us/j/1234567890', 'zoom'],
   ['https://us02web.zoom.us/j/9876543210', 'zoom'],
   ['https://zoom.us/w/1234567890', 'zoom'],
+  // A REAL ONE, off the founder's own screen on 2026-12-09, with the join token shortened. It is
+  // a Zoom WEBINAR link: `/w/`, a `tk=` join token, and `uuid=WN_...`. It is recognised, which
+  // matters, because the failure they hit was NOT the link reader and this is what says so.
+  ['https://us06web.zoom.us/w/83452245027?tk=JgPXjn7Xr8LgAdCr.DQkAAAATbiQ0IxZ&uuid=WN_PA1Hm2DeRrCHI1J9kG3qcw', 'zoom'],
   ['https://acme.zoom.us/my/sam.carter', 'zoom'],
   ['https://zoom.com/j/1234567890', 'zoom'],
   // --- Microsoft Teams ---

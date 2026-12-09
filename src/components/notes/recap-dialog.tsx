@@ -188,6 +188,11 @@ export function RecapDialog({ meetingId, visible, onClose, noteLanguage, onOpenS
         </Animated.View>
 
         <Animated.View
+          // A NAME, so a script can look INSIDE the dialog rather than across the whole page.
+          // Without it, `test.a@example.com` matched twice on a wide window -- once here and
+          // once in the sidebar footer, which gained the signed-in address on 2026-12-07 -- and
+          // the recap script failed for a reason that had nothing to do with recaps.
+          testID="recap-dialog"
           accessibilityViewIsModal
           accessibilityLabel="Send recap"
           style={[
