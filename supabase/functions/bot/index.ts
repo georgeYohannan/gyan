@@ -12,10 +12,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { RATE_LIMIT_MESSAGE, RateLimited, UUID, corsFor, pickKey, underRateLimit } from '../_shared/guard.ts';
-import { provider } from '../_shared/meeting-bot/index.ts';
-import { BOT_MESSAGES } from '../_shared/meeting-bot/provider.ts';
+import { loadPlatforms, provider } from '../_shared/meeting-bot/index.ts';
+import { badLinkFor, BOT_MESSAGES, platformOffFor } from '../_shared/meeting-bot/provider.ts';
+import { knownPlatformFor } from '../_shared/meeting-bot/platforms.ts';
 import { runStartBot, statusForCode } from './pipeline.ts';
-import { BOT_CONSENT_HASH, BOT_CONSENT_VERSION, PROVIDER_RETENTION_HOURS } from './settings.ts';
+import { consentExpectedFor, PROVIDER_RETENTION_HOURS } from './settings.ts';
 
 declare const Deno: {
   env: { get(name: string): string | undefined };
@@ -92,11 +93,30 @@ Deno.serve(async (req) => {
   const link = typeof body.meeting_url === 'string' ? body.meeting_url : '';
   if (link === '') return reply({ ok: false, message: BOT_MESSAGES.badLink }, 400);
 
+
+  // 2. WHICH PLATFORMS ARE ON, read here rather than taken from the request. The screen was told
+  // the same list a moment ago, and the screen cannot be trusted: anybody can post to this
+  // function. The link is read against this list, which is also how we know WHICH consent to
+  // insist on -- see below.
+  const platforms = await loadPlatforms(admin);
+  const platform = knownPlatformFor(link, platforms);
+  if (!platform) return reply({ ok: false, message: badLinkFor(platforms) }, 400);
+  if (!platform.enabled) {
+    return reply({ ok: false, message: platformOffFor(platform, platforms) }, 400);
+  }
+
   // The consent, checked against the words that are actually on the screen today. An old client,
   // or a request made by hand, cannot send a bot with a confirmation nobody gave.
+  //
+  // WHICH WORDS DEPENDS ON THE PLATFORM (prompt 15.5). A platform that cannot say in the meeting
+  // that it is recording -- GoTo Meeting -- has its own, blunter wording, and the pair below comes
+  // from that platform's row. So a request carrying the ordinary consent for a GoTo link is
+  // refused, and so is the quiet consent for a Zoom link: either way the words somebody confirmed
+  // would not describe what is about to happen.
   const version = typeof body.consent?.version === 'string' ? body.consent.version : '';
   const hash = typeof body.consent?.hash === 'string' ? body.consent.hash : '';
-  if (version !== BOT_CONSENT_VERSION || hash !== BOT_CONSENT_HASH) {
+  const expected = consentExpectedFor(platform);
+  if (version !== expected.version || hash !== expected.hash) {
     return reply(
       { ok: false, message: 'Gyan has changed what it asks you to confirm. Please reload and try again.' },
       400,
@@ -132,6 +152,7 @@ Deno.serve(async (req) => {
   const result = await runStartBot({
     db: admin,
     provider,
+    platforms,
     noteId: meetingId,
     accountId,
     userId: auth.user.id,

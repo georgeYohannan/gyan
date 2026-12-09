@@ -10,6 +10,18 @@
 import type { Page, Route } from '@playwright/test';
 
 /**
+ * The five platform rows, borrowed rather than copied a third time.
+ *
+ * These scripts cannot import app code, because it needs React Native to load -- but
+ * `__mocks__/platform-rows.ts` imports nothing at all, and `__tests__/meeting-links-test.ts`
+ * already checks it against the seeds in the migration. So this is the one description of the
+ * platforms, used by the unit tests and by the browser scripts alike.
+ */
+import { PLATFORM_ROWS } from '../../__mocks__/platform-rows';
+
+export const FAKE_PLATFORMS = PLATFORM_ROWS;
+
+/**
  * The version of the translating rules, copied from
  * supabase/functions/translate/translate.ts. These scripts cannot import app code, because it
  * needs React Native to load. __tests__/translate-claude-test.ts reads this line and fails if it
@@ -147,12 +159,28 @@ export type FakeData = {
    * go Joining -> In waiting room -> Recording -> Ready, or fail, as a person really would.
    */
   botPhases: {
-    phase: 'joining' | 'waiting' | 'recording' | 'processing' | 'ready' | 'failed';
+    phase: 'joining' | 'waiting' | 'joined' | 'recording' | 'processing' | 'ready' | 'failed';
     status: string;
     reason?: string;
+    /** One of the eleven failure codes, for a phase of 'failed'. */
+    failureCode?: string;
   }[];
   /** A plain message stop_bot answers with instead of stopping. */
   botStopProblem?: string;
+
+  // --- more platforms (prompt 15.5) ----------------------------------------------------------
+  /**
+   * THE PLATFORM ROWS, exactly as public.meeting_platforms hands them over.
+   *
+   * Which platforms Gyan can send a bot to is a table now, not three words in code, so a script
+   * can turn one off and watch the screen refuse it -- which is the promise the founder asked
+   * for. These are the real seed rows out of the migration; `platformsOff` switches one off.
+   */
+  platforms: Row[];
+  /** Keys to switch off in the table, for the "the founder turned it off" scripts. */
+  platformsOff: string[];
+  /** Which platform a bot note is for, so a script can land on a Webex or GoTo note. */
+  botPlatform: string;
 
   // --- connecting a calendar (prompt 15) -----------------------------------------------------
   /**
@@ -667,6 +695,10 @@ export const DEFAULTS: FakeData = {
   // The meeting bot is OFF, like every real account until somebody turns it on by hand.
   botEnabled: false,
   botName: 'gyan Notetaker (Sam Carter)',
+  // All five platforms on, as the migration seeds them. A script turns one off by name.
+  platforms: FAKE_PLATFORMS,
+  platformsOff: [],
+  botPlatform: 'meet',
   // Nothing connected, like every real account until somebody connects something.
   calendar: null,
   calendarMeetings: FAKE_MEETINGS,
@@ -674,6 +706,10 @@ export const DEFAULTS: FakeData = {
   botPhases: [
     { phase: 'joining', status: 'joining' },
     { phase: 'waiting', status: 'waiting' },
+    // IN the call, not recording yet. In the default walk since 2026-12-09, because it is in the
+    // real one: a bot is let in, and then there is a moment before recording starts. Leaving it
+    // out of the default is how a whole phase went untested while a real bot sat in a real call.
+    { phase: 'joined', status: 'joined' },
     { phase: 'recording', status: 'recording' },
     // The call has ended and the service is handing the audio over. Its own status since
     // 2026-11-30; it used to be shown as Recording, on a call that had already finished.
@@ -1526,6 +1562,13 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
           }
           return wantedIds ? data.notes.filter((n) => wantedIds.includes(n.id as string)) : data.notes;
         }
+        case 'meeting_platforms':
+          // The whole table, every column, which is what the app asks for. A key in platformsOff
+          // comes back with enabled false rather than missing, because that is what the real
+          // table does and it is the difference between "never supported" and "switched off".
+          return data.platforms.map((row) =>
+            data.platformsOff.includes(row.key as string) ? { ...row, enabled: false } : row,
+          );
         case 'meeting_bots': {
           // Reports where the bot is. It does NOT move it on: the phase steps forward when the
           // screen asks about the NOTE, which is what the real three-second poll does. Doing it
@@ -1538,9 +1581,12 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
           return [
             {
               phase: step.phase,
-              platform: 'meet',
+              platform: data.botPlatform,
               bot_name: data.botName,
               failure_reason: step.reason ?? null,
+              // The code as well as the sentence (prompt 15.5). It is what makes the note offer
+              // the three ways on instead of a dead end.
+              failure_code: step.failureCode ?? null,
               external_id: 'fake-bot-1',
             },
           ];

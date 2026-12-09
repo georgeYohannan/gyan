@@ -1,5 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
@@ -46,7 +46,12 @@ type Phase =
 /** New note: pick how to add a conversation. Upload and Paste text work. The other 2 are coming. */
 export default function NewNoteScreen() {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>('none');
+  // ?mode=upload or ?mode=text opens one of the two choices already chosen (prompt 15.5). It is
+  // how a failed bot note sends somebody here: "Upload a recording" has to land on the upload
+  // box, not on a screen where they have to find it again. Anything else is ignored.
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const asked = params.mode === 'upload' || params.mode === 'text' ? params.mode : 'none';
+  const [mode, setMode] = useState<Mode>(asked);
   const [usage, setUsage] = useState<Usage>();
   const [usageFailed, setUsageFailed] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: 'idle' });
@@ -256,7 +261,7 @@ export default function NewNoteScreen() {
         <ChoiceCard
           testID="new-note-meeting-link"
           title="Meeting link"
-          description="Send a bot to a Zoom, Meet, or Teams call."
+          description="Send a bot to a video call, and it writes the notes."
           disabled={!botEnabled}
           disabledLabel={!botEnabled ? 'Coming soon' : undefined}
           onPress={botEnabled ? () => router.push('/meeting-link') : undefined}

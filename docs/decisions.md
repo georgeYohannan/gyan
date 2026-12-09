@@ -301,3 +301,129 @@
 
 - 2026-12-07: **Log out moved from the page footer into the account rows, because the founder could not find it.** It had been a secondary button under seven Settings rows and two section headings, on the stated reasoning that logging out should not look like a seventh setting. That reasoning is sound and the outcome was not: opening the deployed app, the founder reported there was no way to log out at all. A way out nobody can find is the same as not having one, so discoverability beats tidiness here. It is now a row with Profile, Plan and usage and Team, and on a wide web window the sidebar also ends in a footer with the signed-in address and a Log out — the first place people look on a web app. The sidebar one is **not** a tab: no selected marker, no brand blue, because it is not one of the five destinations and the sidebar must not say you are somewhere you are not. `NavRow` gained an action mode for the Settings row, which sets `accessibilityRole="button"` instead of `"link"` and draws no chevron, because a chevron promises a screen on the other side. Both are covered by browser scripts at both widths, since the sidebar exists only above `WideBreakpoint` and the two are different code paths.
 - 2026-12-07: **The logged-out screens are the one place in Gyan that gets a narrow centred column.** Every other screen uses `Screen`'s 800-point column anchored top-left, which suits a page of content. Log in and Sign up are a form of two fields, and at 800 wide and top-aligned the form sat in the corner of a large empty page — the founder's words were that it "looks plain". They now pass `maxWidth: 440` with `flexGrow: 1` and `justifyContent: 'center'`. `flexGrow` rather than `flex` is load-bearing: `flex` sets a zero basis and lets a short window squash the fields instead of letting the ScrollView scroll them. No glow was added to the card — the brief allows one soft blue glow per screen, beneath the single primary action, and `Button` already documents that rule, so it stays on Log in.
+
+- 2026-12-08: **Which platforms Gyan sends a bot to is rows in a table, not three words in code.** It had been written down in THREE places — `src/lib/meeting-links.ts`, `supabase/functions/_shared/meeting-bot/platforms.ts`, and a `check (platform in ('zoom', 'meet', 'teams'))` on `meeting_bots` — so a platform that started misbehaving could only be switched off by shipping a release, which on a phone means waiting for Apple. `public.meeting_platforms` now holds a row per platform: its name, whether it is on, which links belong to it, how long its waiting room may be, what to tell somebody about getting the bot admitted, what it cannot do, whether its bot can say in the call that it is recording, and whether the founder has really tested it. The table is read by the app and by the server; nobody can write it from a screen, exactly like the `meeting_bot` switch, so changing one is a click in the Supabase dashboard. **The refusal happens in SQL, not only in the screen**: `private.platform_or_raise` is called by both `start_bot_note` and `start_calendar_bot_note` and raises `platform_off`, so a platform that is off cannot be used by anything, including a request made by hand. What this does NOT buy is a sixth platform without a release — the bot service has to support one first — and that is said out loud in the migration's header so nobody expects otherwise.
+- 2026-12-08: **The link patterns are data in a small fixed shape, not a regular expression out of the database.** A regex per row would have been shorter. It would also mean a typo in the dashboard could hang the app on every keystroke, and the founder cannot reasonably be asked to write a safe one. A pattern is instead a list of hosts (`exact` or `suffix`) and a list of path rules of exactly four kinds: `prefix`, `query`, `code` (Google Meet's `abc-defg-hij`) and `slug`. A rule may name one host, which is what keeps `app.goto.com/meeting/...` from also matching `app.goto.com/anything`. Two safety rules are in the reader rather than in the data: **a `suffix` host must start with a dot**, or `webex.com` would also match `notwebex.com` and a bot would be sent to somebody else's server; and `slug`'s length is clamped to 64, because it is the one number that reaches a pattern. The worst a bad row can do is stop matching.
+- 2026-12-08: **A platform row that does not say `enabled` and `chat_notice` out loud is thrown away whole, rather than guessed at.** Both are `not null` with a default in the database, so a real row always has them; the only way to get here without them is a query that asked for a few columns. Guessing is the dangerous option in both directions: guess `chat_notice` true and the notice everybody in the meeting is owed stops being sent on a platform that cannot carry it; guess it false and somebody is asked to confirm words that are not true. Refusing the row means no link is recognised at all and somebody notices within seconds, which is the better failure. The same reasoning as reading the bot switch as "anything that is not a definite true is off".
+- 2026-12-08: **Webex and GoTo Meeting are added; Slack huddles cannot be.** Read from the bot service's own pages on 2026-12-08: those five are the whole list of platforms their meeting bots support. Slack huddles appear only under their desktop recorder — Mac only, audio only — which is a different product Gyan does not use, so "add Slack huddles" is not a thing that can be built, not a thing that was skipped. Neither new platform needs any credential: both say "no setup required", so there is nothing for the founder to create and no new secret. **Every platform costs the same**, $0.50 an hour billed by the second, with waiting-room time charged and a bot that never joins free — so none of this touches the plans table.
+- 2026-12-08: **GoTo Meeting is allowed although Gyan cannot say in the call that it is recording, and it gets its own consent wording.** GoTo does not let a bot send chat messages at all, so the notice Gyan says in every other kind of call simply cannot be said there. The founder was shown that gap and chose, out of three options, to allow the platform with a warning rather than refuse it or allow it silently. **The ordinary three lines are not reused with a flag**, because the third of them says "Gyan will also say so in the meeting chat when it joins" and on GoTo that is false; asking anybody to confirm a sentence that is not true is worse than asking nothing. So there is a fourth set of words in `src/content/bot-consent.ts` (`QUIET_BOT_CONSENT_*`, version `q1`) with its own fingerprint, built the same way as the other three and deliberately not sharing a function with them. **Which pair the server demands comes from the platform's row**, not from the request, so a bot sent to a GoTo link with the ordinary consent is refused and so is the reverse. `chatNotice` also decides whether the chat settings are sent to the service at all: sending them to GoTo would get the whole request refused and no bot would go. What is still true on GoTo, and what the wording leans on, is that the notetaker is visibly in the participant list under its own name.
+- 2026-12-08: **A failure carries a code as well as a sentence, and the code is coarse on purpose.** The bot service has about seventy sub-codes and warns that the list grows without notice. Every one of them is translated into one of eleven words Gyan owns (`FAILURE_CODES`), which is what lets the app offer the right way forward without a branch per platform. The **sentence** stays precise: a dozen sub-codes keep their own wording, because "the host's settings block outside apps" is true of all of them and useless for any one — "somebody has to approve the request to record" tells a Zoom host exactly what they missed. Both are stored (`meeting_bots.failure_code` beside `failure_reason`), because an old copy of the app knows nothing about codes and must still show the sentence.
+- 2026-12-08: **A bot that did not work is no longer a dead end.** It used to show one sentence and stop — true, sometimes even useful, and silent about the fact that the meeting had already happened and the person was probably holding a recording of it in another window. Every failure, and every refusal on the Meeting link screen, now ends with the same three choices: upload a recording, paste a transcript, or record the call yourself. The three are the same everywhere so nobody has to learn a new screen at the moment something has gone wrong, and they are cards rather than links because each needs a sentence — "upload a recording" means nothing until somebody realises the platform already made them one. **The third is left out where it could not work**, because browser recording needs Chrome or Edge on a computer and offering something dimmed in the middle of an apology is worse than offering two things that work. The founder asked for "record with the phone" as the third; recording on a phone is still *Coming soon* in `docs/product-spec.md`, so the honest third option is the browser one, and this entry is where that substitution is written down.
+- 2026-12-08: **Two things were wrong on the failed-note screen and were found by looking at a screenshot, not by a test.** The ways-on panel was put at the top of the page, above the reason — so "You can still get a note of this meeting" was read before anybody had been told what went wrong, which is an answer to a question nobody had been asked. It is under the reason now. And the failure panel said *"Your transcript is still here, on the Transcript tab"* and offered **Retry summary** — both plain lies about a bot that was never let into the call, which is the commonest failure there is: it left no words behind, and the retry would have failed the same way every time it was pressed. Both are now conditional on there actually being a transcript. This is the fourth time in this project that a screenshot has caught something every test agreed with.
+- 2026-12-08: **`bot_attempts` holds four facts and has nowhere to put a fifth.** The founder asked to see how often a bot really works, per platform. The table holds which platform, what happened, why (Gyan's own code, never the vendor's), when, and whose account — plus a note id with no foreign key, the same choice `audit_log` makes, so a bad attempt can be traced and deleting a note never rewrites history. **No words from any meeting go in it**: no title, no link, no transcript, no participant, no address. A live check in `scripts/db-check/02-behaviour-checks.sql` reads the table's own column list and fails if anybody ever adds a column for more. The success rate is a view in the `private` schema, granted to nobody, read in the Supabase SQL editor: a rate across every account is a number for whoever runs Gyan, not for a customer, and a view the app cannot reach is one fewer thing to reason about.
+- 2026-12-08: **Zoom is seeded as Beta, alongside the two new platforms.** `docs/product-spec.md` feature 10 has said since prompt 14 that "Zoom is untested against a real call", and the app never said so. It does now: every platform carries a **Tested** or **Beta** badge beside its name on the Meeting link screen, and Beta says in words that nobody has tested it against a real call yet. Google Meet and Microsoft Teams are Tested because a real call on each one worked. **Nothing moves to Tested except by the founder saying they tested it**, which is the whole point of the word.
+- 2026-12-08: **The two copies of the link reader are now compared character by character, not only by behaviour.** They were already run over the same list of links by `__tests__/meeting-links-test.ts`, which catches a disagreement about a link somebody thought to write down. The shared block of both files is now marked and compared exactly, so a change made to one and not the other fails immediately rather than waiting for a link nobody listed. The duplication itself stays, for the reasons it always had: the screen must recognise a link as somebody pastes it, the server cannot trust the screen, and the app must not import the file that sits beside the bot service's addresses and key handling.
+- 2026-12-09: **`supabase db push` without `--remote` silently targets a local Postgres, and the founder lost an hour to it.** The CLI (v3) prints `Target: local stack (127.0.0.1:54322) · default; pass --remote for gyan (...)` and then `Local database is up to date` — which reads exactly like success. Nothing reached the project the app actually talks to, so `meeting_platforms` did not exist there, and a perfectly good Zoom webinar link came back as a 400. Two things changed because of it. `docs/testing/prompt-15-5.md` now says `npx supabase db push --remote` and tells the founder to read the CLI's first line. And the message Gyan showed was **wrong in the way that matters**: with no platform rows, `badLinkFor` said "Gyan could not read that as a meeting link", blaming a link that was fine and sending somebody hunting for a typo in it. An empty platform list is not a fact about the link, so it now says "Gyan cannot send a bot to any kind of call just now. This is a problem at our end, not with your link." The same bug produced "Paste the whole link to a **a video call** call" from the sentence builder, which is what made it obvious.
+- 2026-12-09: **Two browser scripts had been failing since 2026-12-07 for a reason that had nothing to do with what they test.** The sidebar footer gained the signed-in email address in the log-out change, so `test.a@example.com` appears twice on a wide window: once in the recap dialog's tick list and once in the sidebar. `getByText(..., { exact: true })` then matched both and Playwright refused in strict mode. **This is the fifth time a locator matching more than one thing has cost time in this project**, and the project's own rule already says what to do: press and assert by `testID`, and use words only for the thing actually being asserted. `recap-dialog` and `settings-profile-email` are new names, both registered in `__tests__/test-ids-test.ts`, and both scripts now look inside one element rather than across the whole page. The failures were real and pre-existing, not flakiness — they reproduce on a clean checkout of `main`.
+
+- **2026-12-09: A five-day-old app server is a real failure mode, and the doc now says so.**
+  A good Webex link was refused with "Paste the whole link to a Zoom, Google Meet or Microsoft
+  Teams call." Nothing was wrong with the link, the patterns or the database: the `npx expo start`
+  process had been running since 4 December and was still serving the app as it was before the
+  platform table existed. The sentence itself was the clue — the new app builds that list from the
+  table and would have named five platforms. `docs/testing/prompt-15-5.md` now opens with
+  restarting the app server, and its troubleshooting table keys on **how many platforms the
+  message names**, because that one count tells old app from new without looking at anything else.
+
+- **2026-12-09: "In the call" is its own stage, and it shares a rank rather than renumbering.**
+  A notetaker joined a real GoTo Meeting — the first time a Gyan bot had ever been inside a call —
+  and the note went on saying "In waiting room", under a heading asking the founder to let in a
+  bot that was already in the room with them. The bot service's "in the call, not recording yet"
+  status was being read as `joining`, which ranks BELOW `waiting`, so `record_bot_phase` threw it
+  away as a step backwards: exactly what that function is built to do, and exactly the wrong thing
+  to tell it. Their own page says to prefer that status as the signal that a bot has entered the
+  meeting; Gyan had it ranked as meaning the opposite.
+
+  **This is not cosmetic.** On Zoom that stage is where the HOST is asked to allow recording, with
+  about a minute to answer. Telling somebody to go and admit a bot at that moment points them at
+  the wrong window while the prompt they actually have to answer times out.
+
+  The new phase `joined` **shares rank 1 with `waiting`** instead of renumbering every rank — the
+  same choice 20261204100000 made for `scheduled`, for the same reason: renumbering means
+  rewriting history to buy nothing. One clause names `waiting` -> `joined` as allowed. The reverse
+  is not: a bot in the call does not go back to the lobby, however late the event arrives.
+
+  Two things nearly went wrong quietly and are now covered by live checks: `bot_recording_ready`
+  only moves a note whose status is in its own list, so a note left in the new status would have
+  had its audio arrive and sit there for ever; and the four "a bot still in a call" lists that the
+  hour caps read would have stopped counting it, so two bots could be sent on one bot's allowance.
+
+- **2026-12-09: `meeting_platforms.record_advice`, and why only Zoom has one.**
+  `admit_advice` answers "how does the bot get in". The new column answers the question that only
+  exists now there is a stage between getting in and recording: "it is in — so what now?" It is
+  null on Google Meet, Teams, Webex and GoTo, where the honest answer is "nothing, it is about to
+  record" and the app says that for itself. Zoom is the one platform that stops and asks the host
+  a question at that moment, so Zoom is the one row with a sentence — and the orange edge, which
+  means "still to do" everywhere in Gyan, now appears at this stage on Zoom alone.
+
+- **2026-12-09: Gyan records from the moment the bot is in the call, not from when the service
+  notices a person.** The founder's GoTo bot joined, was visible in the participant list beside
+  them for the whole meeting, and never recorded a second. The bot service's `start_recording_on`
+  defaults to `participant_join` — "Bot will start recording when the first participant joins the
+  call. If a participant is already present when the bot joins, the bot will automatically start
+  recording." GoTo is the newest platform they support and evidently does not report the people in
+  a GoTo call the way the others do, so as far as the service was concerned no participant ever
+  joined. Gyan now sends `start_recording_on: 'call_join'` on **every** platform, for both pasted
+  links and calendar bookings: the bot is in the call, so it records. That is what a notetaker is
+  for, the consent was given before the bot was sent, and it depends on nothing being detected.
+
+  Also set `automatic_leave.in_call_not_recording_timeout` to **300 seconds**. Their default is
+  3600 — a full hour of bot time, charged by the second and taken off the account's allowance,
+  for a bot achieving nothing. Five minutes is generous even for Zoom, where the host gets about
+  sixty seconds to answer the recording prompt, and it means somebody finds out while they are
+  still in the meeting.
+
+- **2026-12-09: "nobody let Gyan in" and "Gyan got in and never recorded" are different
+  failures.** `timeout_exceeded_in_call_not_recording` and
+  `timeout_exceeded_recording_permission_denied` were both filed under `not_admitted`, so the
+  founder — who had watched the notetaker sit in their participant list — was told nobody had
+  admitted it and sent to look at a waiting room that had never been the problem. They now carry
+  a twelfth code, `never_recorded`, and sentences that start by saying the bot **was** in the
+  meeting. Everything that really is about being let in (`bot_not_accepted`,
+  `timeout_exceeded_waiting_room` and the two kicked-out codes) still says what it always said.
+
+- **2026-12-09: a phase list written as `not in (...)` is a list that gets missed.**
+  `bot_for_stop` decides whether a bot can be told to leave, and it is the only one of these
+  lists written as a refusal rather than a permission — so when every "a bot still in a call"
+  list gained the new `joined` phase that morning, a search for the phases they allow did not
+  find it. The founder pressed **Stop recording** on a bot sitting in their meeting and was told
+  "That bot has already finished." Everything else that day was Gyan describing a bot badly;
+  this was Gyan refusing to get one out of somebody's call when they asked. The db-check now
+  turns that handle for all four live phases and for a finished bot.
+
+- **2026-12-09 (later the same day): Zoom is Tested too, so no platform is Beta any more.** The
+  founder tested Zoom after the other four, and it worked. That completes the set: all five
+  platforms have had a real meeting held on them, a notetaker sent to it, and a note with a
+  transcript come back. Zoom had been Beta the longest — `docs/product-spec.md` feature 10 said
+  "Zoom is untested against a real call" from prompt 14 until this day.
+
+  **The Beta path is kept alive on purpose.** No real row uses it now, which quietly removes a
+  whole case from the tests: the grey badge and the line saying nobody has tried this one. That
+  is exactly what the next platform will show on its first day, so `rowsWithBeta` makes a row up
+  and both the Jest tests and the browser scripts go on exercising it. A thing nothing exercises
+  is a thing that stops working without anybody noticing.
+
+- **2026-12-09: Webex and GoTo Meeting are Tested. Zoom is not.** *(Superseded the same day by
+  the entry above, when Zoom was tested as well. Kept because the reasoning is still the rule.)* The founder held a real meeting
+  on Google Meet, Microsoft Teams, Webex and GoTo Meeting, sent a notetaker to each, and got a
+  note back from every one. That is the only thing that moves a platform off Beta — not a passing
+  test, not a careful reading of the vendor's pages, and not the fact that we shipped it. Four of
+  the five now carry the green badge.
+
+  **Zoom was not among the four, so Zoom keeps saying Beta.** It is also the platform with the
+  most left to go wrong: the only one where recording needs the host to answer a prompt inside
+  about sixty seconds, and therefore the only one where the new "In the call" stage carries the
+  orange edge. A wrong badge there would cost somebody more than anywhere else.
+
+  The badge lives in `meeting_platforms.maturity`, so this was a one-line `update` in a migration
+  rather than a code change — the founder could have done the same thing in the dashboard. The
+  drift test in `__tests__/meeting-links-test.ts` now replays the seed and every later migration
+  in file order to work out what the database would actually say, because the seed is only where
+  a platform starts.
+
+- **2026-12-09: "Getting the recording" takes 30 to 45 seconds, and that is the bot service, not
+  Gyan.** The founder asked. Between the call ending and the note moving on, the service is
+  assembling the audio and handing it over; Gyan is waiting for one webhook and has nothing to
+  poll faster. It does not come out of anybody's bot hours either: `bot_recording_ready` bills
+  `recording_seconds`, which is time the bot spent recording, and the bot has already left.
+

@@ -115,6 +115,11 @@ const EXACT = [
   'settings-row-team',
   'settings-row-integrations',
   'settings-row-recaps',
+  // Added 2026-12-09, both for the same reason: the sidebar footer shows the signed-in address
+  // since the log-out change, so two scripts were finding it twice and failing for a reason that
+  // had nothing to do with what they were testing. A name lets a script look in one place.
+  'settings-profile-email',
+  'recap-dialog',
   'settings-row-security',
   'settings-row-data',
   // Settings > Integrations, and the Upcoming meetings screen behind it (prompt 15).

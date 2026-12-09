@@ -328,10 +328,29 @@ describe('<NoteDetailScreen /> Summary tab', () => {
 
   test('FAILED: if Retry summary cannot start, a message says so', async () => {
     mockGetNote.mockResolvedValue(note({ status: 'Failed', error_message: 'Gyan could not write a summary.' }));
+    // The words have to be there, or there is nothing to summarise and no button to press.
+    mockList.mockResolvedValue(lines);
     mockStartSummary.mockRejectedValue(new Error('offline'));
     await render(<NoteDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Retry summary' }));
     expect(await screen.findByText(/could not start it again/)).toBeTruthy();
+  });
+
+  test('FAILED WITH NO WORDS AT ALL offers no Retry, and claims no transcript', async () => {
+    // A bot that was never let into the call left nothing behind. "Your transcript is still here,
+    // on the Transcript tab" was a plain lie about the commonest failure there is, and Retry
+    // summary would have failed the same way every time it was pressed. Found by looking at a
+    // screenshot in prompt 15.5, not by a test -- which is what this one is for.
+    mockGetNote.mockResolvedValue(
+      note({ status: 'Failed', error_message: 'Nobody let Gyan into the meeting.' }),
+    );
+    mockList.mockResolvedValue([]);
+    await render(<NoteDetailScreen />);
+
+    expect(await screen.findByText('Nobody let Gyan into the meeting.')).toBeTruthy();
+    expect(screen.getByText(/did not use up one of your meetings/)).toBeTruthy();
+    expect(screen.queryByText(/transcript is still here/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry summary' })).toBeNull();
   });
 });
 

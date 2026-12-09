@@ -36,6 +36,11 @@ import {
   wantsBot,
   type CalendarEvent,
 } from '../supabase/functions/_shared/meeting-bot/provider';
+import { PLATFORM_ROWS } from '../__mocks__/platform-rows';
+import { readPlatforms } from '../supabase/functions/_shared/meeting-bot/platforms';
+
+/** The real seed rows. readCalendarEvent works out a platform from a link with these. */
+const PLATFORMS = readPlatforms(PLATFORM_ROWS);
 
 const KEY = 'test-key-not-a-real-one';
 const CAL = 'cal-abc-123';
@@ -161,6 +166,7 @@ describe('listing meetings', () => {
     const { go, calls } = fakeFetch([{ body: { results: [], next: null } }]);
     await provider.listCalendarEvents({
       externalId: CAL,
+      platforms: PLATFORMS,
       apiKey: KEY,
       from: '2026-12-03T00:00:00Z',
       fetcher: go,
@@ -177,6 +183,7 @@ describe('listing meetings', () => {
     const { go, calls } = fakeFetch([{ body: { results: [], next: null } }]);
     await provider.listCalendarEvents({
       externalId: CAL,
+      platforms: PLATFORMS,
       apiKey: KEY,
       changedSince: '2026-12-03T10:00:00Z',
       fetcher: go,
@@ -192,6 +199,7 @@ describe('listing meetings', () => {
     const { go, calls } = fakeFetch([{ body: { results: [], next: null } }]);
     await provider.listCalendarEvents({
       externalId: CAL,
+      platforms: PLATFORMS,
       apiKey: KEY,
       // Every one of these is ignored while a cursor is in hand, because adding any of them to
       // the URL they gave us is the thing their page warns against.
@@ -207,18 +215,18 @@ describe('listing meetings', () => {
   test('the cursor is handed back when there is another page, and null when there is not', async () => {
     const cursor = 'https://us-west-2.recall.ai/api/v2/calendar-events/?cursor=more';
     const more = fakeFetch([{ body: { results: [], next: cursor } }]);
-    expect((await provider.listCalendarEvents({ externalId: CAL, apiKey: KEY, fetcher: more.go })).next)
+    expect((await provider.listCalendarEvents({ externalId: CAL, apiKey: KEY, platforms: PLATFORMS, fetcher: more.go })).next)
       .toBe(cursor);
 
     const done = fakeFetch([{ body: { results: [], next: '' } }]);
-    expect((await provider.listCalendarEvents({ externalId: CAL, apiKey: KEY, fetcher: done.go })).next)
+    expect((await provider.listCalendarEvents({ externalId: CAL, apiKey: KEY, platforms: PLATFORMS, fetcher: done.go })).next)
       .toBeNull();
   });
 
   test('being rate limited is worth trying again for', async () => {
     const { go } = fakeFetch([{ ok: false, status: 429 }]);
     await expect(
-      provider.listCalendarEvents({ externalId: CAL, apiKey: KEY, fetcher: go }),
+      provider.listCalendarEvents({ externalId: CAL, apiKey: KEY, platforms: PLATFORMS, fetcher: go }),
     ).rejects.toMatchObject({ retryable: true });
   });
 });
@@ -243,7 +251,7 @@ describe('what one meeting looks like once Gyan has read it', () => {
   };
 
   test('Google’s spellings', () => {
-    const got = readCalendarEvent(googleRow);
+    const got = readCalendarEvent(googleRow, PLATFORMS);
     expect(got).not.toBeNull();
     expect(got!.title).toBe('Weekly catch-up');
     expect(got!.organizerEmail).toBe('sam@example.com');
@@ -269,9 +277,9 @@ describe('what one meeting looks like once Gyan has read it', () => {
   });
 
   test('a cancelled meeting is cancelled whichever way the calendar says it', () => {
-    expect(readCalendarEvent({ ...googleRow, is_deleted: true })!.isDeleted).toBe(true);
+    expect(readCalendarEvent({ ...googleRow, is_deleted: true }, PLATFORMS)!.isDeleted).toBe(true);
     expect(
-      readCalendarEvent({ ...googleRow, raw: { ...googleRow.raw, status: 'cancelled' } })!.isDeleted,
+      readCalendarEvent({ ...googleRow, raw: { ...googleRow.raw, status: 'cancelled' } }, PLATFORMS)!.isDeleted,
     ).toBe(true);
   });
 
@@ -282,15 +290,15 @@ describe('what one meeting looks like once Gyan has read it', () => {
       ...googleRow,
       meeting_platform: 'google_meet',
       meeting_url: 'https://webex.com/meet/nope',
-    });
+    }, PLATFORMS);
     expect(got!.platform).toBeNull();
   });
 
   test('a meeting with no title still draws, and a row with no id or no time is dropped', () => {
-    expect(readCalendarEvent({ ...googleRow, raw: {} })!.title).toBe('Untitled meeting');
-    expect(readCalendarEvent({ ...googleRow, id: '' })).toBeNull();
-    expect(readCalendarEvent({ ...googleRow, start_time: undefined })).toBeNull();
-    expect(readCalendarEvent(null)).toBeNull();
+    expect(readCalendarEvent({ ...googleRow, raw: {} }, PLATFORMS)!.title).toBe('Untitled meeting');
+    expect(readCalendarEvent({ ...googleRow, id: '' }, PLATFORMS)).toBeNull();
+    expect(readCalendarEvent({ ...googleRow, start_time: undefined }, PLATFORMS)).toBeNull();
+    expect(readCalendarEvent(null, PLATFORMS)).toBeNull();
   });
 });
 
@@ -302,8 +310,12 @@ describe('booking a notetaker on a meeting', () => {
     joinAt: '2026-12-04T09:00:00Z',
     maxMinutes: 60,
     consentMessage: 'This meeting is being recorded by Gyan.',
+    // From the platform's own row since prompt 15.5, exactly as a pasted-link bot carries them,
+    // so a booking behaves identically to a bot somebody sent by hand.
+    chatNotice: true,
+    waitingRoomSeconds: 600,
     retentionHours: 24,
-    platform: 'meet' as const,
+    platform: 'meet',
     apiKey: KEY,
   };
 
@@ -324,6 +336,11 @@ describe('booking a notetaker on a meeting', () => {
     expect(body.bot_config.recording_config.retention).toEqual({ type: 'timed', hours: 24 });
     // NO TRANSCRIPTION. Deepgram does that job and is already paid for.
     expect(body.bot_config.recording_config).not.toHaveProperty('transcript');
+    // A BOOKING MUST BEHAVE LIKE A PASTED LINK. Both of these fix the 2026-12-09 GoTo call where
+    // the bot was in the meeting and never recorded; a booking left on the old defaults would be
+    // the same bug waiting in a different code path.
+    expect(body.bot_config.recording_config.start_recording_on).toBe('call_join');
+    expect(body.bot_config.automatic_leave.in_call_not_recording_timeout).toBe(300);
     // THE CONSENT NOTICE, said to everybody, and again to each late arrival.
     expect(body.bot_config.chat.on_bot_join.message).toBe(schedule.consentMessage);
     expect(body.bot_config.chat.on_bot_join.send_to).toBe('everyone');

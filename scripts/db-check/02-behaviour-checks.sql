@@ -577,6 +577,8 @@ declare
   note_c uuid := 'cccccccc-0000-4000-8000-00000000b003';
   note_d uuid := 'cccccccc-0000-4000-8000-00000000b004';
   note_e uuid := 'cccccccc-0000-4000-8000-00000000b005';
+  -- Added in prompt 15.5, for the platform-switch checks.
+  note_f uuid := 'cccccccc-0000-4000-8000-00000000b006';
   started record;
   free_plan uuid := (select id from public.plans where name = 'Free');
   pro_plan uuid := (select id from public.plans where name = 'Pro');
@@ -605,13 +607,62 @@ begin
   -- 3. Move A onto the Pro stand-in plan, which has hours.
   update public.accounts set plan_id = pro_plan where id = a_account;
 
-  -- A platform we do not support is refused before anything else happens.
+  -- A platform we do not support is refused before anything else happens. 'skype' is used because
+  -- it is a real product Gyan has never supported -- 'webex' used to be here and is now a real row
+  -- in meeting_platforms (prompt 15.5), which is exactly the kind of drift this file catches.
   begin
-    perform public.start_bot_note(note_a, a_account, person, 'recall', 'webex',
-      'https://example.webex.com/j/1', 'v1', 'hash1');
+    perform public.start_bot_note(note_a, a_account, person, 'recall', 'skype',
+      'https://join.skype.com/abc', 'v1', 'hash1');
     raise notice 'FAIL: an unsupported platform was accepted';
   exception when sqlstate 'P0001' then raise notice 'PASS: an unsupported platform is refused';
   end;
+
+  -- AND A PLATFORM THAT IS SWITCHED OFF IN THE TABLE IS REFUSED TOO (prompt 15.5). This is the
+  -- whole promise of the platforms table: the founder turns a row off in the dashboard and no
+  -- client anywhere can send a bot to it. Turned off, tried, and turned back on again.
+  update public.meeting_platforms set enabled = false where key = 'webex';
+  begin
+    perform public.start_bot_note(note_a, a_account, person, 'recall', 'webex',
+      'https://example.webex.com/meet/sam', 'v1', 'hash1');
+    raise notice 'FAIL: a platform switched off in the table was accepted';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a platform switched off in the table is refused';
+  end;
+  update public.meeting_platforms set enabled = true where key = 'webex';
+  -- On again, and the SAME link works. Without this the check above would pass just as well if
+  -- Webex had never been a platform at all, which is not what it is meant to prove.
+  perform public.start_bot_note(note_f, a_account, person, 'recall', 'webex',
+    'https://example.webex.com/meet/sam', 'v1', 'hash1');
+  if (select platform from public.meeting_bots where meeting_id = note_f) = 'webex' then
+    raise notice 'PASS: the same platform works once it is switched back on';
+  else
+    raise notice 'FAIL: switching a platform back on did not work';
+  end if;
+
+  -- EVERY ATTEMPT IS COUNTED, PER PLATFORM, AND NOTHING ANYBODY SAID IS (prompt 15.5).
+  -- This bot is failed on purpose for two reasons: it gives back the hours it is reserving, which
+  -- the daily-cap checks further down count on, and it is the only way to see a count written.
+  perform public.fail_bot(note_f, 'Nobody let Gyan into the meeting.', 'not_admitted');
+  if (select count(*) from public.bot_attempts
+      where platform = 'webex' and result = 'never_admitted' and reason_code = 'not_admitted') = 1 then
+    raise notice 'PASS: a bot nobody let in is counted as that, against its own platform';
+  else
+    raise notice 'FAIL: the attempt was not counted';
+  end if;
+  if (select failure_code from public.meeting_bots where meeting_id = note_f) = 'not_admitted' then
+    raise notice 'PASS: the failure code is stored on the bot, so the app can offer a way forward';
+  else
+    raise notice 'FAIL: the failure code was not stored';
+  end if;
+  -- The table holds four facts and no words. If somebody ever adds a column for a title or a
+  -- link, this is what says so.
+  if (select array_agg(column_name::text order by column_name)
+      from information_schema.columns
+      where table_schema = 'public' and table_name = 'bot_attempts')
+     = array['account_id', 'at', 'id', 'meeting_id', 'platform', 'reason_code', 'result'] then
+    raise notice 'PASS: bot_attempts holds counts only, with nowhere to put meeting content';
+  else
+    raise notice 'FAIL: bot_attempts has grown a column it should not have';
+  end if;
 
   -- A bot cannot exist without consent.
   begin
@@ -1936,5 +1987,183 @@ begin
   exception when sqlstate 'P0001' then
     raise notice 'FAIL: cancelling a booking did not give its hours back';
   end;
+end $$;
+reset role;
+
+-- ===========================================================================
+-- 22. A bot that is IN the call, and not recording yet (2026-12-09)
+-- ===========================================================================
+-- The bug this is here to stop coming back: a notetaker sat in a real GoTo Meeting call while the
+-- note went on saying "In waiting room", under a heading asking the founder to go and let in a
+-- bot that was already in the room with them.
+--
+-- The cause was one rank. "In the call, not recording yet" was written down as 'joining', which
+-- ranks BELOW 'waiting', so record_bot_phase threw the news away as a step backwards -- which is
+-- exactly what that function is built to do, and exactly what it should not have been told to do.
+--
+-- Reading the SQL would not have caught this. Only running it does.
+\echo '--- 22. in the call, not recording yet (2026-12-09) ---'
+
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  note_g uuid := 'cccccccc-0000-4000-8000-00000000f001';
+  note_h uuid := 'cccccccc-0000-4000-8000-00000000f002';
+  note_i uuid := 'cccccccc-0000-4000-8000-00000000f003';
+  pro_plan uuid := (select id from public.plans where name = 'Pro');
+  the_phase text;
+begin
+  -- A clean slate, so what refuses anything here is the phase rules and not last section's money.
+  update public.accounts set plan_id = pro_plan where id = a_account;
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'joined', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+
+  -- THE EXACT SEQUENCE THE REAL GOTO CALL SENT, on 2026-12-09.
+  perform public.start_bot_note(note_g, a_account, person, 'recall', 'goto',
+    'https://meet.goto.com/123456789', 'q1', 'hash-goto');
+  perform public.record_bot_phase(note_g, 'joining');
+  perform public.record_bot_phase(note_g, 'waiting');
+  perform public.record_bot_phase(note_g, 'joined');
+
+  select phase into the_phase from public.meeting_bots where meeting_id = note_g;
+  if the_phase = 'joined' then
+    raise notice 'PASS: a bot let out of the waiting room is in the call';
+  else
+    raise notice 'FAIL: the bot is still %, which is the 2026-12-09 bug exactly', the_phase;
+  end if;
+
+  if (select status from public.meetings where id = note_g) = 'joined' then
+    raise notice 'PASS: and the note says so too, so Home stops saying waiting room';
+  else
+    raise notice 'FAIL: the note says %', (select status from public.meetings where id = note_g);
+  end if;
+
+  -- ONE WAY ONLY. A bot in the call does not go back to the lobby, however late the event is.
+  perform public.record_bot_phase(note_g, 'waiting');
+  if (select phase from public.meeting_bots where meeting_id = note_g) = 'joined' then
+    raise notice 'PASS: a late waiting-room event cannot put it back outside';
+  else
+    raise notice 'FAIL: it went back to the waiting room';
+  end if;
+
+  perform public.record_bot_phase(note_g, 'joining');
+  if (select phase from public.meeting_bots where meeting_id = note_g) = 'joined' then
+    raise notice 'PASS: nor can a repeated joining event';
+  else
+    raise notice 'FAIL: it went back to joining';
+  end if;
+
+  -- THE LINK IS GONE the moment Gyan knows the bot is inside. A meeting link lets anybody walk
+  -- into the call, and from here on Gyan never needs it again.
+  if (select meeting_url from public.meeting_bots where meeting_id = note_g) is null then
+    raise notice 'PASS: the meeting link is dropped as soon as the bot is in';
+  else
+    raise notice 'FAIL: the meeting link is still being kept';
+  end if;
+
+  perform public.record_bot_phase(note_g, 'recording');
+  if (select phase from public.meeting_bots where meeting_id = note_g) = 'recording' then
+    raise notice 'PASS: and recording still follows being in the call';
+  else
+    raise notice 'FAIL: recording did not follow being in the call';
+  end if;
+
+  -- THE ONE THAT WOULD HAVE HURT. bot_recording_ready only moves a note whose status is in its
+  -- own list. Leave the new word out of that list and the audio arrives, and the note sits in
+  -- "In the call" for ever with a recording nobody ever transcribes.
+  -- That first bot is holding today's cap now, so let it go before sending the second. The caps
+  -- are not what this section is about; section 19 turns that handle.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4 where meeting_id = note_g;
+  delete from public.ai_usage where kind = 'bot';
+
+  perform public.start_bot_note(note_h, a_account, person, 'recall', 'goto',
+    'https://meet.goto.com/987654321', 'q1', 'hash-goto-2');
+  perform public.record_bot_phase(note_h, 'joined');
+  perform public.bot_recording_ready(note_h,
+    a_account::text || '/' || note_h::text || '/audio.mp4', 120, 1.0, 'recall');
+  if (select status from public.meetings where id = note_h) = 'queued' then
+    raise notice 'PASS: a recording arriving for a note that is in the call still queues it';
+  else
+    raise notice 'FAIL: that note is stranded at %', (select status from public.meetings where id = note_h);
+  end if;
+
+  -- STOP RECORDING HAS TO WORK FROM HERE. The founder pressed it while a notetaker sat in their
+  -- GoTo participant list and was told "That bot has already finished." bot_for_stop keeps its
+  -- own list of the phases a bot can be stopped in, written as `not in (...)`, so it was missed
+  -- when every other list gained the new word. Everything else that day was Gyan describing a
+  -- bot badly; this was Gyan refusing to get one out of somebody's meeting when asked.
+  update public.meeting_bots set phase = 'joined', phase_rank = 1, external_id = 'bot-in-call'
+  where meeting_id = note_g;
+  begin
+    perform public.bot_for_stop(note_g, person);
+    raise notice 'PASS: a bot in the call can still be told to leave';
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: Stop recording refuses a bot that is sitting in somebody''s meeting';
+  end;
+
+  -- The three it always allowed still work, and a finished bot is still refused.
+  for the_phase in select unnest(array['joining', 'waiting', 'recording']) loop
+    update public.meeting_bots set phase = the_phase where meeting_id = note_g;
+    begin
+      perform public.bot_for_stop(note_g, person);
+    exception when sqlstate 'P0001' then
+      raise notice 'FAIL: Stop recording stopped working for %', the_phase;
+    end;
+  end loop;
+  raise notice 'PASS: and the three phases it always allowed still work';
+
+  update public.meeting_bots set phase = 'ready', phase_rank = 4 where meeting_id = note_g;
+  begin
+    perform public.bot_for_stop(note_g, person);
+    raise notice 'FAIL: a finished bot can be stopped, which means nothing is being checked';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a bot that has finished is still refused, as it always was';
+  end;
+
+  -- THE MONEY, proved by what a person can do next rather than by reading a number. A bot in the
+  -- call has to go on holding the hours it is about to spend, or two bots get sent on an
+  -- allowance that only covers one.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4
+  where phase in ('scheduled', 'joining', 'waiting', 'joined', 'recording');
+  delete from public.ai_usage where kind = 'bot';
+  update public.security_settings set bot_hours_per_day_account = 1 where kind = 'meeting_bot';
+
+  -- One bot, in the call, reserving its hour. The day's whole allowance is now spoken for.
+  update public.meeting_bots set phase = 'joined', phase_rank = 1 where meeting_id = note_g;
+  begin
+    perform public.start_bot_note(note_i, a_account, person, 'recall', 'goto',
+      'https://meet.goto.com/555555555', 'q1', 'hash-goto-3');
+    raise notice 'FAIL: being in the call lost the reservation, so the caps undercount';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a bot in the call still holds its hours against the daily cap';
+  end;
+
+  -- And the same call goes through the moment that bot is finished with, which is what makes the
+  -- refusal above about the phase and not about something else in the way.
+  update public.meeting_bots set phase = 'ready', phase_rank = 4 where meeting_id = note_g;
+  begin
+    perform public.start_bot_note(note_i, a_account, person, 'recall', 'goto',
+      'https://meet.goto.com/555555555', 'q1', 'hash-goto-3');
+    raise notice 'PASS: and gives them back when it is done';
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: the hours never came back';
+  end;
+  update public.security_settings set bot_hours_per_day_account = 2 where kind = 'meeting_bot';
+  update public.meeting_bots set phase = 'joined', phase_rank = 1 where meeting_id = note_g;
+
+  -- And the stale sweep can still reach it, so those hours come back one day.
+  update public.meeting_bots
+  set created_at = pg_catalog.now() - interval '30 days',
+      scheduled_start = null
+  where meeting_id = note_g;
+  perform public.release_stale_bots();
+  if (select phase from public.meeting_bots where meeting_id = note_g) = 'failed' then
+    raise notice 'PASS: and the sweep can still release a bot that went quiet in the call';
+  else
+    raise notice 'FAIL: a bot stuck in the call would hold its hours for ever';
+  end if;
 end $$;
 reset role;

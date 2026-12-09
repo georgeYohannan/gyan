@@ -95,6 +95,9 @@ Deno.serve(async (req) => {
         p_meeting_id: noteId,
         p_phase: event.phase,
         p_reason: event.reason,
+        // The code as well as the sentence, so the note can offer a way forward rather than a
+        // dead end (prompt 15.5). It also counts the attempt against this platform.
+        p_failure_code: event.failureCode,
       });
       if (error) {
         console.error('could not write the bot phase for', noteId);

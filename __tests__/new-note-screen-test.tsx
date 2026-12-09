@@ -5,11 +5,17 @@ import { HELP } from '@/content/help';
 import { NoteError } from '@/lib/notes';
 
 const mockReplace = jest.fn();
+const mockPush = jest.fn();
 const mockGetUsage = jest.fn();
 const mockSend = jest.fn();
 const mockPick = jest.fn();
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ replace: mockReplace }) }));
+// `useLocalSearchParams` since prompt 15.5: ?mode=upload or ?mode=text opens one of the two
+// choices already chosen, which is how a failed bot note sends somebody here.
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ replace: mockReplace, push: mockPush }),
+  useLocalSearchParams: () => mockParams,
+}));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: (...a: unknown[]) => mockPick(...a) }));
 jest.mock('@/lib/audio-extract', () => ({ canExtractAudio: false, extractAudio: jest.fn() }));
 jest.mock('@/lib/notes', () => ({
@@ -18,13 +24,15 @@ jest.mock('@/lib/notes', () => ({
   sendAttempt: (...a: unknown[]) => mockSend(...a),
 }));
 
+let mockParams: Record<string, string> = {};
 const usage = (used: number, limit: number) => ({ accountId: 'acc-1', planName: 'Free', used, limit });
 const picked = (name: string, mimeType: string, size = 1000) => ({ canceled: false, assets: [{ name, mimeType, size, uri: `file:///${name}` }] });
 
 describe('<NewNoteScreen />', () => {
   beforeEach(() => {
-    [mockReplace, mockGetUsage, mockSend, mockPick].forEach((m) => m.mockReset());
+    [mockReplace, mockPush, mockGetUsage, mockSend, mockPick].forEach((m) => m.mockReset());
     mockGetUsage.mockResolvedValue(usage(1, 5));
+    mockParams = {};
   });
 
   test('shows the 4 choices. Record and Meeting link are off with a Coming soon label', async () => {
@@ -152,5 +160,31 @@ describe('<NewNoteScreen />', () => {
     expect(await screen.findByLabelText(`Help: ${HELP.newNote.title}`)).toBeTruthy();
     expect(await screen.findByText('Files that work')).toBeTruthy();
     expect(screen.getByText('\u2022 Up to 50 MB.')).toBeTruthy();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Arriving here from somewhere else (prompt 15.5)
+  // ---------------------------------------------------------------------------
+  // A bot that failed offers "Upload a recording" and "Paste a transcript". Landing on this
+  // screen with nothing chosen would make somebody find the choice again, at the moment they are
+  // already annoyed.
+  test('?mode=upload opens the upload box straight away', async () => {
+    mockParams = { mode: 'upload' };
+    await render(<NewNoteScreen />);
+    expect(await screen.findByText('Choose a file')).toBeTruthy();
+  });
+
+  test('?mode=text opens the paste box straight away', async () => {
+    mockParams = { mode: 'text' };
+    await render(<NewNoteScreen />);
+    expect(await screen.findByTestId('new-note-text')).toBeTruthy();
+  });
+
+  test('and a mode nobody has heard of is ignored rather than breaking the screen', async () => {
+    mockParams = { mode: 'something-else' };
+    await render(<NewNoteScreen />);
+    await screen.findByText(/Meetings used/);
+    expect(screen.queryByTestId('new-note-text')).toBeNull();
+    expect(screen.queryByText('Choose a file')).toBeNull();
   });
 });

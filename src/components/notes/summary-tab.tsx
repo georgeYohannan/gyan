@@ -39,6 +39,16 @@ type SummaryTabProps = {
   translationLanguage?: string;
   /** Goes above the summary: the "Translated by AI" label and the Show original button. */
   translationBar?: React.ReactNode;
+  /**
+   * Whether this note has any words at all.
+   *
+   * ONLY THE FAILURE PANEL USES IT, and it matters there. "Your transcript is still here, on the
+   * Transcript tab" is true of a note that failed while writing its summary and is a plain lie
+   * about a bot that was never let into the call -- which is the commonest failure there is. The
+   * same goes for Retry summary: there is nothing to summarise, so it would fail again. Found by
+   * looking at a screenshot (prompt 15.5), not by a test.
+   */
+  hasTranscript?: boolean;
 };
 
 /**
@@ -114,6 +124,7 @@ export function SummaryTab({
   translation,
   translationLanguage,
   translationBar,
+  hasTranscript = true,
 }: SummaryTabProps) {
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -158,21 +169,27 @@ export function SummaryTab({
 
   if (note.status === 'Failed') {
     return (
-      <GlassPanel style={{ borderColor: Colors.dangerBorder }}>
+      <GlassPanel style={{ borderColor: Colors.dangerBorder }} testID="note-failed-panel">
         <Heading level={3}>This note did not work</Heading>
         <Body color="danger" accessibilityRole="alert">
           {note.error_message ?? 'Something went wrong while writing the summary.'}
         </Body>
         <Body small color="textSecondary">
-          This note did not use up one of your meetings. Your transcript is still here, on the
-          Transcript tab.
+          This note did not use up one of your meetings.
+          {hasTranscript ? ' Your transcript is still here, on the Transcript tab.' : ''}
         </Body>
         {startError ? (
           <Body small color="danger" accessibilityRole="alert">
             We could not start it again. Check your internet and try again.
           </Body>
         ) : null}
-        <Button label="Retry summary" variant="secondary" loading={starting} onPress={onStart} />
+        {/* NO RETRY WHEN THERE IS NOTHING TO RETRY. A bot that was never let into the call left
+            no words behind, so asking for the summary again would fail the same way -- and a
+            button that cannot work is worse than no button. The ways out of that are under this
+            panel instead: upload a recording, paste a transcript, record the next one. */}
+        {hasTranscript ? (
+          <Button label="Retry summary" variant="secondary" loading={starting} onPress={onStart} />
+        ) : null}
       </GlassPanel>
     );
   }

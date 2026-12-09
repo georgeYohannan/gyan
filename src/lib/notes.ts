@@ -77,6 +77,7 @@ export const STATUS_FROM_DB: Record<string, Status> = {
   uploading: 'Uploading',
   joining: 'Joining',
   waiting: 'In waiting room',
+  joined: 'In the call',
   recording: 'Recording',
   processing: 'Getting the recording',
   queued: 'Queued',

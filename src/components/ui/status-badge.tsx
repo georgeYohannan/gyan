@@ -15,6 +15,11 @@ import { Body } from './body';
  * "In waiting room" is three words rather than one because it is the one state where the person
  * has something to DO: go and let the bot in.
  *
+ * "In the call" is the one after it, added 2026-12-09: the bot is inside the meeting but has not
+ * started recording. It reads as nothing to do, which is exactly right -- and it exists because
+ * without it a bot sitting in a real call was still being called "In waiting room", under a
+ * heading asking somebody to go and admit it.
+ *
  * "Getting the recording" is the stretch after a call has ended, while the bot service puts the
  * audio together and hands it over. It was shown as "Recording" until 2026-11-30, which told
  * somebody their finished call was still being recorded.
@@ -29,6 +34,7 @@ export const STATUSES = [
   'Uploading',
   'Joining',
   'In waiting room',
+  'In the call',
   'Recording',
   'Getting the recording',
   'Queued',
@@ -48,6 +54,7 @@ const look: Record<Status, { fill: string; border: string; text: 'text' | 'link'
   // nothing new is invented and no new colour has to be checked for contrast.
   Joining: { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   'In waiting room': { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
+  'In the call': { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   Recording: { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   'Getting the recording': { fill: Colors.glass, border: Colors.glassBorder, text: 'link' },
   Queued: { fill: Colors.glass, border: Colors.glassBorder, text: 'text' },
@@ -73,6 +80,7 @@ export const WORKING_STATUSES: readonly Status[] = [
   'Uploading',
   'Joining',
   'In waiting room',
+  'In the call',
   'Recording',
   'Getting the recording',
   'Queued',
@@ -89,7 +97,12 @@ export function isWorking(status: Status): boolean {
  * The states a meeting bot is in before its recording is Gyan's own. In these, and only these, the
  * person can still stop the bot.
  */
-export const BOT_LIVE_STATUSES: readonly Status[] = ['Joining', 'In waiting room', 'Recording'];
+export const BOT_LIVE_STATUSES: readonly Status[] = [
+  'Joining',
+  'In waiting room',
+  'In the call',
+  'Recording',
+];
 
 /** A small pill that says where a note is in its journey. Always shows the word, not just a color. */
 export function StatusBadge({ status, testID }: { status: Status; testID?: string }) {
@@ -109,6 +122,52 @@ export function StatusBadge({ status, testID }: { status: Status; testID?: strin
       }}>
       <Body small color={v.text} weight="semibold">
         {status}
+      </Body>
+    </View>
+  );
+}
+
+/**
+ * Tested or Beta, beside a platform's name (prompt 15.5).
+ *
+ * WHAT IT IS FOR. Gyan can send a bot to five kinds of call, and the founder has held a real
+ * meeting on two of them. Saying so is the difference between a feature and a claim: somebody
+ * about to put a notetaker into a client call deserves to know whether anybody has ever watched
+ * it work on that platform.
+ *
+ * THE SAME PILL AS A NOTE'S STATUS, deliberately. Tested borrows the Ready look, because it means
+ * the same kind of thing. Beta takes the quiet glass look rather than a warning colour: it is not
+ * an error, and a yellow badge next to a button somebody is about to press reads as "do not press
+ * this", which is not what it says.
+ */
+export function MaturityBadge({
+  maturity,
+  testID,
+}: {
+  maturity: 'tested' | 'beta';
+  testID?: string;
+}) {
+  const tested = maturity === 'tested';
+  const word = tested ? 'Tested' : 'Beta';
+  return (
+    <View
+      testID={testID}
+      accessibilityLabel={
+        tested
+          ? 'Tested: Gyan has joined a real call on this one'
+          : 'Beta: nobody has tested Gyan against a real call on this one yet'
+      }
+      style={{
+        alignSelf: 'flex-start',
+        borderRadius: Radius.pill,
+        borderWidth: 1,
+        borderColor: tested ? Colors.successFill : Colors.glassBorder,
+        backgroundColor: tested ? Colors.successFill : Colors.glass,
+        paddingVertical: Spacing.one,
+        paddingHorizontal: Spacing.three,
+      }}>
+      <Body small color={tested ? 'success' : 'textSecondary'} weight="semibold">
+        {word}
       </Body>
     </View>
   );

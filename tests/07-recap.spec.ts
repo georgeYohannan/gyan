@@ -41,27 +41,33 @@ test('the dialog shows exactly who would get the recap, and why', async ({ page 
   await signIn(page);
   await openRecap(page);
 
+  // INSIDE THE DIALOG, not across the whole page. On a wide window the sidebar footer also shows
+  // the signed-in address, so an exact match for it found two elements and this script failed for
+  // a reason that had nothing to do with recaps. The same lesson as the four other times a
+  // locator matching more than one thing has cost an hour here (docs/decisions.md, 2026-11-24).
+  const dialog = page.getByTestId('recap-dialog');
+
   // It says what is being sent and that only the account can be picked.
   await expect(
-    page.getByText(
+    dialog.getByText(
       'The summary and action items of this note, by email. Only people on your account can be picked.',
     ),
   ).toBeVisible();
 
   // Both people on the account are listed, by address.
-  await expect(page.getByText(FAKE_USER.email, { exact: true })).toBeVisible();
-  await expect(page.getByText(TEAMMATE.email, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(FAKE_USER.email, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(TEAMMATE.email, { exact: true })).toBeVisible();
 
   // The signed-in person is "you". The teammate is described in plain words, with their language.
-  await expect(page.getByText('you', { exact: true })).toBeVisible();
-  await expect(page.getByText('on your team, in Hindi')).toBeVisible();
+  await expect(dialog.getByText('you', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('on your team, in Hindi')).toBeVisible();
 
   // And it says where the ticks came from, so nobody thinks they changed a setting.
   await expect(
-    page.getByText('The ticks come from your recap settings. Changing them here changes this one email only.'),
+    dialog.getByText('The ticks come from your recap settings. Changing them here changes this one email only.'),
   ).toBeVisible();
   await expect(
-    page.getByText('Anybody who reads another language gets their own copy, translated by AI.'),
+    dialog.getByText('Anybody who reads another language gets their own copy, translated by AI.'),
   ).toBeVisible();
 });
 

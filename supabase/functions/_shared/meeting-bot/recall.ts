@@ -18,6 +18,7 @@
 //      minutes below is GYAN'S choice, not their documented number.
 
 import {
+  BOT_FAILURES,
   BOT_MESSAGES,
   ProviderError,
   type AudioLookup,
@@ -29,8 +30,10 @@ import {
   type CalendarStatus,
   type CalendarWebhookEvent,
   type ConnectCalendarRequest,
+  type FailureCode,
   type FoundAudio,
   type MeetingBotProvider,
+  type MeetingPlatform,
   type Platform,
   type ProviderEvent,
   type ScheduleBotRequest,
@@ -71,17 +74,38 @@ const NAME = 'recall';
 const USD_PER_HOUR = 0.5;
 
 /**
- * How long Gyan will let a bot sit in a waiting room before it gives up, per platform.
+ * HOW LONG A BOT MAY SIT IN A WAITING ROOM is no longer in this file.
  *
- * Recall's own pages disagree about Google Meet -- one says the waiting room never times out, one
- * says ten minutes, and the bot-create schema says the SETTING may not exceed 600 seconds for
- * Meet. 600 is valid under all three readings, so that is what is used. Teams is capped at 1800 by
- * Teams itself. Zoom gets Recall's own default.
+ * It was a table of three numbers here. Since prompt 15.5 it is a column on the platform's own row
+ * (meeting_platforms.waiting_room_seconds), because it is a per-platform fact the founder may have
+ * to change -- and because there are five platforms now, not three.
+ *
+ * The numbers that were here, and why, are kept as the seed values in
+ * supabase/migrations/20261208120000_more_meeting_platforms.sql: Meet is 600 because Recall's own
+ * pages disagree (one says never, one says ten minutes) and the bot-create schema refuses more
+ * than 600 for Meet, so 600 is valid under every reading. Teams is 1800 because Teams itself caps
+ * it there.
+ *
+ * A null means "say nothing and take the service's own default", which is the honest thing to send
+ * when a row does not know.
  */
-const WAITING_ROOM_SECONDS: Record<Platform, number> = { meet: 600, teams: 1800, zoom: 1200 };
 
 /** How long after everybody else has left before the bot gives up and goes. */
 const EVERYONE_LEFT_SECONDS = 60;
+
+/**
+ * HOW LONG A BOT MAY SIT IN A CALL WITHOUT RECORDING before it gives up, in seconds.
+ *
+ * Their default is 3600 -- a full hour, charged by the second, for a bot achieving nothing. The
+ * founder's GoTo bot was on its way to exactly that on 2026-12-09.
+ *
+ * Five minutes is Gyan's choice and is generous for every real case. The one platform where this
+ * stretch means anything is Zoom, where the host is asked to allow recording and gets about sixty
+ * seconds to answer; five times that is enough. What it buys is that somebody whose bot cannot
+ * record finds out while they are still in the meeting and can do something about it, instead of
+ * afterwards, having spent an hour of their allowance on silence.
+ */
+const NOT_RECORDING_SECONDS = 300;
 
 /** How old a signed event may be. Gyan's choice; see the note at the top of this file. */
 const SIGNATURE_TOLERANCE_SECONDS = 300;
@@ -100,6 +124,27 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
     // id has been written down can still be matched to its note. Values must be strings.
     metadata: { note_id: request.noteId, app: 'gyan' },
     recording_config: {
+      /**
+       * RECORD FROM THE MOMENT THE BOT IS IN THE CALL.
+       *
+       * Their schema, read live on 2026-12-09, defaults this to `participant_join`: "Bot will
+       * start recording when the first participant joins the call. If a participant is already
+       * present when the bot joins, the bot will automatically start recording."
+       *
+       * THAT DEFAULT COST THE FOUNDER A WHOLE MEETING. On a real GoTo Meeting call the bot was in
+       * the room, listed in the participants beside the host, and never started recording: it sat
+       * in `in_call_not_recording` until it timed out, and the note failed. GoTo is the newest
+       * platform the service supports, and it evidently does not report the people in a GoTo call
+       * the way the others do, so "the first participant joins" never happened as far as the
+       * service was concerned.
+       *
+       * `call_join` asks for nothing to be detected: the bot is in the call, so it records. That
+       * is also simply what Gyan wants everywhere -- a notetaker records the call it was sent to
+       * -- and the consent was given before the bot was sent, so there is no moment at which
+       * recording could be a surprise. The money is held down by the leave timeouts below and by
+       * the caps in the database, not by starting late.
+       */
+      start_recording_on: 'call_join',
       // Audio only, as small as they offer by name.
       audio_mixed_mp3: {},
       // Video is on by default and Gyan has no use for it. Setting it to null to switch it off is
@@ -118,12 +163,25 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
       retention: { type: 'timed', hours: request.retentionHours },
     },
     automatic_leave: {
-      waiting_room_timeout: WAITING_ROOM_SECONDS[request.platform],
       everyone_left_timeout: { timeout: EVERYONE_LEFT_SECONDS },
+      in_call_not_recording_timeout: NOT_RECORDING_SECONDS,
     },
-    chat: {
-      // THE CONSENT NOTICE, said out loud in the meeting, to everybody. Gyan never records a
-      // meeting without a notice for the people in it (CLAUDE.md hard rule 8).
+  };
+
+  if (request.waitingRoomSeconds && request.waitingRoomSeconds > 0) {
+    (body.automatic_leave as Record<string, unknown>).waiting_room_timeout = request.waitingRoomSeconds;
+  }
+
+  // THE CONSENT NOTICE, said out loud in the meeting, to everybody. Gyan never records a meeting
+  // without a notice for the people in it (CLAUDE.md hard rule 8).
+  //
+  // GoTo MEETING CANNOT CARRY IT. Their own page says sending chat messages is not supported
+  // there, so these settings are left out entirely for a platform whose row says chat_notice is
+  // false -- sending them would get the whole request refused and no bot would go at all. The
+  // person was asked to confirm DIFFERENT words in that case, which say plainly that the bot's
+  // name in the participant list is the only notice (src/content/bot-consent.ts).
+  if (request.chatNotice) {
+    body.chat = {
       on_bot_join: { send_to: 'everyone', message: request.consentMessage },
       // Recall warns that somebody who joins AFTER the first message never sees it. So it is said
       // again to each person who arrives.
@@ -134,8 +192,8 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
       // required."]}}}`. Found the hard way on 2026-11-30. False, because the host is a person in
       // the meeting like any other and is owed the same notice.
       on_participant_join: { message: request.consentMessage, exclude_host: false },
-    },
-  };
+    };
+  }
 
   // The longest the bot may record for, from the plans table. This is what makes
   // plans.max_meeting_minutes bite on a bot: the bot leaves by itself and stops costing money,
@@ -245,7 +303,12 @@ async function stopBot(o: { externalId: string; apiKey: string; fetcher?: typeof
 const PHASE_FOR_CODE: Record<string, BotPhase> = {
   joining_call: 'joining',
   in_waiting_room: 'waiting',
-  in_call_not_recording: 'joining',
+  // IN the call, not recording yet. This was read as 'joining' until 2026-12-09, which ranks
+  // BELOW 'waiting', so the database threw it away as a step backwards and a bot sitting in a
+  // real GoTo call was still being described as stuck in the waiting room. Their own page says
+  // to "prefer in_call_not_recording or in_call_recording if you need a signal that the bot has
+  // entered the meeting" -- it was ranked as if it meant the opposite of what it says.
+  in_call_not_recording: 'joined',
   recording_permission_allowed: 'recording',
   in_call_recording: 'recording',
   recording_permission_denied: 'failed',
@@ -254,80 +317,264 @@ const PHASE_FOR_CODE: Record<string, BotPhase> = {
 };
 
 /**
- * Why a bot never recorded, in words somebody can act on.
+ * Why a bot never recorded: one of Gyan's eleven codes, and the sentence that goes with it.
  *
- * Taken from their sub-codes page. The point of translating them is that "timeout_exceeded_
- * waiting_room" tells a person nothing, and "Nobody let Gyan into the meeting" tells them exactly
- * what to do differently next time.
+ * THE POINT OF TRANSLATING THEM is that `timeout_exceeded_waiting_room` tells a person nothing,
+ * and "Nobody let Gyan into the meeting" tells them exactly what to do differently next time. The
+ * code is what lets the app also offer the three ways on -- upload a recording, paste a
+ * transcript, record with the phone -- so a failure is never a dead end (prompt 15.5).
+ *
+ * Written from their sub-codes page, read on 2026-12-08. Their own warning is that the list grows
+ * without notice, so anything not named here lands on `unknown` rather than being shown raw.
  */
+export function failureForSubCode(code: string, subCode: string | null): { code: FailureCode; reason: string } {
+  const key = failureCodeForSubCode(code, subCode);
+  // The code is COARSE on purpose -- eleven words, so the app can offer the right three things to
+  // do next without a branch per platform. But a handful of situations deserve better words than
+  // the code's own sentence, because naming the platform's own mechanism is the difference between
+  // advice somebody can act on and a shrug. Those words are here, beside the codes they belong to.
+  return { code: key, reason: SPECIFIC_REASONS[subCode ?? ''] ?? BOT_FAILURES[key] };
+}
+
+/**
+ * The failures worth their own sentence.
+ *
+ * Each one names a real mechanism on one platform. "The host's settings block outside apps" is
+ * true of all of these and useless for any of them; "somebody has to approve the request to
+ * record" tells a Zoom host exactly what they missed.
+ */
+const SPECIFIC_REASONS: Record<string, string> = {
+  // Zoom is the only platform where recording needs the host to say yes, and they get about 60
+  // seconds to answer. Every zoom_local_recording_* code is a way for that to go wrong, so they
+  // are listed one by one rather than matched by prefix: a new one should fall through to the
+  // general sentence rather than claim something that may not be true of it.
+  zoom_local_recording_disabled:
+    'The Zoom host did not allow recording. In Zoom, somebody has to approve the request to record.',
+  zoom_local_recording_request_disabled:
+    'The Zoom host did not allow recording. In Zoom, somebody has to approve the request to record.',
+  zoom_local_recording_request_disabled_by_host:
+    'The Zoom host did not allow recording. In Zoom, somebody has to approve the request to record.',
+  zoom_local_recording_request_denied_by_host:
+    'The Zoom host did not allow recording. In Zoom, somebody has to approve the request to record.',
+  zoom_host_not_present:
+    'There was no host in the Zoom call to approve the recording, so Gyan could not record it.',
+  zoom_web_disallowed: 'Zoom would not let Gyan into that call. The host\u2019s Zoom settings block outside apps.',
+  zoom_bot_blocked: 'Zoom would not let Gyan into that call. The host\u2019s Zoom settings block outside apps.',
+  zoom_account_blocked: 'Zoom would not let Gyan into that call. The host\u2019s Zoom settings block outside apps.',
+  google_meet_knocking_disabled:
+    'The host has turned off letting new people in, so Gyan could not even ask to join.',
+  google_meet_organisation_restricted:
+    'That call is only open to people in the host\u2019s own organisation, so Gyan could not join.',
+  microsoft_teams_townhall_meeting_not_supported:
+    'Gyan cannot record a Microsoft Teams town hall or live event.',
+  // Webex, added in prompt 15.5. Their own page says a meeting that needs a PIN or a password
+  // cannot be joined at all, which is worth saying as a fact rather than as "not yet".
+  webex_pin_required: 'That Webex meeting needs a PIN, and Gyan cannot join a meeting that has one.',
+  webex_password_required:
+    'That Webex meeting needs a password, and Gyan cannot join a meeting that has one.',
+  webex_user_has_excessive_device_registrations:
+    'Too many notetakers are in Webex calls at once just now. This one is ours to put right, not yours. It is worth trying again.',
+
+  // The ways a call can end, which all land on `ended_early` but are not the same story. These
+  // sentences are the ones this file had before prompt 15.5, kept because each says something the
+  // general one cannot.
+  meeting_ended: 'The meeting had already ended.',
+  meeting_not_started: 'The meeting never started, so there was nothing to record.',
+  timeout_exceeded_noone_joined: 'Nobody else joined the call, so there was nothing to record.',
+  timeout_exceeded_everyone_left: 'The call ended.',
+  call_ended_by_host: 'The call ended.',
+  bot_received_leave_call: 'The call ended.',
+  timeout_exceeded_silence_detected:
+    'Nobody said anything for a long time, so Gyan left the call.',
+  bot_kicked_from_call: 'Gyan was removed from the call.',
+  meeting_full: 'The meeting was full, so there was no room for Gyan.',
+  meeting_locked: 'That meeting was locked, so Gyan could not join it.',
+  meeting_password_incorrect: 'That meeting needs a password, which Gyan cannot use yet.',
+
+  // The two "in the meeting but never recorded" codes, which are not the same story as each
+  // other either: one is nothing happening, the other is a host who was asked and said no.
+  timeout_exceeded_in_call_not_recording:
+    'Gyan was in the meeting the whole time but never managed to start recording, so there was nothing to write up.',
+  timeout_exceeded_recording_permission_denied:
+    'Gyan was in the meeting but was never allowed to record it. On Zoom somebody has to approve the request to record, and they get about sixty seconds to answer.',
+};
+
+/** The old name, kept because the sentence alone is all some callers want. */
 export function reasonForSubCode(code: string, subCode: string | null): string {
+  return failureForSubCode(code, subCode).reason;
+}
+
+function failureCodeForSubCode(code: string, subCode: string | null): FailureCode {
   const sub = subCode ?? '';
 
-  // A Zoom credentials problem at the bot service. Their own Zoom pages say a bot "only
-  // require[s] a meeting URL", and these codes only appear for an account that has supplied its
-  // own Zoom app -- so if this ever shows up it is ours to fix, not the person's, and the words
-  // say so rather than sending them off to configure something they have no access to.
-  if (sub.startsWith('zoom_sdk_') || sub === 'zoom_invalid_signature') {
-    return 'Gyan could not join that Zoom call. This one is ours to put right, not yours.';
+  // ---------------------------------------------------------------------------
+  // Ours to fix. A credentials or account problem at the bot service, on any platform. The person
+  // in the app cannot do a thing about any of these, and a message that sent them off to
+  // configure something they have no access to would be worse than no message.
+  // ---------------------------------------------------------------------------
+  if (
+    sub.startsWith('zoom_sdk_') ||
+    sub === 'zoom_invalid_signature' ||
+    sub === 'zoom_invalid_join_token' ||
+    sub === 'zoom_token_expired' ||
+    sub === 'zoom_obf_or_zak_missing_or_invalid' ||
+    // Webex: either the meeting was invalid or OUR Webex credentials are not set up. Their page
+    // gives one code for both, and the second is the one worth saying out loud, because a bad link
+    // already has its own message from the link reader before a bot is ever sent.
+    sub === 'webex_join_meeting_error' ||
+    sub === 'webex_service_app_unauthorized' ||
+    // Cisco caps Gyan at 100 bots in calls at once, across every customer. That is ours to manage.
+    sub === 'webex_user_has_excessive_device_registrations' ||
+    sub === 'google_meet_login_not_available' ||
+    sub === 'google_meet_sign_in_missing_login_credentials' ||
+    sub === 'google_meet_sso_sign_in_missing_login_credentials' ||
+    sub === 'google_meet_sign_in_missing_recovery_credentials' ||
+    sub === 'google_meet_sso_sign_in_missing_totp_secret' ||
+    sub === 'microsoft_teams_sign_in_credentials_missing' ||
+    sub === 'microsoft_teams_2fa_required' ||
+    sub === 'failed_to_launch_in_time' ||
+    sub === 'sso_not_configured' ||
+    sub === 'sso_login_account_disabled' ||
+    sub === 'sso_login_invalid_recipient'
+  ) {
+    return 'ours_to_fix';
   }
-  if (sub === 'zoom_web_disallowed' || sub === 'zoom_bot_blocked' || sub === 'zoom_account_blocked') {
-    return 'Zoom would not let Gyan into that call. The host\u2019s Zoom settings block outside apps.';
+
+  // ---------------------------------------------------------------------------
+  // The meeting will not have a notetaker in it. A real setting, on the host's side.
+  // ---------------------------------------------------------------------------
+  if (
+    sub === 'zoom_web_disallowed' ||
+    sub === 'zoom_bot_blocked' ||
+    sub === 'zoom_account_blocked' ||
+    sub === 'zoom_anonymous_join_not_allowed' ||
+    sub === 'zoom_authorized_participants_only' ||
+    sub === 'google_meet_bot_blocked' ||
+    sub === 'google_meet_organisation_restricted' ||
+    sub === 'google_meet_knocking_disabled' ||
+    sub === 'google_meet_permission_denied_breakout' ||
+    sub === 'google_meet_watermark_kicked' ||
+    sub === 'microsoft_teams_bot_not_invited' ||
+    sub === 'microsoft_teams_captcha_error' ||
+    sub === 'zoom_captcha_required' ||
+    sub === 'meeting_not_accessible' ||
+    sub === 'meeting_locked' ||
+    // Zoom is the only platform where recording needs the host to say yes, and every one of these
+    // is a way for that to fail. The host had 60 seconds, or never saw the request at all.
+    sub.startsWith('zoom_local_recording') ||
+    sub === 'zoom_host_not_present' ||
+    sub === 'zoom_bot_in_waiting_room' ||
+    code === 'recording_permission_denied'
+  ) {
+    return 'no_bots_allowed';
   }
-  // Zoom bots record by asking the host for local recording permission, which is a real step
-  // that Meet and Teams do not have. The host has 60 seconds to say yes.
-  if (sub.startsWith('zoom_local_recording')) {
-    return 'The Zoom host did not allow recording. In Zoom, somebody has to approve the request to record.';
-  }
-  if (sub === 'google_meet_knocking_disabled') {
-    return 'The host has turned off letting new people in, so Gyan could not even ask to join.';
+
+  // ---------------------------------------------------------------------------
+  // The platform cannot do this kind of meeting at all.
+  // ---------------------------------------------------------------------------
+  if (
+    sub === 'zoom_events_not_supported' ||
+    sub === 'zoom_voice_recording_not_supported' ||
+    sub === 'microsoft_teams_townhall_meeting_not_supported' ||
+    sub === 'microsoft_teams_breakout_room_unsupported' ||
+    sub === 'breakout_room_not_open'
+  ) {
+    return 'unsupported';
   }
 
   switch (sub) {
     case 'meeting_link_invalid':
     case 'meeting_link_expired':
     case 'meeting_not_found':
-      return 'That link did not work. Check you pasted the whole invitation link.';
+    case 'zoom_meeting_not_accessible':
+    case 'zoom_meeting_host_inactive':
+    case 'zoom_invalid_webinar_invite':
+      return 'bad_link';
+
+    // Webex is the platform where this comes up most: their own page says a meeting that needs a
+    // PIN or a password cannot be joined at all.
     case 'meeting_password_incorrect':
-      return 'That meeting needs a password, which Gyan cannot use yet.';
+    case 'webex_pin_required':
+    case 'webex_password_required':
+      return 'needs_password';
+
     case 'meeting_requires_sign_in':
     case 'meeting_requires_registration':
-      return 'That meeting only lets signed-in people in, so Gyan could not join.';
-    case 'meeting_not_accessible':
-    case 'meeting_locked':
-      return 'The meeting settings did not let Gyan in. The organiser can allow outside people to join.';
+    case 'zoom_registration_required':
+    case 'zoom_email_required':
+    case 'zoom_sso_login_required':
+    case 'zoom_email_blocked_by_admin':
+    case 'missing_webinar_license':
+    case 'google_meet_sign_in_failed':
+    case 'google_meet_sign_in_captcha_failed':
+    case 'google_meet_sso_sign_in_failed':
+    case 'microsoft_teams_sign_in_failed':
+      return 'needs_sign_in';
+
     case 'meeting_full':
-      return 'The meeting was full, so there was no room for Gyan.';
+      return 'no_bots_allowed';
+
     case 'meeting_ended':
-      return 'The meeting had already ended.';
     case 'meeting_not_started':
-      return 'The meeting never started, so there was nothing to record.';
+    case 'timeout_exceeded_noone_joined':
+    case 'timeout_exceeded_everyone_left':
+    case 'timeout_exceeded_silence_detected':
+    case 'timeout_exceeded_only_bots_detected_using_participant_names':
+    case 'timeout_exceeded_only_bots_detected_using_participant_events':
+    case 'call_ended_by_host':
+    case 'call_ended_by_platform_idle':
+    case 'bot_received_leave_call':
+    case 'microsoft_teams_event_not_started_for_external':
+      return 'ended_early';
+
     case 'bot_not_accepted':
+    case 'bot_kicked_from_call':
     case 'bot_kicked_from_waiting_room':
     case 'timeout_exceeded_waiting_room':
     case 'call_ended_by_platform_waiting_room_timeout':
-      return 'Nobody let Gyan into the meeting. Somebody in the call has to admit it from the waiting room.';
-    case 'bot_kicked_from_call':
-      return 'Gyan was removed from the call.';
-    case 'timeout_exceeded_noone_joined':
-      return 'Nobody else joined the call, so there was nothing to record.';
-    case 'timeout_exceeded_everyone_left':
-    case 'call_ended_by_host':
-    case 'bot_received_leave_call':
-      return 'The call ended.';
-    case 'timeout_exceeded_silence_detected':
-      return 'Nobody said anything for a long time, so Gyan left the call.';
+      return 'not_admitted';
+
+    // IN THE MEETING, AND NEVER RECORDED. These two were lumped in with "nobody let Gyan in"
+    // until 2026-12-09, when the founder watched a notetaker sit in their GoTo participant list
+    // for a whole meeting and was then told nobody had admitted it. Their own page: this one
+    // means the bot "left the call because it never started recording". The bot got in. Something
+    // after that did not happen, and sending somebody off to check their waiting room is sending
+    // them to fix a thing that was never broken.
+    case 'timeout_exceeded_in_call_not_recording':
+    case 'timeout_exceeded_recording_permission_denied':
+      return 'never_recorded';
+
     case 'timeout_exceeded_in_call_recording':
     case 'call_ended_by_platform_max_length':
-      return 'The meeting reached the longest length your plan allows for one note.';
-    case 'recording_permission_denied':
-      return 'The host did not allow recording.';
+      return 'too_long';
+
+    // The captions the host had switched off. Gyan never buys the service's transcription -- it
+    // uses Deepgram -- so this only means the recording has no speaker names, not that it failed.
+    case 'microsoft_teams_captions_failure':
+      return 'unknown';
+
     default:
       break;
   }
 
-  if (code === 'recording_permission_denied') return 'The host did not allow recording.';
-  if (code === 'fatal') return 'Gyan could not join that call.';
-  return 'The call ended before Gyan could finish recording.';
+  // A transient server fault at the platform. Trying again usually works, which is the one thing
+  // worth saying, and the generic sentence is the honest one.
+  if (
+    sub === 'zoom_internal_error' ||
+    sub === 'zoom_connection_failed' ||
+    sub === 'zoom_join_timeout' ||
+    sub === 'google_meet_internal_error' ||
+    sub === 'google_meet_video_error' ||
+    sub === 'google_meet_meeting_room_not_ready' ||
+    sub === 'microsoft_teams_internal_error' ||
+    sub === 'microsoft_teams_call_dropped' ||
+    sub === 'bot_errored'
+  ) {
+    return 'unknown';
+  }
+
+  if (code === 'fatal') return 'unknown';
+  return 'ended_early';
 }
 
 /**
@@ -472,12 +719,14 @@ export function readEvent(rawBody: string): ProviderEvent {
   const phase = PHASE_FOR_CODE[effective];
   if (!phase) return { kind: 'ignore', why: `unknown code ${effective.slice(0, 40)}` };
 
+  const failure = phase === 'failed' ? failureForSubCode(effective, subCode) : null;
   return {
     kind: 'phase',
     externalId,
     noteId,
     phase,
-    reason: phase === 'failed' ? reasonForSubCode(effective, subCode) : null,
+    reason: failure?.reason ?? null,
+    failureCode: failure?.code ?? null,
   };
 }
 
@@ -740,6 +989,8 @@ async function deleteCalendar(o: {
 async function listCalendarEvents(o: {
   externalId: string;
   apiKey: string;
+  /** The platform rows, so a link can be recognised. Read fresh by the caller for each sync. */
+  platforms: MeetingPlatform[];
   from?: string;
   changedSince?: string;
   next?: string | null;
@@ -779,7 +1030,7 @@ async function listCalendarEvents(o: {
   const rows = Array.isArray(answer?.results) ? answer.results : [];
   return {
     events: rows
-      .map((row) => readCalendarEvent(row))
+      .map((row) => readCalendarEvent(row, o.platforms))
       .filter((e): e is CalendarEvent => e !== null),
     next: typeof answer?.next === 'string' && answer.next !== '' ? answer.next : null,
   };
@@ -795,19 +1046,29 @@ async function scheduleBotForEvent(request: ScheduleBotRequest): Promise<{ exter
     bot_name: request.botName.slice(0, 100),
     join_at: request.joinAt,
     recording_config: {
+      // The same two as startBot above, and for the same reasons. A booking that behaved
+      // differently from a pasted link would be a second set of bugs to find.
+      start_recording_on: 'call_join',
       audio_mixed_mp3: {},
       video_mixed_mp4: null,
       retention: { type: 'timed', hours: request.retentionHours },
     },
     automatic_leave: {
-      waiting_room_timeout: WAITING_ROOM_SECONDS[request.platform],
       everyone_left_timeout: { timeout: EVERYONE_LEFT_SECONDS },
-    },
-    chat: {
-      on_bot_join: { send_to: 'everyone', message: request.consentMessage },
-      on_participant_join: { message: request.consentMessage, exclude_host: false },
+      in_call_not_recording_timeout: NOT_RECORDING_SECONDS,
     },
   };
+  if (request.waitingRoomSeconds && request.waitingRoomSeconds > 0) {
+    (botConfig.automatic_leave as Record<string, unknown>).waiting_room_timeout =
+      request.waitingRoomSeconds;
+  }
+  // Left out entirely when the platform cannot carry it. See startBot above.
+  if (request.chatNotice) {
+    botConfig.chat = {
+      on_bot_join: { send_to: 'everyone', message: request.consentMessage },
+      on_participant_join: { message: request.consentMessage, exclude_host: false },
+    };
+  }
   if (request.maxMinutes && request.maxMinutes > 0) {
     (botConfig.automatic_leave as Record<string, unknown>).in_call_recording_timeout =
       Math.round(request.maxMinutes * 60);
@@ -962,7 +1223,7 @@ function readStatus(value: unknown): CalendarStatus {
 }
 
 /** One row of their events list, reduced to Gyan's own shape. Null when it is unusable. */
-export function readCalendarEvent(row: unknown): CalendarEvent | null {
+export function readCalendarEvent(row: unknown, platforms: MeetingPlatform[]): CalendarEvent | null {
   const e = row as Record<string, unknown> | null;
   if (!e || typeof e.id !== 'string' || e.id === '') return null;
   if (typeof e.start_time !== 'string' || e.start_time === '') return null;
@@ -979,9 +1240,10 @@ export function readCalendarEvent(row: unknown): CalendarEvent | null {
     endsAt: typeof e.end_time === 'string' && e.end_time !== '' ? e.end_time : null,
     meetingUrl,
     // Worked out from the link with Gyan's own reader, NOT from their `meeting_platform` field.
-    // Their enum includes platforms Gyan cannot send a bot to, and the three it can are decided by
-    // docs/product-spec.md, not by a vendor.
-    platform: meetingUrl ? platformFor(meetingUrl) : null,
+    // Their enum includes platforms Gyan cannot send a bot to, and which ones Gyan can is decided
+    // by public.meeting_platforms, not by a vendor. A platform the founder has switched off reads
+    // as null here, so nothing is ever booked for it.
+    platform: meetingUrl ? (platformFor(meetingUrl, platforms)?.key ?? null) : null,
     attendees: fields.attendees,
     organizerEmail: fields.organizerEmail,
     isDeleted: e.is_deleted === true || fields.cancelled,

@@ -58,7 +58,7 @@ Every screen has 4 states: empty, loading, error, and success. See the Design pr
 | 7b | Deleting several notes | A Select mode ticks notes and deletes them together, after one box that lists what will go. Deleting removes the recordings too, and does not give the month's meetings back. A note somebody else made cannot be ticked unless you own the account | Two notes are deleted in one go, their files are gone from storage, and a teammate's note is refused by name |
 | 8 | Preferred language | Set in Settings and during first sign in. Summaries, action items, chat answers, and recap emails use it | Switching to Hindi shows the same answer in Hindi |
 | 9 | Translate on request | A Translate button on any transcript, summary, or chat answer. Pick any language. The result is saved | A second request for the same language loads at once and costs nothing |
-| 10 | Meeting bot | Paste a Zoom, Meet, or Teams link. The bot joins with a clear name, announces that it is recording, and sends notes when the call ends. **Built behind the switch (prompt 14)**, which is off for every account until the founder turns it on by hand in the Supabase dashboard, and stays off until a lawyer has reviewed the consent wording in `src/content/bot-consent.ts`. Hours come from `plans.bot_hours_per_month`, which is 0 on Free. All three platforms work from a link, as far as Recall's own pages say. **The catch on Zoom is different from the other two: a Zoom bot records by asking the host for permission, and the host has 60 seconds to say yes** | The bot joins a real call on Google Meet and Teams and the notes arrive. Zoom is untested against a real call. The switch is off until the wording is signed off |
+| 10 | Meeting bot | Paste a link to a call and a bot joins it with a clear name, announces that it is recording, and sends notes when the call ends. **Five platforms since prompt 15.5**: Google Meet, Microsoft Teams, Zoom, Webex and GoTo Meeting. **The list is rows in `meeting_platforms`, not code**, so the founder can switch one off in the Supabase dashboard without a release — and `start_bot_note` refuses a platform that is off, so it is not only the screen being polite. Each one shows **Tested** or **Beta** beside its name, and only a real meeting the founder has held moves it to Tested. **Built behind the switch (prompt 14)**, which is off for every account until the founder turns it on by hand, and stays off until a lawyer has reviewed the consent wording in `src/content/bot-consent.ts`. Hours come from `plans.bot_hours_per_month`, which is 0 on Free. **Two platform catches worth knowing: a Zoom bot records by asking the host for permission, with 60 seconds to answer; and GoTo Meeting will not let a bot write in the meeting chat at all, so there the bot cannot say it is recording and a different, blunter confirmation is asked for.** Slack huddles cannot be added: the bot service has no huddle bot. **Every failure ends with three other ways to get a note**: upload a recording, paste a transcript, or record the call yourself | **All five platforms are Tested.** A real meeting was held on Google Meet, Microsoft Teams, Webex, GoTo Meeting and Zoom on 2026-12-09, a notetaker was sent to each, and a note with a transcript came back from every one. Zoom was the last and had been untested since prompt 14. No platform says Beta now; the word is kept because it is what the next platform added will show on its first day. The switch is off until the wording is signed off |
 | 11 | Share out | Email a recap to attendees. Post to a Slack or Teams channel. The account owner chooses who gets recap emails: the owner only, the team members, or both. The default is the owner only | A test recap arrives by email and in a Slack channel, and only to the people the owner chose |
 | 12 | Free and paid plans | Check the limit before processing. Show an upgrade screen when it is reached. An admin changes limits without new code | Changing the free limit from 5 to 3 in the admin page takes effect right away |
 | 13 | Team seats | The owner invites teammates by email. Members use the owner's plan | A teammate accepts an invite and sees shared notes |
@@ -78,17 +78,25 @@ progress animation, except where noted. The one list lives in `src/components/ui
    nothing is happening. A meeting less than ten minutes away starts at Joining instead. Cancelled
    from Upcoming meetings, not from the note. Added 2026-12-04.
 2. **Joining.** The notetaker is asking to be let into the call (features 10 and 15).
-3. **In waiting room.** Nobody has admitted the bot yet. **The one status that asks something of
-   the person**, so it says so in words and the note carries an orange edge.
-4. **Recording.** The bot is in the call.
-5. **Getting the recording.** The call has ended and the audio is being collected. Shown as
+3. **In waiting room.** Nobody has admitted the bot yet. **A status that asks something of the
+   person**, so it says so in words and the note carries an orange edge.
+4. **In the call.** The bot is inside the meeting but has not started recording. On four of the
+   five platforms there is nothing to do and the note says it is about to record. **On Zoom this
+   is the moment the host is asked to allow recording**, with about a minute to answer, so Zoom
+   alone carries the orange edge here and says what Zoom is asking. Added 2026-12-09, after a
+   notetaker sat in a real GoTo call while the note went on saying "In waiting room" under a
+   heading asking the founder to let in a bot that was already in the room with them: the state
+   had no word of its own, so it was written down as Joining, which ranks below In waiting room
+   and was therefore thrown away as a step backwards.
+5. **Recording.** The bot is recording the call.
+6. **Getting the recording.** The call has ended and the audio is being collected. Shown as
    Recording until 2026-11-30, which told somebody their finished call was still being recorded.
-6. **Uploading.** The file is being sent (an upload, or a recording made in the browser).
-7. **Queued.** Waiting to be processed. From here a bot note is an ordinary note.
-8. **Transcribing.** Speech is being turned into text.
-9. **Summarizing.** The summary, action items, and mind map are being written.
-10. **Ready.** Everything is available. **A meeting counts toward the monthly limit only here.**
-11. **Failed.** Something went wrong. Show a plain message and a Retry button. A failed note does
+7. **Uploading.** The file is being sent (an upload, or a recording made in the browser).
+8. **Queued.** Waiting to be processed. From here a bot note is an ordinary note.
+9. **Transcribing.** Speech is being turned into text.
+10. **Summarizing.** The summary, action items, and mind map are being written.
+11. **Ready.** Everything is available. **A meeting counts toward the monthly limit only here.**
+12. **Failed.** Something went wrong. Show a plain message and a Retry button. A failed note does
     not count toward the monthly limit.
 
 ## Translation rules
@@ -103,6 +111,7 @@ progress animation, except where noted. The one list lives in `src/components/ui
 ## Recording consent rules
 
 - The meeting bot has a clear name, and it announces that it is recording when it joins.
+- **One platform cannot carry that announcement, and it gets its own wording rather than a silent exception.** GoTo Meeting does not let a bot send chat messages at all, so on GoTo the notice cannot be said. The founder chose on 2026-12-08 to allow the platform with a warning rather than refuse it. There, the confirmation is four lines instead of three and says plainly that the bot cannot say it is recording, that its name in the list of people is the only notice, and that telling the room is the person's own job. **Which wording is asked for comes from the platform's own row, on the server**, so a request carrying the ordinary confirmation for a GoTo link is refused. The bot is still visibly in the call under its own name: nothing is recorded in secret.
 - The meeting bot sits behind a feature switch that stays off until a lawyer has reviewed the consent wording. Nobody can send a bot to a call before then.
 - Before a phone recording starts, show a short reminder to tell everyone that they are being recorded. Some US states require everyone to agree.
 - **Recording a meeting from the browser has no bot and therefore no notice to anybody else**, so the confirmation is stronger than the bot's and is asked before every single recording, not once. It says in plain words that nobody else in the call will see a notetaker, that telling them is the person's own job, and that some places need everyone's permission. The confirmation is stored against that meeting with the version and a fingerprint of the exact words. The wording is in the same DRAFT file as the bot's and needs the same lawyer review.

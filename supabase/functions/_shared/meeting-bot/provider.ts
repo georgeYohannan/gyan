@@ -10,37 +10,52 @@
 // (__tests__/one-file-names-recall-test.ts) reads the whole project and fails if the word "recall"
 // appears anywhere it should not, so this is a promise rather than an intention.
 
-/** The three platforms Gyan sends a bot to. Nothing else is accepted. */
-export const PLATFORMS = ['zoom', 'meet', 'teams'] as const;
-export type Platform = (typeof PLATFORMS)[number];
-
-/** What people call each one, for a screen and for a plain message. */
-export const PLATFORM_LABEL: Record<Platform, string> = {
-  zoom: 'Zoom',
-  meet: 'Google Meet',
-  teams: 'Microsoft Teams',
-};
+import { platformList, type MeetingPlatform } from './platforms.ts';
 
 /**
- * Where a bot has got to. These are the only six words the rest of Gyan knows.
+ * WHICH PLATFORM, as the one word that goes in meeting_bots.platform.
+ *
+ * It used to be a union of exactly three words. It is a plain string since prompt 15.5, because
+ * the list of platforms is rows in public.meeting_platforms and not a decision in code -- see
+ * ./platforms.ts. What a platform is CALLED, how long its waiting room may be and what to tell
+ * somebody about getting the bot admitted are all columns on that row now, so the three lookup
+ * tables that used to live here and in the vendor's file are gone.
+ */
+export type Platform = string;
+
+/** The whole platform row. Defined in ./platforms.ts, re-exported so callers need one import. */
+export type { MeetingPlatform };
+
+/**
+ * Where a bot has got to. These are the only seven words the rest of Gyan knows.
  *
  *   joining    -- asking to be let in
  *   waiting    -- in the waiting room, nobody has let it in yet
+ *   joined     -- IN the call, not recording yet
  *   recording  -- in the call, recording
  *   processing -- the call has ended and the service is putting the recording together
  *   ready      -- the recording is in OUR storage. From here it is an ordinary note.
  *   failed     -- it never got in, or something went wrong. Always with a plain reason.
  *
+ * 'joined' was added on 2026-12-09, after a bot sat in a real GoTo call while the note went on
+ * saying "In waiting room" and asking the founder to let in a bot that was already there. The
+ * difference between 'waiting' and 'joined' is the difference between somebody having something
+ * to do and having nothing to do, so collapsing them was never harmless.
+ *
  * They only ever go forwards. `record_bot_phase` in the database refuses anything else, because
- * status events really do arrive out of order.
+ * status events really do arrive out of order. 'waiting' -> 'joined' is named there as the one
+ * sideways move that is real.
  */
-export const BOT_PHASES = ['joining', 'waiting', 'recording', 'processing', 'ready', 'failed'] as const;
+export const BOT_PHASES = ['joining', 'waiting', 'joined', 'recording', 'processing', 'ready', 'failed'] as const;
 export type BotPhase = (typeof BOT_PHASES)[number];
 
 /** What the app shows for each phase. One word per state, never a colour on its own. */
 export const PHASE_LABEL: Record<BotPhase, string> = {
   joining: 'Joining',
   waiting: 'In waiting room',
+  // Not "Joined": the word has to read as a state somebody is in, beside "Recording", not as a
+  // thing that happened a moment ago.
+  joined: 'In the call',
   recording: 'Recording',
   // Its own word since 2026-11-30. The call has ended and the service is handing the audio over,
   // which is not the same thing as still recording somebody.
@@ -61,6 +76,17 @@ export type StartBotRequest = {
   maxMinutes: number | null;
   /** The notice the bot says in the meeting chat when it joins. From src/content/bot-consent.ts. */
   consentMessage: string;
+  /**
+   * CAN THE NOTICE BE SAID AT ALL? From the platform's own row. False on GoTo Meeting, which does
+   * not let a bot write in the chat, and the request then carries no chat settings whatsoever.
+   * The person was asked to confirm different words in that case (QUIET_BOT_CONSENT_LINES).
+   */
+  chatNotice: boolean;
+  /**
+   * How long the bot may sit in a waiting room before it gives up, from the platform's row. Null
+   * means the service's own default. This used to be a table of three numbers in the vendor's file.
+   */
+  waitingRoomSeconds: number | null;
   /** How long the service may keep its own copy of the recording. Gyan deletes it sooner. */
   retentionHours: number;
   apiKey: string;
@@ -75,7 +101,16 @@ export type StartBotRequest = {
  * nobody has seen before must be dropped quietly, not turned into a failed note.
  */
 export type ProviderEvent =
-  | { kind: 'phase'; externalId: string; noteId: string | null; phase: BotPhase; reason: string | null }
+  | {
+      kind: 'phase';
+      externalId: string;
+      noteId: string | null;
+      phase: BotPhase;
+      /** The words somebody reads. Null unless the phase is 'failed'. */
+      reason: string | null;
+      /** The code the app turns into a way forward. Null unless the phase is 'failed'. */
+      failureCode: FailureCode | null;
+    }
   | { kind: 'recording_ready'; externalId: string; noteId: string | null }
   | { kind: 'ignore'; why: string };
 
@@ -192,6 +227,9 @@ export type ScheduleBotRequest = {
   joinAt: string;
   maxMinutes: number | null;
   consentMessage: string;
+  /** The same two facts a pasted-link bot carries, so a booking behaves identically. */
+  chatNotice: boolean;
+  waitingRoomSeconds: number | null;
   retentionHours: number;
   platform: Platform;
   apiKey: string;
@@ -343,6 +381,8 @@ export type MeetingBotProvider = {
   listCalendarEvents(o: {
     externalId: string;
     apiKey: string;
+    /** The platform rows, so a meeting's link can be recognised as one Gyan may join. */
+    platforms: MeetingPlatform[];
     from?: string;
     changedSince?: string;
     next?: string | null;
@@ -383,6 +423,67 @@ export class ProviderError extends Error {
 }
 
 /**
+ * WHY A BOT DID NOT RECORD, as a small fixed set of words Gyan owns.
+ *
+ * The service has about seventy codes of its own and warns that the list will grow. Those are no
+ * use to a person: `timeout_exceeded_waiting_room` tells somebody nothing. So every one of them is
+ * translated into exactly one of the eleven below, and the vendor's file is the only place that
+ * knows the translation (failureForSubCode).
+ *
+ * THE CODE IS STORED AS WELL AS THE SENTENCE (meeting_bots.failure_code, prompt 15.5). The
+ * sentence is what somebody reads; the code is what lets the app offer the right way forward --
+ * upload a recording, paste a transcript, or record with the phone -- instead of a dead end. The
+ * app's half of that is src/content/bot-failures.ts, and a test checks the two lists match.
+ */
+export const FAILURE_CODES = [
+  'not_admitted',
+  'no_bots_allowed',
+  'bad_link',
+  'needs_password',
+  'needs_sign_in',
+  'ended_early',
+  'no_recording',
+  'never_recorded',
+  'too_long',
+  'platform_off',
+  'unsupported',
+  'ours_to_fix',
+  'unknown',
+] as const;
+export type FailureCode = (typeof FAILURE_CODES)[number];
+
+export const BOT_FAILURES: Record<FailureCode, string> = {
+  not_admitted:
+    'Nobody let Gyan into the meeting, so there was nothing to record. Somebody already in the call has to admit it from the waiting room.',
+  no_bots_allowed:
+    'That meeting does not allow a notetaker. The host\u2019s settings block outside apps, or block recording.',
+  bad_link:
+    'That link did not work. Check you pasted the whole invitation link, and that the meeting has not been cancelled.',
+  needs_password: 'That meeting needs a password or a PIN, which Gyan cannot use yet.',
+  needs_sign_in: 'That meeting only lets signed-in people in, so Gyan could not join.',
+  ended_early: 'The meeting ended before Gyan could record anything.',
+  no_recording: 'The call finished but Gyan could not get the recording.',
+  // NOT the same as not_admitted, and telling them apart matters. This is a bot that WAS in the
+  // meeting -- people could see it there -- and never managed to start recording. Saying "nobody
+  // let Gyan in" to somebody who watched it sit in their participant list is not a small slip:
+  // it sends them to fix a thing that was never broken. It happened on 2026-12-09.
+  never_recorded:
+    'Gyan got into the meeting but was never able to start recording, so there was nothing to write up.',
+  too_long: 'That call was longer than your plan allows for one note.',
+  platform_off: 'Gyan has that kind of call switched off just now.',
+  unsupported: 'Gyan does not send a notetaker to that kind of call.',
+  // Our key, our account, our credentials. The person cannot do anything about it, and a message
+  // that sent them off to configure something they have no access to would be worse than useless.
+  ours_to_fix: 'Gyan could not join that call. This one is ours to put right, not yours.',
+  unknown: 'Gyan could not record that call.',
+};
+
+/** Is this one of the eleven words a failure may be? Used where a value comes out of the database. */
+export function isFailureCode(value: unknown): value is FailureCode {
+  return typeof value === 'string' && (FAILURE_CODES as readonly string[]).includes(value);
+}
+
+/**
  * The plain messages. They are here rather than in the vendor's file because they are Gyan's
  * words, not the vendor's, and they must not change when the vendor does.
  */
@@ -393,14 +494,27 @@ export const BOT_MESSAGES = {
   dayCapAccount: 'This account has used its meeting bot time for today. Please try again tomorrow.',
   dayCapService:
     'Gyan has reached its meeting bot limit for today. This is a safety limit, not a problem with your account. Please try again tomorrow.',
-  badLink:
-    'Gyan could not read that as a meeting link. Paste the whole link to a Zoom, Google Meet or Microsoft Teams call.',
+  // A fallback only. Anywhere the platforms are to hand, badLinkFor below says which ones they
+  // are, because "paste a Zoom, Google Meet or Microsoft Teams link" was still being said long
+  // after there were five of them.
+  badLink: 'Gyan could not read that as a meeting link. Paste the whole link to the call.',
+  /**
+   * NO PLATFORMS AT ALL, which is not a thing about the link.
+   *
+   * The only way to get here is the `meeting_platforms` table being missing or empty -- a
+   * database that has not had `supabase db push` run on it. Saying "Gyan could not read that as a
+   * meeting link" would blame a link that is perfectly good and send somebody hunting for a typo
+   * in it, which is exactly what happened to the founder on 2026-12-09 with a valid Zoom link.
+   */
+  noPlatformsSetUp:
+    'Gyan cannot send a bot to any kind of call just now. This is a problem at our end, not with your link. Uploading a recording or pasting a transcript still works.',
   couldNotStart: 'Gyan could not send a bot to that call just now. Please try again.',
   couldNotStop: 'Gyan could not reach the bot to stop it. It will leave by itself when the call ends.',
-  noAudio: 'The call finished but Gyan could not get the recording.',
-  neverAdmitted:
-    'Nobody let Gyan into the meeting, so there was nothing to record. Somebody already in the call has to admit it from the waiting room.',
-  tooLong: 'That call was longer than your plan allows for one note.',
+  // The same sentence as the failure of the same name, said once. These three names are kept
+  // because tests and older code reach for them.
+  noAudio: BOT_FAILURES.no_recording,
+  neverAdmitted: BOT_FAILURES.not_admitted,
+  tooLong: BOT_FAILURES.too_long,
   notFound: 'Gyan could not find that bot.',
   alreadyFinished: 'That bot has already finished.',
 
@@ -420,3 +534,26 @@ export const BOT_MESSAGES = {
   scheduleCancelled: 'That meeting has been cancelled.',
   cancelFailed: 'Gyan could not cancel that notetaker. Please try again.',
 } as const;
+
+/**
+ * "Paste the whole link to a Zoom, Google Meet, Microsoft Teams, Webex or GoTo Meeting call."
+ *
+ * Built from the table rather than written out, so a message can never name three platforms when
+ * the founder has five switched on -- which is exactly what happened to the sentence above.
+ */
+export function badLinkFor(platforms: MeetingPlatform[]): string {
+  // No platforms is not the same thing as an unrecognised link, and must not be said as if it
+  // were. See BOT_MESSAGES.noPlatformsSetUp.
+  if (platforms.every((p) => !p.enabled)) return BOT_MESSAGES.noPlatformsSetUp;
+  return `Gyan could not read that as a meeting link. Paste the whole link to a ${platformList(platforms)} call.`;
+}
+
+/** What to say when a platform Gyan does know about has been switched off. */
+export function platformOffFor(platform: { label: string }, platforms: MeetingPlatform[]): string {
+  const off = `Gyan has ${platform.label} switched off just now.`;
+  // Only name the others when there ARE others. "It still joins a a video call call" is what
+  // the first version of this said with an empty table.
+  return platforms.some((p) => p.enabled)
+    ? `${off} It still joins a ${platformList(platforms)} call.`
+    : off;
+}

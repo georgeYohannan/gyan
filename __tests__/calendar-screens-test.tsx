@@ -14,6 +14,8 @@
  * The browser scripts (tests/18-calendar.spec.ts) drive the same screens as a person would; these
  * are the cheap, fast version of the same promises, and they are the ones that run on `npm test`.
  */
+import { PLATFORM_ROWS } from '../__mocks__/platform-rows';
+import { readPlatforms } from '@/lib/meeting-links';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
@@ -84,10 +86,14 @@ jest.mock('@/lib/calendar', () => ({
 
 const mockGetBotSettings = jest.fn();
 const mockSaveBotName = jest.fn();
+const mockListPlatforms = jest.fn();
 jest.mock('@/lib/meeting-bot', () => ({
   ...jest.requireActual('@/lib/meeting-bot'),
   getBotSettings: (...a: unknown[]) => mockGetBotSettings(...a),
   saveBotName: (...a: unknown[]) => mockSaveBotName(...a),
+  // Prompt 15.5: Upcoming meetings names each meeting with its platform's own label out of the
+  // table, so it needs the rows. They are the real seed rows, not invented ones.
+  listPlatforms: (...a: unknown[]) => mockListPlatforms(...a),
 }));
 
 const botSettings = (over: Record<string, unknown> = {}) => ({
@@ -96,6 +102,7 @@ const botSettings = (over: Record<string, unknown> = {}) => ({
   enabled: true,
   botName: '',
   effectiveName: 'gyan Notetaker (Sam Carter)',
+  platforms: readPlatforms(PLATFORM_ROWS),
   ...over,
 });
 
@@ -104,6 +111,7 @@ beforeEach(() => {
   mockParams = {};
   mockGetCalendar.mockResolvedValue(undefined);
   mockGetBotSettings.mockResolvedValue(botSettings());
+  mockListPlatforms.mockResolvedValue(readPlatforms(PLATFORM_ROWS));
   mockListUpcoming.mockResolvedValue({ connection: connection(), meetings: [meeting()] });
   mockChooseMeeting.mockResolvedValue({ ok: true, scheduled: true, noteId: 'n1' });
   // Mirrors the server: saving a rule WITHOUT a consent argument keeps whatever consent is

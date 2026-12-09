@@ -121,6 +121,10 @@ export default function ProfileScreen() {
       <GlassPanel>
         <Heading level={3}>Email</Heading>
         <SettingRow
+          // A NAME, so a script can assert on THIS address rather than on any copy of it
+          // anywhere on the page. The sidebar footer also shows the signed-in address since
+          // 2026-12-07, which made an exact match find two and fail this screen's own script.
+          testID="settings-profile-email"
           value={email}
           note="This is how you sign in. Ask us if you need to change it."
         />

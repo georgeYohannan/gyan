@@ -21,7 +21,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { RATE_LIMIT_MESSAGE, RateLimited, corsFor, pickKey, underRateLimit } from '../_shared/guard.ts';
 import { authorizeUrl, isProvider, signState, type Provider } from '../_shared/calendar/oauth.ts';
-import { provider } from '../_shared/meeting-bot/index.ts';
+import { loadPlatforms, provider } from '../_shared/meeting-bot/index.ts';
 import { BOT_MESSAGES } from '../_shared/meeting-bot/provider.ts';
 import { AUTO_JOIN_CONSENT_HASH, AUTO_JOIN_CONSENT_VERSION, PROVIDER_RETENTION_HOURS } from '../bot/settings.ts';
 import {
@@ -134,9 +134,14 @@ Deno.serve(async (req) => {
     .maybeSingle();
   const askedBy = (me as { display_name?: string | null } | null)?.display_name ?? null;
 
+  // Which platforms a bot may be sent to, read fresh (prompt 15.5). A meeting on a platform that
+  // is switched off is treated as having no video link, so nothing is booked for it.
+  const platforms = await loadPlatforms(admin);
+
   const options = {
     db: admin,
     provider,
+    platforms,
     apiKey: botKey,
     askedBy,
     retentionHours: PROVIDER_RETENTION_HOURS,

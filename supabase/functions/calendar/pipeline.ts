@@ -16,7 +16,9 @@ import {
   wantsBot,
   type CalendarEvent,
   type MeetingBotProvider,
+  type MeetingPlatform,
 } from '../_shared/meeting-bot/provider.ts';
+import { platformByKey } from '../_shared/meeting-bot/platforms.ts';
 import { botChatNotice, MAX_CHAT_NOTICE } from '../bot/settings.ts';
 
 /**
@@ -92,6 +94,12 @@ export type UpcomingMeeting = {
 export type Options = {
   db: Db;
   provider: MeetingBotProvider;
+  /**
+   * The platform rows, read fresh by the caller (prompt 15.5). A meeting whose link is on a
+   * platform the founder has switched off reads as having no platform at all, so nothing is
+   * booked for it -- turning Webex off has to mean off here too, not only on the screen.
+   */
+  platforms: MeetingPlatform[];
   apiKey: string;
   /** The display name of the person whose calendar it is, for the notice in the meeting chat. */
   askedBy: string | null;
@@ -468,6 +476,7 @@ async function bookAt(
 ): Promise<BookResult> {
   const name = botName && botName !== '' ? botName : 'gyan Notetaker';
   const minutes = maxMinutes;
+  const platform = platformByKey(event.platform, o.platforms);
 
   // THE NOTICE THE BOT SAYS IN THE CHAT, to everybody, and again to each late arrival. Cut to what
   // the strictest platform accepts rather than sent long and silently refused by Google Meet.
@@ -482,6 +491,10 @@ async function bookAt(
       joinAt: event.startsAt,
       maxMinutes: minutes,
       consentMessage: notice,
+      // From the platform's own row. A platform that cannot carry the notice gets no chat
+      // settings at all, the same as a pasted-link bot.
+      chatNotice: platform?.chatNotice ?? true,
+      waitingRoomSeconds: platform?.waitingRoomSeconds ?? null,
       retentionHours: o.retentionHours,
       platform: event.platform!,
       apiKey: o.apiKey,
@@ -703,6 +716,7 @@ async function everyEvent(
   // A hard stop, so a service that always hands a cursor back cannot hang a function.
   for (let page = 0; page < 20; page++) {
     const got = await o.provider.listCalendarEvents({
+      platforms: o.platforms,
       externalId: id,
       apiKey: o.apiKey,
       from: window.from,

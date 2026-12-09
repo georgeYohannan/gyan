@@ -84,21 +84,36 @@ test('a Google Meet link is recognised, and the screen says what will happen in 
   await byId(page, 'meeting-link-url').fill(MEET);
   await expect(byId(page, 'meeting-link-what-happens')).toBeVisible();
   await expect(page.getByText('Gyan joins your Google Meet call as gyan Notetaker (Sam Carter).')).toBeVisible();
-  // The waiting room, in plain words, and the Google Meet detail that catches people out.
-  await expect(page.getByText(/Somebody already in the call has to let Gyan in/)).toBeVisible();
-  await expect(page.getByText(/signed in to the host’s Google Workspace/)).toBeVisible();
+  // The waiting room, in plain words, and the Google Meet detail that catches people out. Asked
+  // for by its own test id since prompt 15.5, because the limits panel below it is another place
+  // the same words could appear and a loose match would stop telling us which one broke.
+  await expect(byId(page, 'meeting-link-admit')).toContainText('Somebody already in the call has to let Gyan in');
+  await expect(byId(page, 'meeting-link-admit')).toContainText('signed in to the host’s Google Workspace');
   await expect(page.getByText(/says in the meeting chat that it is recording/)).toBeVisible();
+  // WHAT THIS PLATFORM CANNOT DO, from its own row. Worth saying before somebody sends a bot to a
+  // meeting Gyan was never going to be able to record and waits for a note.
+  await expect(byId(page, 'meeting-link-limits')).toContainText('Livestreams and breakout rooms cannot be recorded.');
+  // Prompt 15.5: the badge says whether anybody has ever watched Gyan work on this platform.
+  // Google Meet has joined a real call (docs/product-spec.md feature 10), so it reads Tested.
+  await expect(byId(page, 'meeting-link-maturity')).toHaveText('Tested');
+  await expect(byId(page, 'meeting-link-maturity-note')).toBeHidden();
 });
 
-test('each of the three platforms is recognised by name', async ({ page }) => {
+test('each of the five platforms is recognised by name', async ({ page }) => {
   await installFakes(page, ON);
   await signIn(page);
   await gotoApp(page, '/meeting-link');
 
+  // Webex and GoTo Meeting were added in prompt 15.5. Which platforms there are comes out of the
+  // meeting_platforms table now, so this list is the table's labels and not three words in code.
   for (const [link, said] of [
     [MEET, 'Google Meet'],
     ['https://zoom.us/j/1234567890', 'Zoom'],
     ['https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0', 'Microsoft Teams'],
+    ['https://acme.webex.com/acme/j.php?MTID=m123456', 'Webex'],
+    ['https://acme.webex.com/meet/sam.carter', 'Webex'],
+    ['https://app.goto.com/meeting/123456789', 'GoTo Meeting'],
+    ['https://gotomeet.me/samcarter', 'GoTo Meeting'],
   ] as const) {
     await byId(page, 'meeting-link-url').fill(link);
     await expect(page.getByText(new RegExp(`Gyan joins your ${said} call`))).toBeVisible();
@@ -110,13 +125,22 @@ test('A LINK GYAN DOES NOT SUPPORT GETS A FRIENDLY MESSAGE, and nothing is sent'
   await signIn(page);
   await gotoApp(page, '/meeting-link');
 
-  for (const bad of ['hello', 'https://example.com/meeting/1', 'https://zoom.us/about']) {
+  for (const bad of [
+    'hello',
+    'https://example.com/meeting/1',
+    'https://zoom.us/about',
+    // Slack huddles. Gyan has never supported them: the bot service has no huddle bot at all.
+    'https://acme.slack.com/huddle/T01/C02',
+    'https://join.skype.com/abcdef',
+  ]) {
     await byId(page, 'meeting-link-url').fill(bad);
-    await expect(
-      page.getByText(
-        'Gyan could not read that as a meeting link. Paste the whole link to a Zoom, Google Meet or Microsoft Teams call.',
-      ),
-    ).toBeVisible();
+    const said = byId(page, 'meeting-link-unsupported');
+    await expect(said).toContainText('Gyan could not read that as a meeting link.');
+    // And under it, what Gyan CAN join -- built from the table, in the table's own order, so it
+    // can never go on naming three platforms after the founder has switched on five.
+    await expect(said).toContainText(
+      'Gyan can join a Google Meet, Microsoft Teams, Zoom, Webex or GoTo Meeting call.',
+    );
     await expect(byId(page, 'meeting-link-send')).toBeDisabled();
   }
   expect(recorder.functionCalls.filter((c) => c.name === 'bot')).toEqual([]);
@@ -271,7 +295,7 @@ test('IN THE WAITING ROOM, the note says what the person has to do about it', as
   await expect(page.getByLabel('Status: In waiting room', { exact: true })).toBeVisible();
 });
 
-test('while recording, the note says it is in the call and offers to stop', async ({ page }) => {
+test('while recording, the note says so and offers to stop', async ({ page }) => {
   await installFakes(page, {
     ...ON,
     notes: botNote('recording'),
@@ -280,7 +304,9 @@ test('while recording, the note says it is in the call and offers to stop', asyn
   await signIn(page);
   await gotoApp(page, '/note/77777777-7777-4777-8777-777777777777');
 
-  await expect(page.getByText('gyan Notetaker (Sam Carter) is in the call')).toBeVisible();
+  // "is recording", not "is in the call", since 2026-12-09: being in the call is now its own
+  // stage, one before this, and two stages cannot share a heading.
+  await expect(page.getByText('gyan Notetaker (Sam Carter) is recording')).toBeVisible();
   await expect(page.getByLabel('Status: Recording', { exact: true })).toBeVisible();
   await expect(byId(page, 'note-bot-stop')).toBeVisible();
 });
