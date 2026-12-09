@@ -159,7 +159,7 @@ export type FakeData = {
    * go Joining -> In waiting room -> Recording -> Ready, or fail, as a person really would.
    */
   botPhases: {
-    phase: 'joining' | 'waiting' | 'recording' | 'processing' | 'ready' | 'failed';
+    phase: 'joining' | 'waiting' | 'joined' | 'recording' | 'processing' | 'ready' | 'failed';
     status: string;
     reason?: string;
     /** One of the eleven failure codes, for a phase of 'failed'. */
@@ -706,6 +706,10 @@ export const DEFAULTS: FakeData = {
   botPhases: [
     { phase: 'joining', status: 'joining' },
     { phase: 'waiting', status: 'waiting' },
+    // IN the call, not recording yet. In the default walk since 2026-12-09, because it is in the
+    // real one: a bot is let in, and then there is a moment before recording starts. Leaving it
+    // out of the default is how a whole phase went untested while a real bot sat in a real call.
+    { phase: 'joined', status: 'joined' },
     { phase: 'recording', status: 'recording' },
     // The call has ended and the service is handing the audio over. Its own status since
     // 2026-11-30; it used to be shown as Recording, on a call that had already finished.

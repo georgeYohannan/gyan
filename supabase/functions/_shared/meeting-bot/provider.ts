@@ -27,25 +27,35 @@ export type Platform = string;
 export type { MeetingPlatform };
 
 /**
- * Where a bot has got to. These are the only six words the rest of Gyan knows.
+ * Where a bot has got to. These are the only seven words the rest of Gyan knows.
  *
  *   joining    -- asking to be let in
  *   waiting    -- in the waiting room, nobody has let it in yet
+ *   joined     -- IN the call, not recording yet
  *   recording  -- in the call, recording
  *   processing -- the call has ended and the service is putting the recording together
  *   ready      -- the recording is in OUR storage. From here it is an ordinary note.
  *   failed     -- it never got in, or something went wrong. Always with a plain reason.
  *
+ * 'joined' was added on 2026-12-09, after a bot sat in a real GoTo call while the note went on
+ * saying "In waiting room" and asking the founder to let in a bot that was already there. The
+ * difference between 'waiting' and 'joined' is the difference between somebody having something
+ * to do and having nothing to do, so collapsing them was never harmless.
+ *
  * They only ever go forwards. `record_bot_phase` in the database refuses anything else, because
- * status events really do arrive out of order.
+ * status events really do arrive out of order. 'waiting' -> 'joined' is named there as the one
+ * sideways move that is real.
  */
-export const BOT_PHASES = ['joining', 'waiting', 'recording', 'processing', 'ready', 'failed'] as const;
+export const BOT_PHASES = ['joining', 'waiting', 'joined', 'recording', 'processing', 'ready', 'failed'] as const;
 export type BotPhase = (typeof BOT_PHASES)[number];
 
 /** What the app shows for each phase. One word per state, never a colour on its own. */
 export const PHASE_LABEL: Record<BotPhase, string> = {
   joining: 'Joining',
   waiting: 'In waiting room',
+  // Not "Joined": the word has to read as a state somebody is in, beside "Recording", not as a
+  // thing that happened a moment ago.
+  joined: 'In the call',
   recording: 'Recording',
   // Its own word since 2026-11-30. The call has ended and the service is handing the audio over,
   // which is not the same thing as still recording somebody.
@@ -433,6 +443,7 @@ export const FAILURE_CODES = [
   'needs_sign_in',
   'ended_early',
   'no_recording',
+  'never_recorded',
   'too_long',
   'platform_off',
   'unsupported',
@@ -452,6 +463,12 @@ export const BOT_FAILURES: Record<FailureCode, string> = {
   needs_sign_in: 'That meeting only lets signed-in people in, so Gyan could not join.',
   ended_early: 'The meeting ended before Gyan could record anything.',
   no_recording: 'The call finished but Gyan could not get the recording.',
+  // NOT the same as not_admitted, and telling them apart matters. This is a bot that WAS in the
+  // meeting -- people could see it there -- and never managed to start recording. Saying "nobody
+  // let Gyan in" to somebody who watched it sit in their participant list is not a small slip:
+  // it sends them to fix a thing that was never broken. It happened on 2026-12-09.
+  never_recorded:
+    'Gyan got into the meeting but was never able to start recording, so there was nothing to write up.',
   too_long: 'That call was longer than your plan allows for one note.',
   platform_off: 'Gyan has that kind of call switched off just now.',
   unsupported: 'Gyan does not send a notetaker to that kind of call.',

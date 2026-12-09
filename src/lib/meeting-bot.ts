@@ -269,7 +269,7 @@ export async function stopBot(meetingId: string): Promise<{ ok: boolean; message
 
 /** What a bot note is doing, for the note page. */
 export type BotState = {
-  phase: 'joining' | 'waiting' | 'recording' | 'processing' | 'ready' | 'failed';
+  phase: 'joining' | 'waiting' | 'joined' | 'recording' | 'processing' | 'ready' | 'failed';
   platform: string;
   botName: string;
   /** The words the server wrote. What somebody reads. */
@@ -305,7 +305,7 @@ export async function getBotState(meetingId: string): Promise<BotState | undefin
     failureCode: isFailureCode(row.failure_code) ? row.failure_code : null,
     // Only once the service has given the bot an id is there anything to reach.
     canStop:
-      (phase === 'joining' || phase === 'waiting' || phase === 'recording') &&
+      (phase === 'joining' || phase === 'waiting' || phase === 'joined' || phase === 'recording') &&
       typeof row.external_id === 'string' &&
       row.external_id !== '',
   };

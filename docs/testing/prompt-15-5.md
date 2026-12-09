@@ -14,6 +14,51 @@ that matters.
 
 ---
 
+## If you already tested on 2026-12-09
+
+Your two GoTo tests found **four real bugs**. All four are fixed, and all four need pushing and
+deploying again before you try once more:
+
+```
+npx supabase db push --remote
+npx supabase functions deploy bot
+npx supabase functions deploy bot-webhook
+npx supabase functions deploy calendar
+```
+
+Stop and restart the app afterwards, as in step 1.
+
+**What was wrong, in order:**
+
+1. **The note said "In waiting room" while the notetaker was sitting in your meeting.** There is
+   now a stage between In waiting room and Recording, called **In the call**. The bot had got in;
+   Gyan had nowhere to write that down, so it threw the news away.
+
+2. **It never recorded.** This is the big one. The bot service waits, by default, until it
+   *notices a person* in the call before it starts recording. GoTo is the newest platform it
+   supports, and it never noticed you. Gyan now tells it to record **from the moment the bot is
+   in the call**, on every platform. Nothing to detect, nothing to go wrong.
+
+3. **Stop recording said "That bot has already finished"** while the bot was plainly still there.
+   This was the worst of the four: Gyan refusing to get a notetaker out of your meeting when you
+   asked it to. The list that decides which bots can be told to leave is written back-to-front —
+   as the ones it refuses rather than the ones it allows — so it was the one list missed when the
+   new stage went in that morning.
+
+4. **The failed note blamed the waiting room.** You watched the bot in your participant list and
+   were then told nobody had let it in. "In the meeting and never recorded" is now its own reason
+   with its own words.
+
+A fifth thing, not a bug but worth knowing: a bot that is in a call and not recording now gives
+up after **five minutes** instead of the service's default of an hour. If it happens again you
+will find out during the meeting, and it will cost five minutes of your allowance, not sixty.
+
+**On Zoom the new stage is the one that matters.** That is where Zoom asks the HOST to allow
+recording, and gives them about a minute. The note now says so, with the orange edge that means
+"this needs you".
+
+---
+
 ## Part 1 — What I need you to do first (about 10 minutes)
 
 **There are no new keys and no new accounts.** Webex and GoTo both work with the bot service
@@ -307,6 +352,11 @@ What they cannot do is tell you whether a real Webex meeting will let a real not
 
 | What you see | What it means |
 | --- | --- |
+| The notetaker is in the call but the note never reaches **Recording** | Fixed on 2026-12-09, and it needs `npx supabase functions deploy bot`. Gyan now records from the moment the bot is in the call instead of waiting for the service to notice somebody. If it still happens, the note will say so within five minutes rather than at the end. |
+| **Stop recording** says "That bot has already finished" while the bot is still in the call | Fixed on 2026-12-09; needs `npx supabase db push --remote`. If it happens again, you can always remove the notetaker from the meeting yourself, the same way you would remove any guest. |
+| The failed note says **nobody let Gyan in**, but you saw it in the call | Fixed on 2026-12-09; needs `npx supabase functions deploy bot-webhook`. It should now say Gyan was in the meeting and never managed to start recording. |
+| The note says **In waiting room** while you can see the notetaker in the meeting | Fixed on 2026-12-09, but the fix has to be deployed: `npx supabase db push --remote` and `npx supabase functions deploy bot-webhook`. The note should say **In the call**. |
+| On Zoom, the note says **In the call** with an orange edge | That is right, and it needs you. Zoom is asking you to allow recording and only waits about a minute. Switch to Zoom and press Allow. |
 | "Gyan could not read that as a meeting link. Paste the whole link to a **Zoom, Google Meet or Microsoft Teams** call." | **Three platforms named means you are looking at the old app.** Stop the app server, start it again, and reload the browser holding `Shift`. Step 1. This is not a database problem and your link is almost certainly fine. |
 | "Gyan could not read that as a meeting link" for a link you know is right, and the message names **five** platforms | Now it really is the link shape. Send it to me — do not edit the patterns in the table yourself, they are the one fiddly part of it. |
 | "Gyan has Webex switched off just now" | The `enabled` box is unticked on that row in `meeting_platforms`. Tick it. |

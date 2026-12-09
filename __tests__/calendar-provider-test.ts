@@ -336,6 +336,11 @@ describe('booking a notetaker on a meeting', () => {
     expect(body.bot_config.recording_config.retention).toEqual({ type: 'timed', hours: 24 });
     // NO TRANSCRIPTION. Deepgram does that job and is already paid for.
     expect(body.bot_config.recording_config).not.toHaveProperty('transcript');
+    // A BOOKING MUST BEHAVE LIKE A PASTED LINK. Both of these fix the 2026-12-09 GoTo call where
+    // the bot was in the meeting and never recorded; a booking left on the old defaults would be
+    // the same bug waiting in a different code path.
+    expect(body.bot_config.recording_config.start_recording_on).toBe('call_join');
+    expect(body.bot_config.automatic_leave.in_call_not_recording_timeout).toBe(300);
     // THE CONSENT NOTICE, said to everybody, and again to each late arrival.
     expect(body.bot_config.chat.on_bot_join.message).toBe(schedule.consentMessage);
     expect(body.bot_config.chat.on_bot_join.send_to).toBe('everyone');

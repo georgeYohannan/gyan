@@ -678,6 +678,37 @@ for (const w of WIDTHS) {
     );
   });
 
+  test(`a note with a bot in the call at ${w.name} pixels`, async ({ page, context }) => {
+    // The stage after the waiting room, on ZOOM, because Zoom is the one platform where this
+    // moment asks the person something: allow recording, with about a minute to answer. The
+    // picture is here so the help can show the panel somebody is looking at while that clock
+    // runs. On every other platform this panel says it is about to record, and has no edge.
+    await shootScreen(
+      { page, context },
+      `note-bot-in-call-${w.name}.png`,
+      { width: w.width, height: w.short },
+      async (p) => {
+        await gotoApp(p, '/note/77777777-7777-4777-8777-777777777777');
+        await expect(p.getByTestId('note-bot-live')).toBeVisible();
+      },
+      {
+        data: {
+          botEnabled: true,
+          planAndUsage: PLAN_PRO,
+          botPlatform: 'zoom',
+          notes: [
+            {
+              ...noteRow({ id: '77777777-7777-4777-8777-777777777777', title: null, status: 'joined' }),
+              source: 'bot',
+            },
+          ],
+          botPhases: [{ phase: 'joined', status: 'joined' }],
+          summary: null,
+        },
+      },
+    );
+  });
+
   test(`the Transcript tab at ${w.name} pixels`, async ({ page, context }) => {
     await shootScreen({ page, context }, `note-transcript-${w.name}.png`, { width: w.width, height: w.full }, async (p) => {
       await openNote(p);

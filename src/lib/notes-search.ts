@@ -82,6 +82,7 @@ export const STATUS_TO_DB: Record<Status, string> = {
   Uploading: 'uploading',
   Joining: 'joining',
   'In waiting room': 'waiting',
+  'In the call': 'joined',
   Recording: 'recording',
   'Getting the recording': 'processing',
   Queued: 'queued',

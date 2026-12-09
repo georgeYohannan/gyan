@@ -26,6 +26,7 @@ export const FAILURE_CODES = [
   'needs_sign_in',
   'ended_early',
   'no_recording',
+  'never_recorded',
   'too_long',
   'platform_off',
   'unsupported',
@@ -58,6 +59,9 @@ export const TRY_INSTEAD: Record<FailureCode, string> = {
     'The host can allow people outside their organisation to join, or you can turn that off for one meeting.',
   ended_early: '',
   no_recording: '',
+  // There is genuinely something worth trying: it is usually the platform, not the meeting.
+  never_recorded:
+    'The meeting itself was fine. It is worth sending a notetaker again; if it happens twice on the same kind of call, tell us and we will look at that platform.',
   too_long: 'A bigger plan allows a longer single meeting.',
   platform_off: 'This is temporary and nothing to do with your account.',
   unsupported: '',

@@ -295,7 +295,7 @@ test('IN THE WAITING ROOM, the note says what the person has to do about it', as
   await expect(page.getByLabel('Status: In waiting room', { exact: true })).toBeVisible();
 });
 
-test('while recording, the note says it is in the call and offers to stop', async ({ page }) => {
+test('while recording, the note says so and offers to stop', async ({ page }) => {
   await installFakes(page, {
     ...ON,
     notes: botNote('recording'),
@@ -304,7 +304,9 @@ test('while recording, the note says it is in the call and offers to stop', asyn
   await signIn(page);
   await gotoApp(page, '/note/77777777-7777-4777-8777-777777777777');
 
-  await expect(page.getByText('gyan Notetaker (Sam Carter) is in the call')).toBeVisible();
+  // "is recording", not "is in the call", since 2026-12-09: being in the call is now its own
+  // stage, one before this, and two stages cannot share a heading.
+  await expect(page.getByText('gyan Notetaker (Sam Carter) is recording')).toBeVisible();
   await expect(page.getByLabel('Status: Recording', { exact: true })).toBeVisible();
   await expect(byId(page, 'note-bot-stop')).toBeVisible();
 });

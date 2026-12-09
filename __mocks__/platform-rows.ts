@@ -31,6 +31,7 @@ export const MEET_ROW: RawPlatformRow = {
     'Livestreams and breakout rooms cannot be recorded.',
     'A meeting that needs people to sign in with a Google account cannot be joined.',
   ],
+  record_advice: null,
   chat_notice: true,
   waiting_room_seconds: 600,
 };
@@ -61,6 +62,7 @@ export const TEAMS_ROW: RawPlatformRow = {
     'Town halls, live events and meetings that need registration cannot be joined.',
     'Breakout rooms cannot be recorded.',
   ],
+  record_advice: null,
   chat_notice: true,
   waiting_room_seconds: 1800,
 };
@@ -90,6 +92,9 @@ export const ZOOM_ROW: RawPlatformRow = {
     'Meetings that only allow signed-in people cannot be joined.',
     'Zoom webinars that need registration cannot be joined.',
   ],
+  // The only platform that stops and asks the host a question the moment the bot is in.
+  record_advice:
+    'Zoom now asks you to allow recording. Look for the prompt in Zoom and press Allow — it only waits about a minute.',
   chat_notice: true,
   waiting_room_seconds: 1200,
 };
@@ -114,6 +119,7 @@ export const WEBEX_ROW: RawPlatformRow = {
     'Webex webinars cannot be joined.',
     'Speaker names can come back missing if the host is on a free Webex plan with captions turned off.',
   ],
+  record_advice: null,
   chat_notice: true,
   waiting_room_seconds: 1200,
 };
@@ -144,6 +150,7 @@ export const GOTO_ROW: RawPlatformRow = {
     'GoTo webinars cannot be joined.',
   ],
   // THE ONE FALSE ONE. GoTo does not let a bot send chat messages, so the notice cannot be said.
+  record_advice: null,
   chat_notice: false,
   waiting_room_seconds: 1200,
 };

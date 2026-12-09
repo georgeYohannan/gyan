@@ -406,6 +406,14 @@ const FAILURES: [string, string, string][] = [
     'The meeting had already ended.',
     '',
   ],
+  // 2026-12-09. A bot that WAS in the meeting and never recorded. Its own code, because being
+  // told "nobody let Gyan in" after watching it sit in your participant list sends you to fix
+  // something that was never broken.
+  [
+    'never_recorded',
+    'Gyan was in the meeting the whole time but never managed to start recording, so there was nothing to write up.',
+    'The meeting itself was fine',
+  ],
 ];
 
 for (const [code, reason, advice] of FAILURES) {
@@ -582,6 +590,128 @@ test.describe('it fits', () => {
     await signIn(page);
     await gotoApp(page, `/note/${NOTE}`);
     await expect(byId(page, 'note-ways-on')).toBeVisible();
+    await expectNoSideScroll(page);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8. In the call, not recording yet (2026-12-09)
+// ---------------------------------------------------------------------------
+// From a real call. A notetaker joined a GoTo Meeting and sat there in the participant list while
+// the note went on saying "In waiting room", under a heading asking the founder to go and let in
+// a bot that was already in the room with them.
+//
+// The whole stage had no test because it had no name: it was folded into "asking to join", which
+// ranks below the waiting room, so the news that the bot had got in was thrown away as a step
+// backwards. These are the tests that stage never had.
+
+test('IN THE CALL is its own thing, and does not ask the founder to let anybody in', async ({
+  page,
+}) => {
+  await installFakes(page, {
+    ...ON,
+    botPlatform: 'goto',
+    notes: botNote('joined'),
+    botPhases: [{ phase: 'joined', status: 'joined' }],
+  });
+  await signIn(page);
+  await gotoApp(page, `/note/${NOTE}`);
+
+  await expect(page.getByText('gyan Notetaker (Sam Carter) is in the call')).toBeVisible();
+  await expect(page.getByLabel('Status: In the call', { exact: true })).toBeVisible();
+
+  // THE BUG, named. Neither the heading nor the badge may say any of this.
+  await expect(page.getByText(/Let gyan Notetaker/)).toBeHidden();
+  await expect(page.getByText(/waiting room/i)).toBeHidden();
+});
+
+test('on GoTo it says it is about to record, because GoTo asks nobody anything', async ({
+  page,
+}) => {
+  await installFakes(page, {
+    ...ON,
+    botPlatform: 'goto',
+    notes: botNote('joined'),
+    botPhases: [{ phase: 'joined', status: 'joined' }],
+  });
+  await signIn(page);
+  await gotoApp(page, `/note/${NOTE}`);
+
+  await expect(page.getByText(/about to start recording/)).toBeVisible();
+  // Nothing to do, so no burnt orange edge: that colour means "still to do" everywhere in Gyan.
+  await expect(byId(page, 'note-bot-live')).toBeVisible();
+});
+
+test('ON ZOOM it says what Zoom is asking, because Zoom asks something', async ({ page }) => {
+  // The same stage, the opposite advice. On Zoom this is the moment the host is asked to allow
+  // recording, with about a minute to answer -- so this is the one platform where the person
+  // really does have something to do, and it is NOT admitting the bot.
+  await installFakes(page, {
+    ...ON,
+    botPlatform: 'zoom',
+    notes: botNote('joined'),
+    botPhases: [{ phase: 'joined', status: 'joined' }],
+  });
+  await signIn(page);
+  await gotoApp(page, `/note/${NOTE}`);
+
+  await expect(page.getByText('gyan Notetaker (Sam Carter) is in the call')).toBeVisible();
+  await expect(page.getByText(/Zoom now asks you to allow recording/)).toBeVisible();
+  await expect(page.getByText(/Let gyan Notetaker/)).toBeHidden();
+});
+
+test('it can still be stopped from in the call', async ({ page }) => {
+  // Somebody who changes their mind the moment they see the notetaker arrive must be able to get
+  // it out again. Leaving the new phase out of that list would have taken the button away.
+  await installFakes(page, {
+    ...ON,
+    botPlatform: 'goto',
+    notes: botNote('joined'),
+    botPhases: [{ phase: 'joined', status: 'joined' }],
+  });
+  await signIn(page);
+  await gotoApp(page, `/note/${NOTE}`);
+
+  await expect(byId(page, 'note-bot-stop')).toBeVisible();
+});
+
+test('the whole walk, waiting room to recording, without going backwards', async ({ page }) => {
+  // One phase per time the screen asks. This is the sequence the real GoTo call sent.
+  await installFakes(page, {
+    ...ON,
+    botPlatform: 'goto',
+    notes: botNote('joining'),
+    botPhases: [
+      { phase: 'joining', status: 'joining' },
+      { phase: 'waiting', status: 'waiting' },
+      { phase: 'joined', status: 'joined' },
+      { phase: 'recording', status: 'recording' },
+    ],
+  });
+  await signIn(page);
+  await gotoApp(page, `/note/${NOTE}`);
+
+  await expect(page.getByText(/is asking to join/)).toBeVisible();
+  await expect(page.getByText(/Let gyan Notetaker/)).toBeVisible();
+  await expect(page.getByText('gyan Notetaker (Sam Carter) is in the call')).toBeVisible();
+  await expect(page.getByText('gyan Notetaker (Sam Carter) is recording')).toBeVisible();
+  // And it stayed there: the words that belong to the two earlier stages are gone for good.
+  await expect(page.getByText(/Let gyan Notetaker/)).toBeHidden();
+  await expect(page.getByText(/is asking to join/)).toBeHidden();
+});
+
+test.describe('it fits', () => {
+  test('a note that is in the call, on a phone, with no sideways scroll', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await installFakes(page, {
+      ...ON,
+      botPlatform: 'zoom',
+      notes: botNote('joined'),
+      botPhases: [{ phase: 'joined', status: 'joined' }],
+    });
+    await signIn(page);
+    await gotoApp(page, `/note/${NOTE}`);
+    await expect(page.getByText(/Zoom now asks you to allow recording/)).toBeVisible();
     await expectNoSideScroll(page);
   });
 });

@@ -74,6 +74,30 @@ describe('sending a bot', () => {
     expect(Object.keys(sent.recording_config)).not.toContain('transcript');
   });
 
+  // -------------------------------------------------------------------------
+  // RECORDING ACTUALLY STARTING (2026-12-09)
+  // -------------------------------------------------------------------------
+  // From a real GoTo Meeting call. The bot joined, was visible in the participant list beside
+  // the host, and never started recording: it sat in in_call_not_recording until it timed out
+  // and the note failed. The service's default for when to start is `participant_join`, which
+  // waits for it to notice a person in the call -- and on GoTo it never noticed one.
+  test('RECORDS FROM THE MOMENT IT IS IN THE CALL, rather than waiting to notice a person', async () => {
+    const { go, calls } = fakeFetch({ body: { id: 'bot-1' } });
+    await provider.startBot({ ...request, fetcher: go });
+    const sent = JSON.parse(String(calls[0].init?.body));
+    // Their default here is 'participant_join'. Leaving it out is what cost a whole meeting.
+    expect(sent.recording_config.start_recording_on).toBe('call_join');
+  });
+
+  test('and gives up after five minutes of being in a call without recording', async () => {
+    const { go, calls } = fakeFetch({ body: { id: 'bot-1' } });
+    await provider.startBot({ ...request, fetcher: go });
+    const sent = JSON.parse(String(calls[0].init?.body));
+    // Their default is 3600: an hour of bot time, charged by the second, achieving nothing.
+    expect(sent.automatic_leave.in_call_not_recording_timeout).toBe(300);
+    expect(sent.automatic_leave.in_call_not_recording_timeout).toBeLessThan(3600);
+  });
+
   test('tells the service to delete its own copy after a day', async () => {
     const { go, calls } = fakeFetch({ body: { id: 'bot-1' } });
     await provider.startBot({ ...request, fetcher: go });
@@ -186,7 +210,7 @@ describe('reading a status event', () => {
   test.each([
     ['joining_call', 'joining'],
     ['in_waiting_room', 'waiting'],
-    ['in_call_not_recording', 'joining'],
+    ['in_call_not_recording', 'joined'],
     ['recording_permission_allowed', 'recording'],
     ['in_call_recording', 'recording'],
     ['call_ended', 'processing'],
@@ -238,6 +262,51 @@ describe('a failure said in plain words', () => {
     ['webex_service_app_unauthorized', 'ours to put right'],
   ])('%s says "%s"', (subCode, words) => {
     expect(reasonForSubCode('fatal', subCode)).toContain(words);
+  });
+
+  // -------------------------------------------------------------------------
+  // IN THE MEETING, AND NEVER RECORDED (2026-12-09)
+  // -------------------------------------------------------------------------
+  // The founder watched a notetaker sit in their GoTo participant list for a whole meeting, and
+  // was then told nobody had let it in. These two sub codes mean the bot GOT IN and never
+  // recorded, which is a different thing and sends somebody somewhere different.
+  describe('a bot that was in the meeting and never recorded', () => {
+    test.each(['timeout_exceeded_in_call_not_recording', 'timeout_exceeded_recording_permission_denied'])(
+      '%s is NOT "nobody let Gyan in"',
+      (sub) => {
+        const failure = failureForSubCode('fatal', sub);
+        expect(failure.code).toBe('never_recorded');
+        expect(failure.code).not.toBe('not_admitted');
+        // The exact words that were wrong. None of them may come back for these two.
+        expect(failure.reason).not.toContain('let Gyan into');
+        expect(failure.reason).not.toContain('waiting room');
+        expect(failure.reason).not.toContain('admit');
+      },
+    );
+
+    test('it says the bot was in the meeting, which is the part that was wrong', () => {
+      expect(failureForSubCode('fatal', 'timeout_exceeded_in_call_not_recording').reason).toContain(
+        'in the meeting',
+      );
+    });
+
+    test('and a Zoom host who never answered gets told what they missed', () => {
+      const reason = failureForSubCode('fatal', 'timeout_exceeded_recording_permission_denied').reason;
+      expect(reason).toContain('in the meeting');
+      expect(reason).toContain('approve the request to record');
+    });
+
+    test('the waiting-room codes still say what they always said', () => {
+      // The other half of the same change: nothing that really IS about being let in moved.
+      for (const sub of [
+        'bot_not_accepted',
+        'bot_kicked_from_waiting_room',
+        'timeout_exceeded_waiting_room',
+        'call_ended_by_platform_waiting_room_timeout',
+      ]) {
+        expect(failureForSubCode('fatal', sub).code).toBe('not_admitted');
+      }
+    });
   });
 
   test('EVERY failure carries one of the eleven codes, and the app knows all eleven', () => {

@@ -456,7 +456,8 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Joining: Gyan is asking to be let into the call.',
           'In waiting room: it is waiting for somebody to admit it. This is the one that needs you.',
-          'Recording: it is in the call. Stop recording makes it leave now.',
+          'In the call: it is inside the meeting but has not started recording. On every platform but Zoom there is nothing to do. On Zoom this is where the host is asked to allow recording, and the note says so.',
+          'Recording: it is recording the call. Stop recording makes it leave now.',
           'Getting the recording: the call has ended and Gyan is collecting the audio. About a minute.',
           'Transcribing, then Summarizing: Gyan is writing the note.',
           'Ready: the note is finished. Failed: something went wrong, and the note says what, and what you can do instead.',
@@ -533,6 +534,16 @@ export const HELP: Record<string, HelpEntry> = {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-bot-waiting-1280.png'),
         alt: 'The same waiting note on a wide web window, with the navigation as a sidebar on the left and the same orange-edged panel asking you to let the bot in.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-bot-in-call-390.png'),
+        alt: 'A note on a phone at the next stage, on a Zoom call. The title says Untitled note with a blue In the call label under it. A panel with a burnt orange line down its left edge is headed gyan Notetaker (Sam Carter) is in the call and says Zoom now asks you to allow recording, look for the prompt in Zoom and press Allow, it only waits about a minute. A quiet Stop recording button sits under it. On every other platform this panel says it is about to start recording and has no orange edge, because there is nothing to do.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-bot-in-call-1280.png'),
+        alt: 'The same note on a wide web window, with the navigation as a sidebar on the left and the same orange-edged panel saying the notetaker is in the call and Zoom is asking you to allow recording.',
       },
     ],
   },

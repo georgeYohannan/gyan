@@ -13,10 +13,16 @@ import { type BotState, type MeetingPlatform } from '@/lib/meeting-bot';
  *
  * TWO DESIGN DECISIONS WORTH THE COMMENT:
  *
- * The burnt orange edge appears for ONE phase: in the waiting room. That is the only state where
- * the person has something to do -- go and let the bot in -- and the edge means exactly that
- * everywhere else in Gyan (a note row uses it for "still to do"). While the bot is joining or
- * recording there is nothing to do, so there is no edge.
+ * The burnt orange edge appears where the person has something to do, which the edge means
+ * everywhere else in Gyan (a note row uses it for "still to do"). That is the waiting room
+ * always, and the moment after the bot gets in ONLY on a platform that asks the host something
+ * then -- Zoom, which wants recording allowed and gives them about a minute to say so. While the
+ * bot is joining, or already recording, there is nothing to do and there is no edge.
+ *
+ * FOUR PHASES, NOT THREE, since 2026-12-09. "In the call, not recording yet" used to be folded
+ * into "asking to be let in", so a bot that was visibly sitting in a GoTo meeting was described
+ * as stuck outside it, under a heading asking the founder to let it in. The two states ask
+ * opposite things of the person, which is why one word cannot carry both.
  *
  * Stop recording is a QUIET button, not a loud one. Ending somebody's recording halfway through a
  * meeting is not the thing you usually want, and a glowing button invites exactly the mis-tap that
@@ -48,12 +54,43 @@ export function BotLive({
   // time it is added without thinking. Found by looking at the screenshot, twice in one round.
   const wide = width >= WideBreakpoint;
 
-  if (bot.phase !== 'joining' && bot.phase !== 'waiting' && bot.phase !== 'recording') return null;
+  if (
+    bot.phase !== 'joining' &&
+    bot.phase !== 'waiting' &&
+    bot.phase !== 'joined' &&
+    bot.phase !== 'recording'
+  ) {
+    return null;
+  }
 
-  const needsYou = bot.phase === 'waiting';
   // "your Google Meet call", or just "your call" when the row is gone.
   const named = platform ? `your ${platform.label} call` : 'your call';
-  const advice = platform?.admitAdvice ?? 'Somebody already in the call has to let Gyan in.';
+  // What the person does about the bot being outside, and what they do about it being inside.
+  // Both come out of meeting_platforms, so a platform's own wording is the founder's to change.
+  const admitAdvice = platform?.admitAdvice ?? 'Somebody already in the call has to let Gyan in.';
+  const recordAdvice = platform?.recordAdvice ?? null;
+
+  // Only two of the four phases ask anything of the person: the waiting room always, and the
+  // moment after getting in only where that platform has said there is something to answer.
+  const needsYou = bot.phase === 'waiting' || (bot.phase === 'joined' && recordAdvice !== null);
+
+  const heading =
+    bot.phase === 'waiting'
+      ? `Let ${bot.botName} in`
+      : bot.phase === 'joined'
+        ? `${bot.botName} is in the call`
+        : bot.phase === 'recording'
+          ? `${bot.botName} is recording`
+          : `${bot.botName} is asking to join`;
+
+  const detail =
+    bot.phase === 'waiting'
+      ? admitAdvice
+      : bot.phase === 'joined'
+        ? (recordAdvice ?? `It is in ${named} and about to start recording.`)
+        : bot.phase === 'recording'
+          ? `Recording ${named}. Gyan writes the notes when the call ends.`
+          : `Asking to join ${named}.`;
 
   return (
     <View
@@ -79,19 +116,9 @@ export function BotLive({
       />
       <View style={{ flex: 1, gap: Spacing.three }}>
         <View style={{ gap: Spacing.two }}>
-          <Body weight="semibold">
-            {needsYou
-              ? `Let ${bot.botName} in`
-              : bot.phase === 'recording'
-                ? `${bot.botName} is in the call`
-                : `${bot.botName} is asking to join`}
-          </Body>
+          <Body weight="semibold">{heading}</Body>
           <Body small color="textSecondary">
-            {needsYou
-              ? advice
-              : bot.phase === 'recording'
-                ? `Recording ${named}. Gyan writes the notes when the call ends.`
-                : `Asking to join ${named}.`}
+            {detail}
           </Body>
         </View>
 

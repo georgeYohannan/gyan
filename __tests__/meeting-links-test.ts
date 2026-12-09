@@ -39,6 +39,15 @@ const MIGRATION = path.join(
   'migrations',
   '20261208120000_more_meeting_platforms.sql',
 );
+// record_advice arrived later, as a column and one UPDATE rather than part of the seed, so its
+// drift check reads the file that actually sets it.
+const IN_THE_CALL = path.join(
+  __dirname,
+  '..',
+  'supabase',
+  'migrations',
+  '20261209120000_bot_is_in_the_call.sql',
+);
 
 const rows = PLATFORM_ROWS;
 const platforms = app.readPlatforms(rows);
@@ -325,6 +334,40 @@ describe('the test rows are the rows the database really has', () => {
     // And the migration agrees: exactly one seeded row says false where chat_notice goes.
     expect(seeds.match(/^   false, /gm) ?? []).toHaveLength(1);
     expect(seeds.match(/^   true, /gm) ?? []).toHaveLength(rows.length - 1);
+  });
+
+  // THE SAME DRIFT TRAP AS THE SENTENCES ABOVE, for a column that is set in a different file.
+  // The Zoom wording is the one the founder reads at the exact moment Zoom is asking them a
+  // question with about a minute on the clock, so a fixture saying something the database does
+  // not would mean the screenshots are of words nobody ever sees.
+  describe('what to expect once the bot is in', () => {
+    const laterSql = fs.readFileSync(IN_THE_CALL, 'utf8');
+
+    test('only Zoom has anything to say, in the fixture and in the migration', () => {
+      const speaks = rows.filter((r) => r.record_advice !== null).map((r) => r.key);
+      expect(speaks).toEqual(['zoom']);
+      expect(laterSql.match(/^set record_advice = /gm) ?? []).toHaveLength(1);
+      expect(laterSql).toContain("where key = 'zoom'");
+    });
+
+    test('Zoom says the same thing in both', () => {
+      const zoom = rows.find((r) => r.key === 'zoom')!;
+      expect(laterSql).toContain(zoom.record_advice as string);
+    });
+
+    test('every platform the app reads carries the field', () => {
+      for (const one of platforms) {
+        expect(one.recordAdvice === null || typeof one.recordAdvice === 'string').toBe(true);
+      }
+      expect(platforms.find((p) => p.key === 'zoom')?.recordAdvice).toContain('allow recording');
+      expect(platforms.find((p) => p.key === 'goto')?.recordAdvice).toBeNull();
+    });
+
+    test('a row with nothing but spaces there reads as nothing to say', () => {
+      const row = { ...PLATFORM_ROWS[0], record_advice: '   ' };
+      expect(app.readPlatformRow(row)?.recordAdvice).toBeNull();
+      expect(server.readPlatformRow(row)?.recordAdvice).toBeNull();
+    });
   });
 
   test('every seeded platform is in the fixture, and no more', () => {

@@ -324,3 +324,70 @@
   table and would have named five platforms. `docs/testing/prompt-15-5.md` now opens with
   restarting the app server, and its troubleshooting table keys on **how many platforms the
   message names**, because that one count tells old app from new without looking at anything else.
+
+- **2026-12-09: "In the call" is its own stage, and it shares a rank rather than renumbering.**
+  A notetaker joined a real GoTo Meeting — the first time a Gyan bot had ever been inside a call —
+  and the note went on saying "In waiting room", under a heading asking the founder to let in a
+  bot that was already in the room with them. The bot service's "in the call, not recording yet"
+  status was being read as `joining`, which ranks BELOW `waiting`, so `record_bot_phase` threw it
+  away as a step backwards: exactly what that function is built to do, and exactly the wrong thing
+  to tell it. Their own page says to prefer that status as the signal that a bot has entered the
+  meeting; Gyan had it ranked as meaning the opposite.
+
+  **This is not cosmetic.** On Zoom that stage is where the HOST is asked to allow recording, with
+  about a minute to answer. Telling somebody to go and admit a bot at that moment points them at
+  the wrong window while the prompt they actually have to answer times out.
+
+  The new phase `joined` **shares rank 1 with `waiting`** instead of renumbering every rank — the
+  same choice 20261204100000 made for `scheduled`, for the same reason: renumbering means
+  rewriting history to buy nothing. One clause names `waiting` -> `joined` as allowed. The reverse
+  is not: a bot in the call does not go back to the lobby, however late the event arrives.
+
+  Two things nearly went wrong quietly and are now covered by live checks: `bot_recording_ready`
+  only moves a note whose status is in its own list, so a note left in the new status would have
+  had its audio arrive and sit there for ever; and the four "a bot still in a call" lists that the
+  hour caps read would have stopped counting it, so two bots could be sent on one bot's allowance.
+
+- **2026-12-09: `meeting_platforms.record_advice`, and why only Zoom has one.**
+  `admit_advice` answers "how does the bot get in". The new column answers the question that only
+  exists now there is a stage between getting in and recording: "it is in — so what now?" It is
+  null on Google Meet, Teams, Webex and GoTo, where the honest answer is "nothing, it is about to
+  record" and the app says that for itself. Zoom is the one platform that stops and asks the host
+  a question at that moment, so Zoom is the one row with a sentence — and the orange edge, which
+  means "still to do" everywhere in Gyan, now appears at this stage on Zoom alone.
+
+- **2026-12-09: Gyan records from the moment the bot is in the call, not from when the service
+  notices a person.** The founder's GoTo bot joined, was visible in the participant list beside
+  them for the whole meeting, and never recorded a second. The bot service's `start_recording_on`
+  defaults to `participant_join` — "Bot will start recording when the first participant joins the
+  call. If a participant is already present when the bot joins, the bot will automatically start
+  recording." GoTo is the newest platform they support and evidently does not report the people in
+  a GoTo call the way the others do, so as far as the service was concerned no participant ever
+  joined. Gyan now sends `start_recording_on: 'call_join'` on **every** platform, for both pasted
+  links and calendar bookings: the bot is in the call, so it records. That is what a notetaker is
+  for, the consent was given before the bot was sent, and it depends on nothing being detected.
+
+  Also set `automatic_leave.in_call_not_recording_timeout` to **300 seconds**. Their default is
+  3600 — a full hour of bot time, charged by the second and taken off the account's allowance,
+  for a bot achieving nothing. Five minutes is generous even for Zoom, where the host gets about
+  sixty seconds to answer the recording prompt, and it means somebody finds out while they are
+  still in the meeting.
+
+- **2026-12-09: "nobody let Gyan in" and "Gyan got in and never recorded" are different
+  failures.** `timeout_exceeded_in_call_not_recording` and
+  `timeout_exceeded_recording_permission_denied` were both filed under `not_admitted`, so the
+  founder — who had watched the notetaker sit in their participant list — was told nobody had
+  admitted it and sent to look at a waiting room that had never been the problem. They now carry
+  a twelfth code, `never_recorded`, and sentences that start by saying the bot **was** in the
+  meeting. Everything that really is about being let in (`bot_not_accepted`,
+  `timeout_exceeded_waiting_room` and the two kicked-out codes) still says what it always said.
+
+- **2026-12-09: a phase list written as `not in (...)` is a list that gets missed.**
+  `bot_for_stop` decides whether a bot can be told to leave, and it is the only one of these
+  lists written as a refusal rather than a permission — so when every "a bot still in a call"
+  list gained the new `joined` phase that morning, a search for the phases they allow did not
+  find it. The founder pressed **Stop recording** on a bot sitting in their meeting and was told
+  "That bot has already finished." Everything else that day was Gyan describing a bot badly;
+  this was Gyan refusing to get one out of somebody's call when they asked. The db-check now
+  turns that handle for all four live phases and for a finished bot.
+

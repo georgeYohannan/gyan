@@ -93,6 +93,20 @@ const USD_PER_HOUR = 0.5;
 /** How long after everybody else has left before the bot gives up and goes. */
 const EVERYONE_LEFT_SECONDS = 60;
 
+/**
+ * HOW LONG A BOT MAY SIT IN A CALL WITHOUT RECORDING before it gives up, in seconds.
+ *
+ * Their default is 3600 -- a full hour, charged by the second, for a bot achieving nothing. The
+ * founder's GoTo bot was on its way to exactly that on 2026-12-09.
+ *
+ * Five minutes is Gyan's choice and is generous for every real case. The one platform where this
+ * stretch means anything is Zoom, where the host is asked to allow recording and gets about sixty
+ * seconds to answer; five times that is enough. What it buys is that somebody whose bot cannot
+ * record finds out while they are still in the meeting and can do something about it, instead of
+ * afterwards, having spent an hour of their allowance on silence.
+ */
+const NOT_RECORDING_SECONDS = 300;
+
 /** How old a signed event may be. Gyan's choice; see the note at the top of this file. */
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
@@ -110,6 +124,27 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
     // id has been written down can still be matched to its note. Values must be strings.
     metadata: { note_id: request.noteId, app: 'gyan' },
     recording_config: {
+      /**
+       * RECORD FROM THE MOMENT THE BOT IS IN THE CALL.
+       *
+       * Their schema, read live on 2026-12-09, defaults this to `participant_join`: "Bot will
+       * start recording when the first participant joins the call. If a participant is already
+       * present when the bot joins, the bot will automatically start recording."
+       *
+       * THAT DEFAULT COST THE FOUNDER A WHOLE MEETING. On a real GoTo Meeting call the bot was in
+       * the room, listed in the participants beside the host, and never started recording: it sat
+       * in `in_call_not_recording` until it timed out, and the note failed. GoTo is the newest
+       * platform the service supports, and it evidently does not report the people in a GoTo call
+       * the way the others do, so "the first participant joins" never happened as far as the
+       * service was concerned.
+       *
+       * `call_join` asks for nothing to be detected: the bot is in the call, so it records. That
+       * is also simply what Gyan wants everywhere -- a notetaker records the call it was sent to
+       * -- and the consent was given before the bot was sent, so there is no moment at which
+       * recording could be a surprise. The money is held down by the leave timeouts below and by
+       * the caps in the database, not by starting late.
+       */
+      start_recording_on: 'call_join',
       // Audio only, as small as they offer by name.
       audio_mixed_mp3: {},
       // Video is on by default and Gyan has no use for it. Setting it to null to switch it off is
@@ -129,6 +164,7 @@ async function startBot(request: StartBotRequest): Promise<{ externalId: string 
     },
     automatic_leave: {
       everyone_left_timeout: { timeout: EVERYONE_LEFT_SECONDS },
+      in_call_not_recording_timeout: NOT_RECORDING_SECONDS,
     },
   };
 
@@ -267,7 +303,12 @@ async function stopBot(o: { externalId: string; apiKey: string; fetcher?: typeof
 const PHASE_FOR_CODE: Record<string, BotPhase> = {
   joining_call: 'joining',
   in_waiting_room: 'waiting',
-  in_call_not_recording: 'joining',
+  // IN the call, not recording yet. This was read as 'joining' until 2026-12-09, which ranks
+  // BELOW 'waiting', so the database threw it away as a step backwards and a bot sitting in a
+  // real GoTo call was still being described as stuck in the waiting room. Their own page says
+  // to "prefer in_call_not_recording or in_call_recording if you need a signal that the bot has
+  // entered the meeting" -- it was ranked as if it meant the opposite of what it says.
+  in_call_not_recording: 'joined',
   recording_permission_allowed: 'recording',
   in_call_recording: 'recording',
   recording_permission_denied: 'failed',
@@ -349,6 +390,13 @@ const SPECIFIC_REASONS: Record<string, string> = {
   meeting_full: 'The meeting was full, so there was no room for Gyan.',
   meeting_locked: 'That meeting was locked, so Gyan could not join it.',
   meeting_password_incorrect: 'That meeting needs a password, which Gyan cannot use yet.',
+
+  // The two "in the meeting but never recorded" codes, which are not the same story as each
+  // other either: one is nothing happening, the other is a host who was asked and said no.
+  timeout_exceeded_in_call_not_recording:
+    'Gyan was in the meeting the whole time but never managed to start recording, so there was nothing to write up.',
+  timeout_exceeded_recording_permission_denied:
+    'Gyan was in the meeting but was never allowed to record it. On Zoom somebody has to approve the request to record, and they get about sixty seconds to answer.',
 };
 
 /** The old name, kept because the sentence alone is all some callers want. */
@@ -484,9 +532,17 @@ function failureCodeForSubCode(code: string, subCode: string | null): FailureCod
     case 'bot_kicked_from_waiting_room':
     case 'timeout_exceeded_waiting_room':
     case 'call_ended_by_platform_waiting_room_timeout':
+      return 'not_admitted';
+
+    // IN THE MEETING, AND NEVER RECORDED. These two were lumped in with "nobody let Gyan in"
+    // until 2026-12-09, when the founder watched a notetaker sit in their GoTo participant list
+    // for a whole meeting and was then told nobody had admitted it. Their own page: this one
+    // means the bot "left the call because it never started recording". The bot got in. Something
+    // after that did not happen, and sending somebody off to check their waiting room is sending
+    // them to fix a thing that was never broken.
     case 'timeout_exceeded_in_call_not_recording':
     case 'timeout_exceeded_recording_permission_denied':
-      return 'not_admitted';
+      return 'never_recorded';
 
     case 'timeout_exceeded_in_call_recording':
     case 'call_ended_by_platform_max_length':
@@ -990,12 +1046,16 @@ async function scheduleBotForEvent(request: ScheduleBotRequest): Promise<{ exter
     bot_name: request.botName.slice(0, 100),
     join_at: request.joinAt,
     recording_config: {
+      // The same two as startBot above, and for the same reasons. A booking that behaved
+      // differently from a pasted link would be a second set of bugs to find.
+      start_recording_on: 'call_join',
       audio_mixed_mp3: {},
       video_mixed_mp4: null,
       retention: { type: 'timed', hours: request.retentionHours },
     },
     automatic_leave: {
       everyone_left_timeout: { timeout: EVERYONE_LEFT_SECONDS },
+      in_call_not_recording_timeout: NOT_RECORDING_SECONDS,
     },
   };
   if (request.waitingRoomSeconds && request.waitingRoomSeconds > 0) {

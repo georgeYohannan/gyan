@@ -78,17 +78,25 @@ progress animation, except where noted. The one list lives in `src/components/ui
    nothing is happening. A meeting less than ten minutes away starts at Joining instead. Cancelled
    from Upcoming meetings, not from the note. Added 2026-12-04.
 2. **Joining.** The notetaker is asking to be let into the call (features 10 and 15).
-3. **In waiting room.** Nobody has admitted the bot yet. **The one status that asks something of
-   the person**, so it says so in words and the note carries an orange edge.
-4. **Recording.** The bot is in the call.
-5. **Getting the recording.** The call has ended and the audio is being collected. Shown as
+3. **In waiting room.** Nobody has admitted the bot yet. **A status that asks something of the
+   person**, so it says so in words and the note carries an orange edge.
+4. **In the call.** The bot is inside the meeting but has not started recording. On four of the
+   five platforms there is nothing to do and the note says it is about to record. **On Zoom this
+   is the moment the host is asked to allow recording**, with about a minute to answer, so Zoom
+   alone carries the orange edge here and says what Zoom is asking. Added 2026-12-09, after a
+   notetaker sat in a real GoTo call while the note went on saying "In waiting room" under a
+   heading asking the founder to let in a bot that was already in the room with them: the state
+   had no word of its own, so it was written down as Joining, which ranks below In waiting room
+   and was therefore thrown away as a step backwards.
+5. **Recording.** The bot is recording the call.
+6. **Getting the recording.** The call has ended and the audio is being collected. Shown as
    Recording until 2026-11-30, which told somebody their finished call was still being recorded.
-6. **Uploading.** The file is being sent (an upload, or a recording made in the browser).
-7. **Queued.** Waiting to be processed. From here a bot note is an ordinary note.
-8. **Transcribing.** Speech is being turned into text.
-9. **Summarizing.** The summary, action items, and mind map are being written.
-10. **Ready.** Everything is available. **A meeting counts toward the monthly limit only here.**
-11. **Failed.** Something went wrong. Show a plain message and a Retry button. A failed note does
+7. **Uploading.** The file is being sent (an upload, or a recording made in the browser).
+8. **Queued.** Waiting to be processed. From here a bot note is an ordinary note.
+9. **Transcribing.** Speech is being turned into text.
+10. **Summarizing.** The summary, action items, and mind map are being written.
+11. **Ready.** Everything is available. **A meeting counts toward the monthly limit only here.**
+12. **Failed.** Something went wrong. Show a plain message and a Retry button. A failed note does
     not count toward the monthly limit.
 
 ## Translation rules

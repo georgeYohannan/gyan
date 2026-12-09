@@ -63,6 +63,13 @@ export type MeetingPlatform = {
   pathRules: PlatformRule[];
   /** How somebody gets the bot let in, in plain words. */
   admitAdvice: string;
+  /**
+   * What happens at the moment the bot gets IN, where that platform asks the person something
+   * then. Null when there is nothing to say, which is four platforms out of five: only Zoom
+   * stops and asks the host whether recording is allowed. Added 2026-12-09 with the 'joined'
+   * phase, which is the first time Gyan had a moment to say it at.
+   */
+  recordAdvice: string | null;
   /** What this platform cannot do, as short plain lines. */
   limits: string[];
   /** Can the bot say in the meeting that it is recording? False on GoTo Meeting. */
@@ -122,6 +129,12 @@ export function readPlatformRow(raw: unknown): MeetingPlatform | null {
     hosts: readHosts(r.hosts),
     pathRules: readRules(r.path_rules),
     admitAdvice: typeof r.admit_advice === 'string' ? r.admit_advice.trim() : '',
+    // Null rather than '' when there is nothing to say, because the panel has a sensible sentence
+    // of its own for that and an empty line in its place would read as a mistake.
+    recordAdvice:
+      typeof r.record_advice === 'string' && r.record_advice.trim() !== ''
+        ? r.record_advice.trim()
+        : null,
     limits: readLines(r.limits),
     chatNotice: r.chat_notice,
     waitingRoomSeconds:
