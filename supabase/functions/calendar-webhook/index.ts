@@ -20,7 +20,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { corsFor, pickKey } from '../_shared/guard.ts';
-import { provider } from '../_shared/meeting-bot/index.ts';
+import { loadPlatforms, provider } from '../_shared/meeting-bot/index.ts';
 import { PROVIDER_RETENTION_HOURS } from '../bot/settings.ts';
 import { connectionFor, runCalendarSync } from '../calendar/pipeline.ts';
 
@@ -135,6 +135,8 @@ Deno.serve(async (req) => {
     const result = await runCalendarSync({
       db: admin,
       provider,
+      // Read fresh on every sync, so turning a platform off stops new bookings at once.
+      platforms: await loadPlatforms(admin),
       apiKey: botKey,
       askedBy,
       retentionHours: PROVIDER_RETENTION_HOURS,

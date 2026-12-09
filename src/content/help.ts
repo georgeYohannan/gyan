@@ -436,12 +436,21 @@ export const HELP: Record<string, HelpEntry> = {
     id: 'meetingLink',
     title: 'Meeting link',
     sentences: [
-      'Paste the link to a Zoom, Google Meet or Microsoft Teams call and Gyan sends a notetaker to it.',
-      'Everybody in the call can see it by name, and it says in the meeting chat that it is recording.',
-      'Somebody already in the call has to let it in. Until they do, nothing is recorded.',
+      'Paste the link to a call and Gyan sends a notetaker to it. It joins Google Meet, Microsoft Teams, Zoom, Webex and GoTo Meeting calls.',
+      'Everybody in the call can see it by name, and on most platforms it says in the meeting chat that it is recording.',
+      'Somebody already in the call usually has to let it in. Until they do, nothing is recorded.',
       'When the call ends, Gyan writes the transcript and the summary just as it does for an upload.',
     ],
     lists: [
+      {
+        heading: 'Tested or Beta',
+        items: [
+          'Every platform shows one of these two words next to its name when you paste a link.',
+          'Tested: Gyan has joined a real call on that platform and the notes arrived.',
+          'Beta: nobody has tested it against a real call yet. It may not work. Google Meet and Microsoft Teams are Tested; Zoom, Webex and GoTo Meeting are Beta.',
+          'A platform only becomes Tested after a real meeting on it has worked.',
+        ],
+      },
       {
         heading: 'What the status on the note means',
         items: [
@@ -450,22 +459,36 @@ export const HELP: Record<string, HelpEntry> = {
           'Recording: it is in the call. Stop recording makes it leave now.',
           'Getting the recording: the call has ended and Gyan is collecting the audio. About a minute.',
           'Transcribing, then Summarizing: Gyan is writing the note.',
-          'Ready: the note is finished. Failed: something went wrong, and the note says what.',
+          'Ready: the note is finished. Failed: something went wrong, and the note says what, and what you can do instead.',
         ],
       },
       {
-        heading: 'Letting the bot in',
+        heading: 'Letting the bot in, platform by platform',
         items: [
-          'Google Meet: somebody signed in to the host\u2019s Google Workspace has to admit it, so often only the host or a co-host sees the request.',
-          'Microsoft Teams: somebody has to admit it from the lobby. If the organiser has blocked outside people, Gyan cannot join at all.',
-          'Zoom: a link is enough, but the host has to approve the request to record. Zoom records differently from the other two.',
+          'Google Meet: somebody signed in to the host\u2019s Google Workspace has to admit it, so often only the host or a co-host sees the request. Livestreams and breakout rooms cannot be recorded.',
+          'Microsoft Teams: somebody has to admit it from the lobby. If the organiser has blocked outside people, Gyan cannot join at all. Town halls and live events cannot be recorded.',
+          'Zoom: a link is enough to get in, but the host has to approve the request to record, and gets about 60 seconds to answer. Zoom records differently from the others.',
+          'Webex: somebody has to let it in, and nothing more is needed to record. A meeting with a PIN or a password cannot be joined, and nor can a Webex webinar.',
+          'GoTo Meeting: it joins and records straight away, with no permission needed. A meeting with a password cannot be joined, and nor can a GoTo webinar.',
+        ],
+      },
+      {
+        heading: 'GoTo Meeting is different about the notice',
+        items: [
+          'GoTo does not let a notetaker write in the meeting chat at all.',
+          'So on GoTo, Gyan cannot say out loud that it is recording. Its name in the list of people is the only notice the others get.',
+          'That is why GoTo asks you to confirm different words, and why one of them is that telling the other people is your job.',
+          'Nothing is recorded in secret: the notetaker is still visibly in the call under its own name.',
         ],
       },
       {
         heading: 'If it did not work',
         items: [
-          'Nobody let Gyan in: somebody in the call has to admit it from the waiting room.',
+          'Every failure says what happened and offers three other ways to get a note of the meeting: upload a recording, paste a transcript, or record the next one yourself.',
+          'Nobody let Gyan in: somebody in the call has to admit it. Ask the host to watch for the request next time.',
           'That link did not work: paste the whole invitation link, not just part of it.',
+          'That meeting needs a password: Gyan cannot type one into a meeting yet.',
+          'Gyan does not send a notetaker to that kind of call: it is not a platform Gyan supports. The message names the ones it does.',
           'Out of hours: your plan includes a number of bot hours a month. Settings, then Plan and usage, shows how many are left.',
         ],
       },
@@ -474,22 +497,84 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/meeting-link-390.png'),
-        alt: 'The Meeting link screen on a phone, headed Meeting link over the line Gyan joins the call, records it, and writes the notes afterwards. Under a heading Which call, a box labelled Paste the link to the call holds a Google Meet address, and below it: Gyan joins your Google Meet call as gyan Notetaker (Sam Carter), then two quieter lines about somebody having to let Gyan in and the bot saying in the chat that it is recording. Under a heading Before Gyan joins are the three things being confirmed, a ticked green box beside I confirm all three, a wide blue Send the bot button, and a quiet line saying DRAFT wording, a lawyer has not checked these words yet. At the bottom, under What your plan allows: 6.8 of 10 hours left this month, and Up to 180 minutes in one call.',
+        alt: 'The Meeting link screen on a phone, headed Meeting link over the line Gyan joins the call, records it, and writes the notes afterwards. Under a heading Which call, a box labelled Paste the link to the call holds a Google Meet address, and below it: Gyan joins your Google Meet call as gyan Notetaker (Sam Carter), with a green Tested badge, then quieter lines about somebody having to let Gyan in and the bot saying in the chat that it is recording. Under a heading Before Gyan joins are the three things being confirmed, a ticked green box beside I confirm all three, a wide blue Send the bot button, and a quiet line saying DRAFT wording, a lawyer has not checked these words yet.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/meeting-link-1280.png'),
-        alt: 'The same Meeting link screen on a wide web window, with the navigation as a sidebar on the left. The same four groups in the same order, and the Send the bot button is only as wide as its words rather than stretching across the page.',
+        alt: 'The same Meeting link screen on a wide web window, with the navigation as a sidebar on the left. The same groups in the same order, and the Send the bot button is only as wide as its words rather than stretching across the page.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/meeting-link-webex-390.png'),
+        alt: 'The same screen on a phone with a Webex address pasted in. It says Gyan joins your Webex call as gyan Notetaker (Sam Carter), with a grey Beta badge on the line below and a quiet line saying nobody has tested Gyan against a real call on this one yet, it may not work. Under that, somebody already in the call has to let Gyan in and Webex needs no permission to record once it is in. Then a short list headed Worth knowing about Webex: a meeting that needs a PIN or a password cannot be joined, Webex webinars cannot be joined, and speaker names can come back missing if the host is on a free Webex plan with captions turned off.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/meeting-link-webex-1280.png'),
+        alt: 'The same Webex view on a wide web window. The Beta badge sits on the same line as the sentence naming the platform rather than below it, and the three Worth knowing about Webex lines read across in one column.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/meeting-link-goto-390.png'),
+        alt: 'The same screen on a phone with a GoTo Meeting address pasted in, showing the different confirmation that platform asks for. Under Worth knowing about GoTo Meeting is a line saying Gyan cannot write in the GoTo chat, so its name in the participant list is the only notice the other people get. Under the heading Before Gyan joins are four lines instead of three: this kind of call will not let Gyan write in the meeting chat so it cannot say out loud that it is recording; everybody will still see it in the list of people in the call, by name, and nothing is recorded in secret; telling them is your job, say it out loud before you start, because nothing else will; and I have the right to record this meeting, and I will tell the other people. The ticked box beside them says I understand all four, and I confirm the last one.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/meeting-link-unsupported-390.png'),
+        alt: 'The same screen on a phone with a Slack huddle address pasted in. The box has a blue outline and under it, in red, Gyan could not read that as a meeting link, then in grey: Gyan can join a Google Meet, Microsoft Teams, Zoom, Webex or GoTo Meeting call, paste the whole link from the invitation, not just part of it. The Send the bot button is dimmed. At the bottom of the screen a panel headed You can still get a note of this meeting offers Upload a recording and Paste a transcript.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-bot-waiting-390.png'),
-        alt: 'A note on a phone while its bot waits to be let in. The large title says Untitled note, with a blue In waiting room label under it. Below is a panel with a burnt orange line down its left edge, headed Let gyan Notetaker (Sam Carter) in, explaining that somebody already in the call has to let Gyan in and that in Google Meet that has to be somebody signed in to the host\u2019s Google Workspace. A quiet Stop recording button sits under it. Below the panel are the Summary, Transcript and Chat tabs, and a panel saying No summary yet, that Gyan is waiting to be let into the call, and that nothing is recorded until somebody admits it.',
+        alt: 'A note on a phone while its bot waits to be let in. The large title says Untitled note, with a blue In waiting room label under it. Below is a panel with a burnt orange line down its left edge, headed Let gyan Notetaker (Sam Carter) in, explaining that somebody already in the call has to let Gyan in and that in Google Meet that has to be somebody signed in to the host\u2019s Google Workspace. A quiet Stop recording button sits under it.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-bot-waiting-1280.png'),
         alt: 'The same waiting note on a wide web window, with the navigation as a sidebar on the left and the same orange-edged panel asking you to let the bot in.',
+      },
+    ],
+  },
+  botFailed: {
+    id: 'botFailed',
+    title: 'When a notetaker did not work',
+    sentences: [
+      'A meeting bot can fail for reasons that have nothing to do with you: nobody let it in, the link had expired, or the host blocks outside apps.',
+      'The note says what happened in plain words, and a note that failed never uses up one of your meetings.',
+      'Under that it offers three other ways to get a note of the same meeting, because the meeting has already happened.',
+    ],
+    lists: [
+      {
+        heading: 'The three ways on',
+        items: [
+          'Upload a recording: if the call was recorded on the platform or on your own computer, Gyan can work from that file.',
+          'Paste a transcript: many platforms can give you the words of the call. Paste them in and Gyan writes the summary and the to-dos.',
+          'Record the call yourself: record the next one straight from this browser. No bot joins, so you have to tell the other people. This one needs Chrome or Edge on a computer, so it is not offered on a phone.',
+        ],
+      },
+      {
+        heading: 'What each failure means',
+        items: [
+          'Nobody let Gyan into the meeting: the commonest one. Somebody already in the call has to admit it, and on some platforms only the host sees the request.',
+          'That meeting does not allow a notetaker: the host\u2019s settings block outside apps, or block recording. Only they can change it.',
+          'That link did not work: the link was wrong, was only part of a link, or the meeting was cancelled.',
+          'That meeting needs a password or a PIN: Gyan cannot type one into a meeting yet.',
+          'The meeting ended before Gyan could record anything: there is nothing to try again.',
+          'This one is ours to put right, not yours: something at our end. There is nothing for you to change, and it is worth trying again.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-bot-failed-390.png'),
+        alt: 'A failed bot note on a phone. The title says Untitled note with a red Failed label under it, then the Summary, Transcript and Chat tabs. A panel with a red edge is headed This note did not work and says, in red, Nobody let Gyan into the meeting, so there was nothing to record, somebody already in the call has to admit it from the waiting room, then quietly that this note did not use up one of your meetings. Under it a second panel headed You can still get a note of this meeting says the meeting has happened but there is more than one way to write it up, suggests asking whoever is hosting to let the notetaker in as soon as it asks, and offers three cards: Upload a recording, Paste a transcript, and Record the call yourself.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-bot-failed-1280.png'),
+        alt: 'The same failed note on a wide web window, with the navigation as a sidebar on the left. The red panel saying what went wrong sits above the panel offering the three other ways to get a note.',
       },
     ],
   },

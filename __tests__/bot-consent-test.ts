@@ -31,7 +31,13 @@ import {
   AUTO_JOIN_CONSENT_TICK,
   AUTO_JOIN_CONSENT_TITLE,
   AUTO_JOIN_CONSENT_VERSION,
+  QUIET_BOT_CONSENT_LINES,
+  QUIET_BOT_CONSENT_NOT_TICKED,
+  QUIET_BOT_CONSENT_TICK,
+  QUIET_BOT_CONSENT_TITLE,
+  QUIET_BOT_CONSENT_VERSION,
   autoJoinConsentFingerprint,
+  quietBotConsentFingerprint,
   botChatNotice as appNotice,
   botConsentFingerprint,
   browserConsentFingerprint,
@@ -46,7 +52,10 @@ import {
   BOT_CONSENT_HASH as serverHash,
   BOT_CONSENT_VERSION as serverVersion,
   botChatNotice as serverNotice,
+  consentExpectedFor,
   MAX_CHAT_NOTICE,
+  QUIET_BOT_CONSENT_HASH as serverQuietHash,
+  QUIET_BOT_CONSENT_VERSION as serverQuietVersion,
 } from '../supabase/functions/bot/settings';
 
 const root = path.join(__dirname, '..');
@@ -411,5 +420,128 @@ describe('the app and the server agree on the auto-join wording', () => {
     // The reversal is recorded where the words are, not only in a decisions file.
     expect(file).toContain('2026-11-21');
     expect(file).toContain('2026-12-03');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// A platform that will not carry the notice (prompt 15.5)
+// ---------------------------------------------------------------------------------------------
+// GoTo Meeting does not let a bot send chat messages, so the sentence the bot says in the chat --
+// the thing that tells everybody else what is happening -- cannot be said there at all. The
+// founder was shown that gap on 2026-12-08 and chose to allow the platform with a warning. These
+// are the words of that warning, and this is what keeps them honest.
+
+describe('what the person confirms when the bot cannot say it is recording', () => {
+  test('four lines, and only the last is a promise', () => {
+    expect(QUIET_BOT_CONSENT_LINES).toHaveLength(4);
+    expect(QUIET_BOT_CONSENT_LINES[3]).toMatch(/^I /);
+    for (const line of QUIET_BOT_CONSENT_LINES.slice(0, 3)) {
+      expect(line).not.toMatch(/^I /);
+    }
+  });
+
+  test('IT DOES NOT CLAIM THE CHAT NOTICE, which is the whole point', () => {
+    // The ordinary third line says "Gyan will also say so in the meeting chat when it joins", and
+    // on this platform that is false. Asking somebody to confirm a sentence that is not true is
+    // worse than asking nothing, which is why these are separate words rather than a flag.
+    const all = QUIET_BOT_CONSENT_LINES.join(' ');
+    expect(all).not.toContain('will also say so in the meeting chat');
+    expect(all.toLowerCase()).toContain('cannot say out loud that it is recording');
+  });
+
+  test('it says what IS still true, so it does not read as secret recording', () => {
+    const all = QUIET_BOT_CONSENT_LINES.join(' ');
+    expect(all).toContain('list of people in the call');
+    expect(all).toContain('Nothing is recorded in secret');
+  });
+
+  test('and it says plainly that telling the room is the person\u2019s job', () => {
+    expect(QUIET_BOT_CONSENT_LINES.join(' ')).toContain('Telling them is your job');
+  });
+
+  test('the heading, the tick and the nudge all exist and count the lines right', () => {
+    expect(QUIET_BOT_CONSENT_TITLE).toBe('Before Gyan joins');
+    expect(QUIET_BOT_CONSENT_TICK).toContain('four');
+    expect(QUIET_BOT_CONSENT_NOT_TICKED).toContain('Tick the box');
+  });
+});
+
+describe('the app and the server agree on the quiet wording too', () => {
+  test('the version matches', () => {
+    expect(serverQuietVersion).toBe(QUIET_BOT_CONSENT_VERSION);
+  });
+
+  test('AND SO DOES THE FINGERPRINT OF THE EXACT WORDS', () => {
+    // Same mechanism as the other three: the server mirrors a plain string because it cannot
+    // import from the app, and this test turns a forgotten update into a loud failure rather
+    // than every GoTo bot being silently refused.
+    expect(serverQuietHash).toBe(quietBotConsentFingerprint());
+  });
+
+  test('it is a FOURTH separate fingerprint, not a reused one', () => {
+    const prints = [
+      botConsentFingerprint(),
+      browserConsentFingerprint(),
+      autoJoinConsentFingerprint(),
+      quietBotConsentFingerprint(),
+    ];
+    expect(new Set(prints).size).toBe(4);
+    const versions = [
+      BOT_CONSENT_VERSION,
+      BROWSER_CONSENT_VERSION,
+      AUTO_JOIN_CONSENT_VERSION,
+      QUIET_BOT_CONSENT_VERSION,
+    ];
+    expect(new Set(versions).size).toBe(4);
+  });
+
+  test('the fingerprint changes when the lines change', () => {
+    const changed = quietBotConsentFingerprint([
+      ...QUIET_BOT_CONSENT_LINES.slice(1),
+      'Something else.',
+    ]);
+    expect(changed).not.toBe(quietBotConsentFingerprint());
+  });
+
+  test('the version is in the fingerprint, so raising one moves the other', () => {
+    expect(quietBotConsentFingerprint()).toContain(QUIET_BOT_CONSENT_VERSION);
+  });
+});
+
+describe('WHICH CONFIRMATION THE SERVER DEMANDS COMES FROM THE PLATFORM, not the request', () => {
+  test('a platform that can say it is recording gets the ordinary words', () => {
+    expect(consentExpectedFor({ chatNotice: true })).toEqual({
+      version: BOT_CONSENT_VERSION,
+      hash: botConsentFingerprint(),
+    });
+  });
+
+  test('and one that cannot gets the quiet words', () => {
+    expect(consentExpectedFor({ chatNotice: false })).toEqual({
+      version: QUIET_BOT_CONSENT_VERSION,
+      hash: quietBotConsentFingerprint(),
+    });
+  });
+
+  test('so the two can never be swapped by whatever a request says', () => {
+    // Either way round, the words somebody confirmed would not describe what is about to happen.
+    const ordinary = consentExpectedFor({ chatNotice: true });
+    const quiet = consentExpectedFor({ chatNotice: false });
+    expect(ordinary.hash).not.toBe(quiet.hash);
+    expect(ordinary.version).not.toBe(quiet.version);
+  });
+});
+
+describe('the one file holds all of the wording, and says so', () => {
+  test('the quiet set is in it, with the date the founder chose it', () => {
+    const file = fs.readFileSync(path.join(root, 'src/content/bot-consent.ts'), 'utf8');
+    expect(file).toContain('QUIET_BOT_CONSENT_LINES');
+    expect(file).toContain('GoTo Meeting');
+    // The choice is recorded where the words are, not only in a decisions file.
+    expect(file).toContain('2026-12-08');
+  });
+
+  test('and the DRAFT marker still covers everything in it', () => {
+    expect(BOT_CONSENT_STATUS).toBe('DRAFT');
   });
 });

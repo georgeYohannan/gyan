@@ -148,8 +148,26 @@ them is tidier — one fewer thing able to send email that looks like it came fr
 
 ## 6. Recall.ai — sending the bot into the meeting
 
-**Checked on 2026-11-25.** This vendor is now built, behind a switch that is off for every
-account until you turn it on by hand.
+**Checked on 2026-11-25, and the platform list re-read on 2026-12-08.** This vendor is now built,
+behind a switch that is off for every account until you turn it on by hand.
+
+**Five platforms since prompt 15.5, and the two new ones need nothing from you.** Their own pages
+say Zoom, Google Meet, Microsoft Teams, Webex and Go-To Meeting (which they mark Beta), and that is
+the whole list. **Webex and GoTo both say "no setup required"** — no developer account, no
+integration to create, no secret to store, so the vendor list below is unchanged by adding them.
+**Nor is the price**: it is one rate per bot-hour whatever kind of call it is. Slack huddles are
+NOT supported by their bots at all — only by their desktop recorder, which Gyan does not use — so
+that is a thing that cannot be built rather than a thing left out.
+
+**Two per-platform facts worth having in a security answer.** On **GoTo Meeting** a bot cannot send
+chat messages, so Gyan's "this call is being recorded" notice cannot be said there; the bot is
+still visibly in the participant list under its own name, and the person sending it confirms
+different, blunter wording that says telling the room is their job. On **Webex**, Cisco caps
+concurrent bot registrations at 100 across the whole of Gyan, and a Webex administrator can block
+bot domains org-wide under Control Hub (the domain to allow is `appid.ciscopark.com`).
+
+**Still to ask them about the two new platforms:** nothing specific. The questions below cover
+every platform equally, because the data they see is the same.
 
 **What it sees: more than anybody else on this page, and since prompt 15 it is more again.** It is
 not given a file after the fact —

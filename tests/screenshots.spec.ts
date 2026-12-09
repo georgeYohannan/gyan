@@ -557,6 +557,99 @@ for (const w of WIDTHS) {
     );
   });
 
+  test(`the Meeting link screen with a Webex link at ${w.name} pixels`, async ({ page, context }) => {
+    // Webex, because it is one of the two platforms added in prompt 15.5 and because it shows the
+    // three things that are new on this screen at once: the platform's own name, the Beta badge,
+    // and what that platform cannot do.
+    await shootScreen(
+      { page, context },
+      `meeting-link-webex-${w.name}.png`,
+      { width: w.width, height: w.full },
+      async (p) => {
+        await gotoApp(p, '/meeting-link');
+        await expect(p.getByTestId('meeting-link-screen')).toBeVisible();
+        await p.getByTestId('meeting-link-url').fill('https://acme.webex.com/meet/sam.carter');
+        await p.getByTestId('meeting-link-consent').click();
+        await expect(p.getByTestId('meeting-link-limits')).toBeVisible();
+      },
+      { data: { botEnabled: true, planAndUsage: PLAN_PRO } },
+    );
+  });
+
+  test(`the Meeting link screen with a GoTo link at ${w.name} pixels`, async ({ page, context }) => {
+    // GoTo Meeting will not let a bot write in the meeting chat, so it asks for different words.
+    // This picture is the only place somebody can see that difference without a GoTo account.
+    await shootScreen(
+      { page, context },
+      `meeting-link-goto-${w.name}.png`,
+      { width: w.width, height: w.full },
+      async (p) => {
+        await gotoApp(p, '/meeting-link');
+        await expect(p.getByTestId('meeting-link-screen')).toBeVisible();
+        await p.getByTestId('meeting-link-url').fill('https://app.goto.com/meeting/123456789');
+        await p.getByTestId('meeting-link-consent').click();
+        await expect(p.getByTestId('meeting-link-quiet-consent')).toBeVisible();
+      },
+      { data: { botEnabled: true, planAndUsage: PLAN_PRO } },
+    );
+  });
+
+  test(`the Meeting link screen with a link Gyan cannot use at ${w.name} pixels`, async ({ page, context }) => {
+    // The kind refusal, with the platforms Gyan CAN join named, and the three other ways in.
+    await shootScreen(
+      { page, context },
+      `meeting-link-unsupported-${w.name}.png`,
+      { width: w.width, height: w.full },
+      async (p) => {
+        await gotoApp(p, '/meeting-link');
+        await expect(p.getByTestId('meeting-link-screen')).toBeVisible();
+        await p.getByTestId('meeting-link-url').fill('https://acme.slack.com/huddle/T01/C02');
+        await expect(p.getByTestId('meeting-link-ways-on')).toBeVisible();
+      },
+      { data: { botEnabled: true, planAndUsage: PLAN_PRO } },
+    );
+  });
+
+  test(`a note whose bot never got in at ${w.name} pixels`, async ({ page, context }) => {
+    // The failure the founder most needed covering: nobody pressed Admit. The picture is here to
+    // show that it is not a dead end -- the three ways on are under the reason.
+    await shootScreen(
+      { page, context },
+      `note-bot-failed-${w.name}.png`,
+      { width: w.width, height: w.full },
+      async (p) => {
+        await gotoApp(p, '/note/77777777-7777-4777-8777-777777777777');
+        await expect(p.getByTestId('note-ways-on')).toBeVisible();
+      },
+      {
+        data: {
+          botEnabled: true,
+          planAndUsage: PLAN_PRO,
+          notes: [
+            {
+              ...noteRow({ id: '77777777-7777-4777-8777-777777777777', title: null, status: 'failed' }),
+              source: 'bot',
+            },
+          ],
+          botPhases: [
+            {
+              phase: 'failed',
+              status: 'failed',
+              reason:
+                'Nobody let Gyan into the meeting, so there was nothing to record. Somebody already in the call has to admit it from the waiting room.',
+              failureCode: 'not_admitted',
+            },
+          ],
+          // NO WORDS AT ALL, because a bot that was never let in left none. Without this the
+          // picture would show "Your transcript is still here" over an empty tab, which is the
+          // exact lie the panel was changed to stop telling.
+          segments: [],
+          summary: null,
+        },
+      },
+    );
+  });
+
   test(`a note with a bot in the waiting room at ${w.name} pixels`, async ({ page, context }) => {
     // The waiting room, because it is the one state where the person has something to do, and
     // the commonest reason a bot never records anything.

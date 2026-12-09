@@ -8,8 +8,10 @@
  * else -- because standing in with a real promise is what hid a crash for a whole day on
  * 2026-11-20. See __mocks__/supabase-answer.ts.
  */
+import { PLATFORM_ROWS, rowsWithOff } from '../__mocks__/platform-rows';
 import { answer } from '../__mocks__/supabase-answer';
-import { BOT_MESSAGES } from '../supabase/functions/_shared/meeting-bot/provider';
+import { BOT_FAILURES, BOT_MESSAGES } from '../supabase/functions/_shared/meeting-bot/provider';
+import { readPlatforms } from '../supabase/functions/_shared/meeting-bot/platforms';
 import {
   costFor,
   messageForCode,
@@ -71,6 +73,9 @@ const startOptions = (over: Record<string, unknown> = {}) => ({
   accountId: ACCOUNT,
   userId: USER,
   link: LINK,
+  // The real seed rows, read the way the server reads them. Which platforms exist is a table now,
+  // so the pipeline is handed the rows rather than knowing three words (prompt 15.5).
+  platforms: readPlatforms(PLATFORM_ROWS),
   consentVersion: 'v1',
   consentHash: 'v1-abc-100',
   askedBy: 'Sam Carter',
@@ -117,6 +122,98 @@ describe('sending a bot', () => {
       expect(result.ok).toBe(false);
       expect(calls).toEqual([]);
     }
+  });
+
+  test('A PLATFORM THE FOUNDER HAS SWITCHED OFF NEVER REACHES THE DATABASE either', async () => {
+    // The promise of the platforms table (prompt 15.5): one click in the Supabase dashboard and
+    // nothing can send a bot to that kind of call. The message is its own, because a platform
+    // that is off this week is not the same thing as a link Gyan has never understood.
+    let asked = false;
+    const { db, calls } = fakeDb(started);
+    const result = await runStartBot({
+      ...startOptions({
+        link: 'https://acme.webex.com/meet/sam',
+        platforms: readPlatforms(rowsWithOff('webex')),
+      }),
+      db,
+      provider: fakeProvider({
+        startBot: async () => {
+          asked = true;
+          return { externalId: 'bot-1' };
+        },
+      }),
+    });
+    expect(result).toMatchObject({ ok: false, code: 'platform_off' });
+    expect(result.ok === false && result.message).toContain('Webex');
+    expect(calls).toEqual([]);
+    expect(asked).toBe(false);
+  });
+
+  test('and the same link works when it is switched on', async () => {
+    const { db, calls } = fakeDb(started);
+    const result = await runStartBot({
+      ...startOptions({ link: 'https://acme.webex.com/meet/sam' }),
+      db,
+      provider: fakeProvider(),
+    });
+    expect(result.ok).toBe(true);
+    expect(calls[0].args.p_platform).toBe('webex');
+  });
+
+  test('a message about a bad link names the platforms that ARE on, not three from 2026', async () => {
+    const { db } = fakeDb(started);
+    const result = await runStartBot({
+      ...startOptions({ link: 'https://join.skype.com/abc' }),
+      db,
+      provider: fakeProvider(),
+    });
+    expect(result.ok).toBe(false);
+    const said = result.ok === false ? result.message : '';
+    for (const label of ['Zoom', 'Google Meet', 'Microsoft Teams', 'Webex', 'GoTo Meeting']) {
+      expect(said).toContain(label);
+    }
+  });
+
+  test('THE PLATFORM ROW DECIDES whether the notice is sent and how long it waits', async () => {
+    // Both used to be tables inside the vendor's file. GoTo cannot carry the notice at all, so
+    // the request must not even try -- see __tests__/bot-provider-test.ts for the wire shape.
+    const seen: { chatNotice?: boolean; waitingRoomSeconds?: number | null }[] = [];
+    for (const link of ['https://zoom.us/j/1234567890', 'https://gotomeet.me/samcarter']) {
+      const { db } = fakeDb(started);
+      await runStartBot({
+        ...startOptions({ link }),
+        db,
+        provider: fakeProvider({
+          startBot: async (request: { chatNotice: boolean; waitingRoomSeconds: number | null }) => {
+            seen.push({
+              chatNotice: request.chatNotice,
+              waitingRoomSeconds: request.waitingRoomSeconds,
+            });
+            return { externalId: 'bot-1' };
+          },
+        }),
+      });
+    }
+    expect(seen).toEqual([
+      { chatNotice: true, waitingRoomSeconds: 1200 },
+      { chatNotice: false, waitingRoomSeconds: 1200 },
+    ]);
+  });
+
+  test('a bot the service refuses is failed WITH A CODE, so the note can offer a way forward', async () => {
+    const { db, calls } = fakeDb(started);
+    await runStartBot({
+      ...startOptions(),
+      db,
+      provider: fakeProvider({
+        startBot: async () => {
+          throw new Error('nope');
+        },
+      }),
+    });
+    const failed = calls.find((c) => c.name === 'fail_bot');
+    expect(failed?.args.p_failure_code).toBe('unknown');
+    expect(failed?.args.p_reason).toBe(BOT_MESSAGES.couldNotStart);
   });
 
   test('THE SWITCH BEING OFF STOPS IT, and nothing is spent', async () => {

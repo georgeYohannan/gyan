@@ -22,6 +22,8 @@
  *
  * No network call is made: a stand-in database and a stand-in calendar answer everything.
  */
+import { PLATFORM_ROWS, rowsWithOff } from '../__mocks__/platform-rows';
+import { readPlatforms } from '../supabase/functions/_shared/meeting-bot/platforms';
 import {
   CANCELLED_BY_HAND,
   listUpcoming,
@@ -152,6 +154,8 @@ function fakeProvider(over: Partial<MeetingBotProvider> = {}, events: CalendarEv
 const options = (over: Record<string, unknown> = {}) => ({
   apiKey: 'test-key',
   askedBy: 'Sam Carter',
+  // Which platforms a bot may be sent to is a table since prompt 15.5, read fresh on every sync.
+  platforms: readPlatforms(PLATFORM_ROWS),
   retentionHours: 24,
   now: NOW,
   ...over,

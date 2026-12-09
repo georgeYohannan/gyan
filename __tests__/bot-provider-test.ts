@@ -17,8 +17,11 @@
  *
  * No network call is made: a stand-in fetch answers everything.
  */
+import { FAILURE_CODES as APP_FAILURE_CODES } from '@/content/bot-failures';
+import { FAILURE_CODES } from '../supabase/functions/_shared/meeting-bot/provider';
 import {
   audioFromBot,
+  failureForSubCode,
   messageForStartStatus,
   provider,
   readEvent,
@@ -43,11 +46,15 @@ function fakeFetch(answer: { ok?: boolean; status?: number; body?: unknown }) {
 
 const request = {
   meetingUrl: 'https://meet.google.com/abc-defg-hij',
-  platform: 'meet' as const,
+  platform: 'meet',
   botName: 'gyan Notetaker (Sam Carter)',
   noteId: '33333333-3333-4333-8333-333333333333',
   maxMinutes: 60,
   consentMessage: 'gyan Notetaker is recording this meeting.',
+  // Both of these come from the platform's own row since prompt 15.5, not from a table inside
+  // the vendor's file. Google Meet's 600 is the number that used to be hardcoded there.
+  chatNotice: true,
+  waitingRoomSeconds: 600,
   retentionHours: 24,
   apiKey: KEY,
 };
@@ -111,17 +118,39 @@ describe('sending a bot', () => {
     expect(sent.metadata.note_id).toBe(request.noteId);
   });
 
-  test('waits a different length of time per platform, because the platforms differ', async () => {
+  test('waits exactly as long in the waiting room as the platform row says', async () => {
+    // The three numbers that used to be hardcoded in the vendor's file, now columns. The point of
+    // the test is no longer the numbers: it is that whatever the row says is what is sent.
     for (const [platform, seconds] of [
       ['meet', 600],
       ['teams', 1800],
       ['zoom', 1200],
+      ['webex', 1200],
     ] as const) {
       const { go, calls } = fakeFetch({ body: { id: 'bot-1' } });
-      await provider.startBot({ ...request, platform, fetcher: go });
+      await provider.startBot({ ...request, platform, waitingRoomSeconds: seconds, fetcher: go });
       const sent = JSON.parse(String(calls[0].init?.body));
       expect(sent.automatic_leave.waiting_room_timeout).toBe(seconds);
     }
+  });
+
+  test('and says nothing about the waiting room when the row does not know', async () => {
+    const { go, calls } = fakeFetch({ body: { id: 'bot-1' } });
+    await provider.startBot({ ...request, waitingRoomSeconds: null, fetcher: go });
+    const sent = JSON.parse(String(calls[0].init?.body));
+    // Absent, so the service uses its own default. Sending null or zero would be claiming to know
+    // something the row does not say.
+    expect(sent.automatic_leave.waiting_room_timeout).toBeUndefined();
+  });
+
+  test('SENDS NO CHAT SETTINGS AT ALL for a platform that cannot carry the notice', async () => {
+    // GoTo Meeting does not let a bot send chat messages. Sending these anyway would get the
+    // whole request refused and no bot would go -- and the person was asked to confirm different,
+    // blunter words for exactly this case (QUIET_BOT_CONSENT_LINES).
+    const { go, calls } = fakeFetch({ body: { id: 'bot-1' } });
+    await provider.startBot({ ...request, platform: 'goto', chatNotice: false, fetcher: go });
+    const sent = JSON.parse(String(calls[0].init?.body));
+    expect(Object.keys(sent)).not.toContain('chat');
   });
 
   test('refuses to believe an answer with no bot id in it', async () => {
@@ -198,12 +227,40 @@ describe('a failure said in plain words', () => {
     ['timeout_exceeded_waiting_room', 'let Gyan into'],
     ['meeting_ended', 'already ended'],
     ['meeting_not_started', 'never started'],
-    ['timeout_exceeded_in_call_recording', 'longest length your plan allows'],
+    ['timeout_exceeded_in_call_recording', 'longer than your plan allows'],
     ['zoom_sdk_credentials_missing', 'ours to put right'],
     ['zoom_local_recording_disabled', 'somebody has to approve the request to record'],
     ['google_meet_knocking_disabled', 'turned off letting new people in'],
+    // Prompt 15.5: Webex and the two codes a person can act on.
+    ['webex_pin_required', 'needs a PIN'],
+    ['webex_password_required', 'needs a password'],
+    ['webex_join_meeting_error', 'ours to put right'],
+    ['webex_service_app_unauthorized', 'ours to put right'],
   ])('%s says "%s"', (subCode, words) => {
     expect(reasonForSubCode('fatal', subCode)).toContain(words);
+  });
+
+  test('EVERY failure carries one of the eleven codes, and the app knows all eleven', () => {
+    // The code is what lets a failed note offer a way forward instead of a dead end. A sub code
+    // nobody has seen before still gets one, because the service's own pages say the list grows.
+    const codes = [
+      'meeting_link_invalid', 'meeting_password_incorrect', 'meeting_requires_sign_in',
+      'webex_pin_required', 'webex_join_meeting_error', 'zoom_local_recording_disabled',
+      'google_meet_knocking_disabled', 'microsoft_teams_captcha_error', 'meeting_ended',
+      'timeout_exceeded_waiting_room', 'timeout_exceeded_in_call_recording',
+      'something_nobody_has_seen', '',
+    ];
+    for (const sub of codes) {
+      const failure = failureForSubCode('fatal', sub);
+      expect(FAILURE_CODES).toContain(failure.code);
+      // And the app's own list is the same list, so the next-step words can never be missing.
+      expect(APP_FAILURE_CODES).toContain(failure.code);
+    }
+  });
+
+  test('the two lists of failure codes are the same list', () => {
+    // One on the server (it writes them), one in the app (it turns them into something to do).
+    expect([...APP_FAILURE_CODES].sort()).toEqual([...FAILURE_CODES].sort());
   });
 
   test('every reason is a sentence, with no code in it for anybody to puzzle over', () => {

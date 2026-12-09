@@ -4,6 +4,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 
 import { HelpButton } from '@/components/help/help-button';
 import { BotLive } from '@/components/notes/bot-live';
+import { WaysOn } from '@/components/notes/ways-on';
 import { ChatBody } from '@/components/notes/chat-body';
 
 import { LanguagePicker } from '@/components/notes/language-picker';
@@ -30,7 +31,15 @@ import {
   SUGGESTED,
   type ChatSource,
 } from '@/lib/chat';
-import { getBotState, MESSAGES as BOT_MESSAGES, stopBot, type BotState } from '@/lib/meeting-bot';
+import {
+  getBotState,
+  listPlatforms,
+  MESSAGES as BOT_MESSAGES,
+  platformByKey,
+  stopBot,
+  type BotState,
+  type MeetingPlatform,
+} from '@/lib/meeting-bot';
 import { listPassages, type Passage } from '@/lib/passages';
 import { noteTitle } from '@/lib/notes';
 import {
@@ -160,6 +169,9 @@ export default function NoteDetailScreen() {
   const [translateNote, setTranslateNote] = useState<string>();
   /** The meeting bot behind this note, when it came from one. */
   const [bot, setBot] = useState<BotState>();
+  // The platform rows, for the bot panel's wording. Empty until the note turns out to be a bot
+  // note, because every other note in Gyan must not pay for the question.
+  const [platforms, setPlatforms] = useState<MeetingPlatform[]>([]);
   const [stopping, setStopping] = useState(false);
   const [stopMessage, setStopMessage] = useState<{ text: string; bad: boolean }>();
 
@@ -209,8 +221,12 @@ export default function NoteDetailScreen() {
       return;
     }
     let alive = true;
-    getBotState(id).then((next) => {
-      if (alive) setBot(next);
+    // The bot AND the platform rows, side by side. The panel needs the platform's own name and
+    // its admitting advice, which are columns on that row since prompt 15.5.
+    Promise.all([getBotState(id), listPlatforms()]).then(([next, rows]) => {
+      if (!alive) return;
+      setBot(next);
+      setPlatforms(rows);
     });
     // Asked again on every status change, so the panel keeps up with the three-second poll
     // without a second timer of its own.
@@ -540,8 +556,15 @@ export default function NoteDetailScreen() {
                 here: its plain reason is already on the note, in the same place every other
                 failure puts one. */}
             {bot && botLive ? (
-              <BotLive bot={bot} stopping={stopping} message={stopMessage} onStop={stopTheBot} />
+              <BotLive
+                bot={bot}
+                platform={platformByKey(bot.platform, platforms)}
+                stopping={stopping}
+                message={stopMessage}
+                onStop={stopTheBot}
+              />
             ) : null}
+
 
             <View style={{ gap: Spacing.two }}>
               {/* Two things on this line, not six. The tabs, and everything that is not
@@ -586,6 +609,7 @@ export default function NoteDetailScreen() {
                 translation={showingTranslation ? (tabTranslation?.content as SummaryTranslation) : undefined}
                 translationLanguage={tabTranslation?.language}
                 translationBar={translationBar}
+                hasTranscript={canAsk}
               />
             ) : tab === 'Transcript' ? (
               <TranscriptTab
@@ -647,6 +671,15 @@ export default function NoteDetailScreen() {
                 />
               </View>
             )}
+
+            {/* A BOT THAT DID NOT WORK IS NOT A DEAD END (prompt 15.5).
+                UNDER the reason, not over it: somebody has to be told what went wrong before
+                being offered a way round it. The first draft put this at the top of the page and
+                the screenshot made the mistake obvious -- "You can still get a note of this
+                meeting" read as an answer to a question nobody had been asked yet. */}
+            {fromBot && load.note.status === 'Failed' ? (
+              <WaysOn code={bot?.failureCode ?? null} testID="note-ways-on" />
+            ) : null}
           </>
         )}
       </Screen>

@@ -6,9 +6,14 @@
 
 import { isPathInsideAccount, WRONG_PLACE_MESSAGE } from '../_shared/paths.ts';
 import {
+  badLinkFor,
+  BOT_FAILURES,
   BOT_MESSAGES,
+  platformOffFor,
   ProviderError,
+  type FailureCode,
   type MeetingBotProvider,
+  type MeetingPlatform,
   type Platform,
 } from '../_shared/meeting-bot/provider.ts';
 import { readMeetingLink } from '../_shared/meeting-bot/platforms.ts';
@@ -43,6 +48,11 @@ export type StartOptions = {
   userId: string;
   /** Exactly what the person pasted. */
   link: string;
+  /**
+   * The platform rows, read fresh by the caller. The server reads its OWN copy rather than
+   * trusting anything the screen says about which platforms are on.
+   */
+  platforms: MeetingPlatform[];
   consentVersion: string;
   consentHash: string;
   /** The display name of the person sending the bot, for the notice in the chat. */
@@ -58,7 +68,7 @@ export type StartOptions = {
  * The codes come from `private.assert_bot_allowed` and `start_bot_note`. Each one gets its own
  * sentence, because "no" without a reason is the thing people write support emails about.
  */
-export function messageForCode(code: string): string {
+export function messageForCode(code: string, platforms: MeetingPlatform[] = []): string {
   if (code.includes('bot_not_enabled')) return BOT_MESSAGES.notEnabled;
   if (code.includes('bot_no_hours')) return BOT_MESSAGES.noHours;
   if (code.includes('bot_hours_used')) return BOT_MESSAGES.hoursUsed;
@@ -67,7 +77,10 @@ export function messageForCode(code: string): string {
   if (code.includes('limit_reached')) {
     return 'You have used all your meetings for this month. They start again on the 1st.';
   }
-  if (code.includes('bad_platform')) return BOT_MESSAGES.badLink;
+  if (code.includes('bad_platform')) return badLinkFor(platforms);
+  // A platform Gyan does know about, which the founder has switched off. Said as its own message
+  // because it is temporary and not the person's fault.
+  if (code.includes('platform_off')) return BOT_FAILURES.platform_off;
   if (code.includes('no_consent')) return BOT_MESSAGES.notEnabled;
   if (code.includes('not_allowed')) return 'You are not on this account.';
   return BOT_MESSAGES.couldNotStart;
@@ -84,7 +97,14 @@ export function statusForCode(code: string): number {
   ) {
     return 402;
   }
-  if (code.includes('bad_platform') || code.includes('bad_request') || code.includes('no_consent')) return 400;
+  if (
+    code.includes('bad_platform') ||
+    code.includes('platform_off') ||
+    code.includes('bad_request') ||
+    code.includes('no_consent')
+  ) {
+    return 400;
+  }
   // The bot service said no. That is not Gyan failing, and a 500 in the log made it look like a
   // crash for a whole evening on 2026-11-30. 502 is what "the thing behind me refused" means, and
   // the reason itself is in the function log beside it.
@@ -109,22 +129,34 @@ export function statusForCode(code: string): number {
  * will be.
  */
 export async function runStartBot(o: StartOptions): Promise<StartResult> {
-  const read = readMeetingLink(o.link);
-  if (!read) return { ok: false, code: 'bad_link', message: BOT_MESSAGES.badLink };
+  const read = readMeetingLink(o.link, o.platforms);
+  // Three answers, not two. A platform Gyan has never supported and a platform the founder has
+  // switched off this week are different things to be told (prompt 15.5).
+  if (read.kind === 'unknown') {
+    return { ok: false, code: 'bad_link', message: badLinkFor(o.platforms) };
+  }
+  if (read.kind === 'off') {
+    return {
+      ok: false,
+      code: 'platform_off',
+      message: platformOffFor(read.platform, o.platforms),
+    };
+  }
+  const platform = read.platform;
 
   const started = await o.db.rpc('start_bot_note', {
     p_meeting_id: o.noteId,
     p_account_id: o.accountId,
     p_user_id: o.userId,
     p_provider: o.provider.name,
-    p_platform: read.platform,
+    p_platform: platform.key,
     p_meeting_url: read.url,
     p_consent_version: o.consentVersion,
     p_consent_hash: o.consentHash,
   });
   if (started.error) {
     const code = started.error.message ?? '';
-    return { ok: false, code, message: messageForCode(code) };
+    return { ok: false, code, message: messageForCode(code, o.platforms) };
   }
   const row = firstRow(started.data) as { bot_name?: unknown; max_minutes?: unknown } | null;
   const botName = typeof row?.bot_name === 'string' && row.bot_name !== '' ? row.bot_name : 'gyan Notetaker';
@@ -137,23 +169,36 @@ export async function runStartBot(o: StartOptions): Promise<StartResult> {
   try {
     const { externalId } = await o.provider.startBot({
       meetingUrl: read.url,
-      platform: read.platform,
+      platform: platform.key,
       botName,
       noteId: o.noteId,
       maxMinutes,
       consentMessage: notice,
+      // Both from the platform's own row, not from a table in the vendor's file.
+      chatNotice: platform.chatNotice,
+      waitingRoomSeconds: platform.waitingRoomSeconds,
       retentionHours: o.retentionHours,
       apiKey: o.apiKey,
       fetcher: o.fetcher,
     });
     await o.db.rpc('attach_bot', { p_meeting_id: o.noteId, p_external_id: externalId });
-    return { ok: true, noteId: o.noteId, platform: read.platform, botName };
+    return { ok: true, noteId: o.noteId, platform: platform.key, botName };
   } catch (e) {
     const message = e instanceof ProviderError ? e.message : BOT_MESSAGES.couldNotStart;
     // The note exists, so it has to be told the truth rather than left looking busy.
-    await o.db.rpc('fail_bot', { p_meeting_id: o.noteId, p_reason: message });
+    await failNote(o.db, o.noteId, message, 'unknown');
     return { ok: false, code: 'provider_refused', message };
   }
+}
+
+/**
+ * Mark a note failed, with a code as well as a sentence.
+ *
+ * One function so the code is never forgotten: a failure with no code still shows its sentence,
+ * but the app can offer nothing to do next, which is the thing prompt 15.5 set out to fix.
+ */
+async function failNote(db: Db, noteId: string, reason: string, code: FailureCode): Promise<void> {
+  await db.rpc('fail_bot', { p_meeting_id: noteId, p_reason: reason, p_failure_code: code });
 }
 
 // ---------------------------------------------------------------------------
@@ -268,9 +313,10 @@ export async function runSharedBotRecording(o: SharedRecordingOptions): Promise<
     // Two different failures, and the person is owed the right one. A bot that never recorded was
     // never let in; saying "could not get the recording" sends somebody hunting for a bug in Gyan
     // when all that happened is that nobody pressed Admit.
-    const reason = found.everRecorded ? BOT_MESSAGES.noAudio : BOT_MESSAGES.neverAdmitted;
+    const code: FailureCode = found.everRecorded ? 'no_recording' : 'not_admitted';
+    const reason = BOT_FAILURES[code];
     for (const note of o.notes) {
-      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: reason });
+      await failNote(o.db, note.noteId, reason, code);
     }
     return o.notes.map(() => ({ ok: false, message: reason }));
   }
@@ -286,7 +332,7 @@ export async function runSharedBotRecording(o: SharedRecordingOptions): Promise<
     bytes = await res.arrayBuffer();
   } catch {
     for (const note of o.notes) {
-      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: BOT_MESSAGES.noAudio });
+      await failNote(o.db, note.noteId, BOT_MESSAGES.noAudio, 'no_recording');
     }
     return o.notes.map(() => ({ ok: false, message: BOT_MESSAGES.noAudio }));
   }
@@ -299,7 +345,7 @@ export async function runSharedBotRecording(o: SharedRecordingOptions): Promise<
     // Built from two ids, so it cannot be wrong -- and checked anyway, because the check costs
     // nothing and the thing it stops is somebody's recording landing in another account's folder.
     if (!isPathInsideAccount(path, note.accountId)) {
-      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: WRONG_PLACE_MESSAGE });
+      await failNote(o.db, note.noteId, WRONG_PLACE_MESSAGE, 'ours_to_fix');
       results.push({ ok: false, message: WRONG_PLACE_MESSAGE });
       continue;
     }
@@ -309,7 +355,7 @@ export async function runSharedBotRecording(o: SharedRecordingOptions): Promise<
       // The commonest reason is the bucket's 50 MB limit, which a very long call can pass.
       const message =
         'Gyan could not save that recording. It may be longer than Gyan can store in one note.';
-      await o.db.rpc('fail_bot', { p_meeting_id: note.noteId, p_reason: message });
+      await failNote(o.db, note.noteId, message, 'no_recording');
       results.push({ ok: false, message });
       continue;
     }

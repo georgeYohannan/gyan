@@ -112,6 +112,8 @@ describe('what a verified event says', () => {
       noteId: '33333333-3333-4333-8333-333333333333',
       phase: 'recording',
       reason: null,
+      // Nothing failed, so there is no code either. Both are null together, always.
+      failureCode: null,
     });
   });
 
@@ -134,6 +136,40 @@ describe('what a verified event says', () => {
       noteId: null,
       phase: 'joining',
       reason: null,
+      failureCode: null,
     });
+  });
+
+  test('A FAILURE CARRIES A CODE AS WELL AS A SENTENCE (prompt 15.5)', () => {
+    // The sentence is what somebody reads. The code is what lets the note offer the three ways on
+    // -- upload a recording, paste a transcript, record the next one -- instead of a dead end.
+    const body = JSON.stringify({
+      event: 'bot.fatal',
+      data: {
+        data: { code: 'fatal', sub_code: 'webex_password_required' },
+        bot: { id: 'bot-9', metadata: {} },
+      },
+    });
+    expect(readEvent(body)).toEqual({
+      kind: 'phase',
+      externalId: 'bot-9',
+      noteId: null,
+      phase: 'failed',
+      reason: 'That Webex meeting needs a password, and Gyan cannot join a meeting that has one.',
+      failureCode: 'needs_password',
+    });
+  });
+
+  test('and a sub code nobody has ever seen still gets a code, so there is still a way on', () => {
+    const body = JSON.stringify({
+      event: 'bot.fatal',
+      data: {
+        data: { code: 'fatal', sub_code: 'webex_invented_next_year' },
+        bot: { id: 'bot-9', metadata: {} },
+      },
+    });
+    const read = readEvent(body) as { failureCode: string; reason: string };
+    expect(read.failureCode).toBe('unknown');
+    expect(read.reason).not.toContain('_');
   });
 });

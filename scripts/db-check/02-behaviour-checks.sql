@@ -577,6 +577,8 @@ declare
   note_c uuid := 'cccccccc-0000-4000-8000-00000000b003';
   note_d uuid := 'cccccccc-0000-4000-8000-00000000b004';
   note_e uuid := 'cccccccc-0000-4000-8000-00000000b005';
+  -- Added in prompt 15.5, for the platform-switch checks.
+  note_f uuid := 'cccccccc-0000-4000-8000-00000000b006';
   started record;
   free_plan uuid := (select id from public.plans where name = 'Free');
   pro_plan uuid := (select id from public.plans where name = 'Pro');
@@ -605,13 +607,62 @@ begin
   -- 3. Move A onto the Pro stand-in plan, which has hours.
   update public.accounts set plan_id = pro_plan where id = a_account;
 
-  -- A platform we do not support is refused before anything else happens.
+  -- A platform we do not support is refused before anything else happens. 'skype' is used because
+  -- it is a real product Gyan has never supported -- 'webex' used to be here and is now a real row
+  -- in meeting_platforms (prompt 15.5), which is exactly the kind of drift this file catches.
   begin
-    perform public.start_bot_note(note_a, a_account, person, 'recall', 'webex',
-      'https://example.webex.com/j/1', 'v1', 'hash1');
+    perform public.start_bot_note(note_a, a_account, person, 'recall', 'skype',
+      'https://join.skype.com/abc', 'v1', 'hash1');
     raise notice 'FAIL: an unsupported platform was accepted';
   exception when sqlstate 'P0001' then raise notice 'PASS: an unsupported platform is refused';
   end;
+
+  -- AND A PLATFORM THAT IS SWITCHED OFF IN THE TABLE IS REFUSED TOO (prompt 15.5). This is the
+  -- whole promise of the platforms table: the founder turns a row off in the dashboard and no
+  -- client anywhere can send a bot to it. Turned off, tried, and turned back on again.
+  update public.meeting_platforms set enabled = false where key = 'webex';
+  begin
+    perform public.start_bot_note(note_a, a_account, person, 'recall', 'webex',
+      'https://example.webex.com/meet/sam', 'v1', 'hash1');
+    raise notice 'FAIL: a platform switched off in the table was accepted';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a platform switched off in the table is refused';
+  end;
+  update public.meeting_platforms set enabled = true where key = 'webex';
+  -- On again, and the SAME link works. Without this the check above would pass just as well if
+  -- Webex had never been a platform at all, which is not what it is meant to prove.
+  perform public.start_bot_note(note_f, a_account, person, 'recall', 'webex',
+    'https://example.webex.com/meet/sam', 'v1', 'hash1');
+  if (select platform from public.meeting_bots where meeting_id = note_f) = 'webex' then
+    raise notice 'PASS: the same platform works once it is switched back on';
+  else
+    raise notice 'FAIL: switching a platform back on did not work';
+  end if;
+
+  -- EVERY ATTEMPT IS COUNTED, PER PLATFORM, AND NOTHING ANYBODY SAID IS (prompt 15.5).
+  -- This bot is failed on purpose for two reasons: it gives back the hours it is reserving, which
+  -- the daily-cap checks further down count on, and it is the only way to see a count written.
+  perform public.fail_bot(note_f, 'Nobody let Gyan into the meeting.', 'not_admitted');
+  if (select count(*) from public.bot_attempts
+      where platform = 'webex' and result = 'never_admitted' and reason_code = 'not_admitted') = 1 then
+    raise notice 'PASS: a bot nobody let in is counted as that, against its own platform';
+  else
+    raise notice 'FAIL: the attempt was not counted';
+  end if;
+  if (select failure_code from public.meeting_bots where meeting_id = note_f) = 'not_admitted' then
+    raise notice 'PASS: the failure code is stored on the bot, so the app can offer a way forward';
+  else
+    raise notice 'FAIL: the failure code was not stored';
+  end if;
+  -- The table holds four facts and no words. If somebody ever adds a column for a title or a
+  -- link, this is what says so.
+  if (select array_agg(column_name::text order by column_name)
+      from information_schema.columns
+      where table_schema = 'public' and table_name = 'bot_attempts')
+     = array['account_id', 'at', 'id', 'meeting_id', 'platform', 'reason_code', 'result'] then
+    raise notice 'PASS: bot_attempts holds counts only, with nowhere to put meeting content';
+  else
+    raise notice 'FAIL: bot_attempts has grown a column it should not have';
+  end if;
 
   -- A bot cannot exist without consent.
   begin

@@ -3,7 +3,7 @@ import { useWindowDimensions, View } from 'react-native';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { Colors, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
-import { PLATFORM_LABEL, WAITING_ROOM_ADVICE, type BotState } from '@/lib/meeting-bot';
+import { type BotState, type MeetingPlatform } from '@/lib/meeting-bot';
 
 /**
  * What a meeting bot is doing right now, on the note it is making.
@@ -25,11 +25,18 @@ import { PLATFORM_LABEL, WAITING_ROOM_ADVICE, type BotState } from '@/lib/meetin
  */
 export function BotLive({
   bot,
+  platform,
   stopping,
   message,
   onStop,
 }: {
   bot: BotState;
+  /**
+   * The platform's own row, for its name and its admitting advice. Null when the row has gone --
+   * the founder deleted or renamed it -- and the panel then says the true, duller thing rather
+   * than printing a key nobody has seen before.
+   */
+  platform: MeetingPlatform | null;
   stopping: boolean;
   /** What happened after Stop recording was pressed, in plain words. */
   message?: { text: string; bad: boolean };
@@ -44,6 +51,9 @@ export function BotLive({
   if (bot.phase !== 'joining' && bot.phase !== 'waiting' && bot.phase !== 'recording') return null;
 
   const needsYou = bot.phase === 'waiting';
+  // "your Google Meet call", or just "your call" when the row is gone.
+  const named = platform ? `your ${platform.label} call` : 'your call';
+  const advice = platform?.admitAdvice ?? 'Somebody already in the call has to let Gyan in.';
 
   return (
     <View
@@ -78,10 +88,10 @@ export function BotLive({
           </Body>
           <Body small color="textSecondary">
             {needsYou
-              ? WAITING_ROOM_ADVICE[bot.platform]
+              ? advice
               : bot.phase === 'recording'
-                ? `Recording your ${PLATFORM_LABEL[bot.platform]} call. Gyan writes the notes when the call ends.`
-                : `Asking to join your ${PLATFORM_LABEL[bot.platform]} call.`}
+                ? `Recording ${named}. Gyan writes the notes when the call ends.`
+                : `Asking to join ${named}.`}
           </Body>
         </View>
 

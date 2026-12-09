@@ -23,7 +23,7 @@ import {
   type CalendarConnection,
   type UpcomingMeeting,
 } from '@/lib/calendar';
-import { PLATFORM_LABEL, type Platform } from '@/lib/meeting-links';
+import { listPlatforms, platformByKey, type MeetingPlatform } from '@/lib/meeting-bot';
 
 type Load =
   | { state: 'loading' }
@@ -52,6 +52,8 @@ export default function UpcomingScreen() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [connection, setConnection] = useState<CalendarConnection>();
   const [meetings, setMeetings] = useState<UpcomingMeeting[]>([]);
+  // The platform rows, only so each meeting can be named with the platform's own label.
+  const [platforms, setPlatforms] = useState<MeetingPlatform[]>([]);
   const [busy, setBusy] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const [said, setSaid] = useState<string>();
@@ -66,9 +68,13 @@ export default function UpcomingScreen() {
    */
   const refresh = useCallback(async () => {
     try {
-      const { connection: mine, meetings: rows } = await listUpcoming();
+      const [{ connection: mine, meetings: rows }, found] = await Promise.all([
+        listUpcoming(),
+        listPlatforms(),
+      ]);
       setConnection(mine);
       setMeetings(rows);
+      setPlatforms(found);
       setLoad({ state: 'ready' });
     } catch (e) {
       setLoad({ state: 'error', message: (e as Error).message || MESSAGES.readProblem });
@@ -223,6 +229,7 @@ export default function UpcomingScreen() {
             <MeetingRow
               key={meeting.id}
               meeting={meeting}
+              platforms={platforms}
               connectedEmail={connection.connectedEmail}
               busy={busy === meeting.id}
               disabled={!!busy && busy !== meeting.id}
@@ -251,19 +258,23 @@ export default function UpcomingScreen() {
  */
 function MeetingRow({
   meeting,
+  platforms,
   connectedEmail,
   busy,
   disabled,
   onToggle,
 }: {
   meeting: UpcomingMeeting;
+  platforms: MeetingPlatform[];
   connectedEmail: string;
   busy: boolean;
   disabled: boolean;
   onToggle: (on: boolean) => void;
 }) {
+  // The platform's own label out of the table. Falls back to the stored key, so a row the
+  // founder has since deleted shows something rather than nothing.
   const platform = meeting.platform
-    ? (PLATFORM_LABEL[meeting.platform as Platform] ?? meeting.platform)
+    ? (platformByKey(meeting.platform, platforms)?.label ?? meeting.platform)
     : null;
   // The bot has already set off, so the switch is no longer the right thing to offer: cancelling
   // one that is in the call is a different act, and the note is where that is done.

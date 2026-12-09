@@ -7,4 +7,15 @@
 // docs/decisions/bot-provider.md has the comparison, the prices and what each swap would cost.
 export { provider } from './recall.ts';
 export * from './provider.ts';
-export { platformFor, readMeetingLink, isPlatform } from './platforms.ts';
+export {
+  enabledPlatforms,
+  isPlatform,
+  knownPlatformFor,
+  loadPlatforms,
+  platformByKey,
+  platformFor,
+  platformList,
+  readMeetingLink,
+  readPlatformRow,
+  readPlatforms,
+} from './platforms.ts';

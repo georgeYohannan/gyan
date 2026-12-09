@@ -2,13 +2,16 @@
  * DRAFT — PENDING LAWYER REVIEW.
  *
  * Every word Gyan says about recording somebody else's meeting lives in this one file. There are
- * now TWO ways to record a meeting and they need different words, so this file holds both:
+ * several ways to record a meeting and each needs its own words, so this file holds all of them:
  *
  *   - THE BOT (prompt 14). A notetaker joins the call. Everybody can see it, and it says in the
  *     meeting chat that it is recording. `BOT_CONSENT_*` and `botChatNotice`.
  *   - THE BROWSER (prompt 14.6). The person records the call themselves, from their own browser.
  *     NOTHING joins the call and nobody else sees anything at all. `BROWSER_CONSENT_*` and
  *     `TELL_THE_MEETING_SENTENCE`.
+ *   - A QUIET BOT (prompt 15.5). A notetaker joins and everybody can see it, but the platform will
+ *     not let it write in the chat, so it cannot say that it is recording. GoTo Meeting is the one
+ *     platform like this. `QUIET_BOT_CONSENT_*`.
  *
  * The file is still called bot-consent.ts. Renaming it was considered and turned down: these are
  * the words a lawyer is going to read and sign off, and the trail that points at this path runs
@@ -92,6 +95,66 @@ export function botConsentFingerprint(lines: readonly string[] = BOT_CONSENT_LIN
     a = Math.imul(a, 0x01000193) >>> 0;
   }
   return `${BOT_CONSENT_VERSION}-${a.toString(16).padStart(8, '0')}-${text.length}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// A BOT ON A PLATFORM THAT WILL NOT CARRY THE NOTICE (prompt 15.5)
+//
+// GoTo Meeting does not let a bot send chat messages at all. So on GoTo the sentence the bot says
+// in the chat -- the thing that tells everybody else what is happening -- simply cannot be said.
+// The founder was shown that gap on 2026-12-08 and chose to allow the platform with a warning
+// rather than refuse it.
+//
+// These words are the warning. They are a SEPARATE set rather than a flag on the three above,
+// because the third of those lines says "Gyan will also say so in the meeting chat when it joins",
+// and on GoTo that is not true. Asking somebody to confirm a sentence that is false is worse than
+// asking nothing.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What the person confirms before a bot goes to a platform that cannot say it is recording.
+ *
+ * FOUR LINES, AND THE FIRST TWO ARE FACTS RATHER THAN PROMISES, the same structure the browser
+ * wording uses and for the same reason: the part people do not realise has to come before the part
+ * they undertake. The first line names what is missing. The second names the one thing that IS
+ * still true -- the bot is visibly in the participant list under its own name -- so this does not
+ * read as secret recording, which it is not.
+ *
+ * The third line is the real legal risk, said in the same words as the browser set, because the
+ * situation is the same: Gyan cannot know which law applies to the call.
+ */
+export const QUIET_BOT_CONSENT_LINES = [
+  'This kind of call will not let Gyan write in the meeting chat, so it cannot say out loud that it is recording.',
+  'Everybody will still see it in the list of people in the call, by name. Nothing is recorded in secret.',
+  'Telling them is your job. Say it out loud before you start, because nothing else will.',
+  'I have the right to record this meeting, and I will tell the other people.',
+] as const;
+
+/** The heading above those lines, and the words on the tick box. */
+export const QUIET_BOT_CONSENT_TITLE = 'Before Gyan joins';
+export const QUIET_BOT_CONSENT_TICK = 'I understand all four, and I confirm the last one';
+export const QUIET_BOT_CONSENT_NOT_TICKED = 'Tick the box above to send the bot.';
+
+/** Raise this whenever any of the quiet words above change, so a fresh confirmation is asked for. */
+export const QUIET_BOT_CONSENT_VERSION = 'q1';
+
+/**
+ * A short fingerprint of the exact quiet words confirmed, stored beside the confirmation.
+ *
+ * A FOURTH separate function rather than one shared one taking a version, for the reason the other
+ * three say: these are different statements about different things, and one function would let a
+ * change to one silently invalidate confirmations already stored for the others.
+ */
+export function quietBotConsentFingerprint(
+  lines: readonly string[] = QUIET_BOT_CONSENT_LINES,
+): string {
+  const text = lines.join('\n');
+  let a = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    a ^= text.charCodeAt(i);
+    a = Math.imul(a, 0x01000193) >>> 0;
+  }
+  return `${QUIET_BOT_CONSENT_VERSION}-${a.toString(16).padStart(8, '0')}-${text.length}`;
 }
 
 // ---------------------------------------------------------------------------------------------
