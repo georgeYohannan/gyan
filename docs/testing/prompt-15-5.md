@@ -20,7 +20,23 @@ that matters.
 account you already have. That is the good news from the research: neither one needs you to create
 a developer app, an integration or a secret.
 
-1. Push the database change to the **test** project. **The `--remote` matters:**
+1. **Restart the app.** In the terminal window where the app is running, press `Ctrl` and `C`,
+   then start it again:
+
+   ```
+   npx expo start --web --go
+   ```
+
+   Then in the browser, hold `Shift` and press the reload button, which throws away the old copy
+   of the page.
+
+   This sounds like fussing and it is not. The app server that was running on 2026-12-09 had been
+   up since **4 December** — before any of this was written. It was still handing the browser the
+   old app, which only knew Zoom, Google Meet and Teams, so a perfectly good Webex link came back
+   as "not a meeting link". **If the message you get names only three platforms, you are looking
+   at the old app, whatever the database says.** The new one names five.
+
+2. Push the database change to the **test** project. **The `--remote` matters:**
 
    ```
    npx supabase db push --remote
@@ -37,14 +53,14 @@ a developer app, an integration or a secret.
    This adds two tables (`meeting_platforms` and `bot_attempts`) and one column
    (`meeting_bots.failure_code`). It changes no existing data.
 
-2. Deploy the two server functions that changed:
+3. Deploy the two server functions that changed:
 
    ```
    npx supabase functions deploy bot
    npx supabase functions deploy bot-webhook
    ```
 
-3. Deploy the calendar functions too, because they now read the same platform table:
+4. Deploy the calendar functions too, because they now read the same platform table:
 
    ```
    npx supabase functions deploy calendar
@@ -54,19 +70,19 @@ a developer app, an integration or a secret.
    If any of those says it cannot tell which project to use, add `--project-ref gyan`'s id, which
    the `db push` line above prints for you.
 
-4. In the Supabase dashboard, open **Table Editor**, then **meeting_platforms**. You should see
+5. In the Supabase dashboard, open **Table Editor**, then **meeting_platforms**. You should see
    **five rows**: Google Meet, Microsoft Teams, Zoom, Webex and GoTo Meeting. All five have
    `enabled` ticked.
 
    Have a look at the columns. `maturity` is the one that says Tested or Beta. `notes` is yours —
    anything you want to remember about a platform goes there and is never shown in the app.
 
-5. Open the **Recall.ai dashboard** and look for anything about a **Webex Service app**. Their
+6. Open the **Recall.ai dashboard** and look for anything about a **Webex Service app**. Their
    error list mentions re-authorising one, so there may be a button there. **Tell me what you
    see.** I could not verify this from their pages, and it is the one thing about Webex I am
    unsure of.
 
-6. Make sure the Meeting link switch is still on for your test account, the same way as before:
+7. Make sure the Meeting link switch is still on for your test account, the same way as before:
    **Table Editor**, then **integrations**, the row where `kind` is `meeting_bot`.
 
 Nothing else. No new secret, no new vendor account, no new permission.
@@ -75,9 +91,9 @@ Nothing else. No new secret, no new vendor account, no new permission.
 
 ## Part 2 — The things you can check on your own (about 8 minutes)
 
-7. Open the app, go to **New note**, then **Meeting link**.
+8. Open the app, go to **New note**, then **Meeting link**.
 
-8. Paste a Webex link. Any one of these shapes will be recognised even if the meeting is not
+9. Paste a Webex link. Any one of these shapes will be recognised even if the meeting is not
    real — the screen reads the link, it does not ring Webex:
 
    ```
@@ -89,10 +105,10 @@ Nothing else. No new secret, no new vendor account, no new permission.
    **Beta** badge beside it, and a line under it saying nobody has tested it against a real call
    yet.
 
-9. Under that, there should be a short list headed **Worth knowing about Webex**, with three
+10. Under that, there should be a short list headed **Worth knowing about Webex**, with three
    lines: a PIN or password stops it, webinars stop it, and speaker names can come back missing.
 
-10. Now paste a GoTo Meeting link:
+11. Now paste a GoTo Meeting link:
 
     ```
     https://app.goto.com/meeting/123456789
@@ -112,7 +128,7 @@ Nothing else. No new secret, no new vendor account, no new permission.
     Anything you would change:
     ______________________________________________________________
 
-11. Paste something that is not a meeting link at all:
+12. Paste something that is not a meeting link at all:
 
     ```
     https://acme.slack.com/huddle/T01/C02
@@ -124,16 +140,16 @@ Nothing else. No new secret, no new vendor account, no new permission.
 
     (Slack huddles are not a mistake or an oversight. The bot service has no huddle bot at all.)
 
-12. Paste a Google Meet link and check it still says **Tested**, not Beta.
+13. Paste a Google Meet link and check it still says **Tested**, not Beta.
 
 ---
 
 ## Part 3 — Turning a platform off, which is the thing you asked for (about 5 minutes)
 
-13. In the Supabase dashboard, **Table Editor**, **meeting_platforms**, find the **webex** row and
+14. In the Supabase dashboard, **Table Editor**, **meeting_platforms**, find the **webex** row and
     untick `enabled`. Save.
 
-14. Back in the app, reload the Meeting link screen and paste a Webex link again.
+15. Back in the app, reload the Meeting link screen and paste a Webex link again.
 
     It should now say **Gyan has Webex switched off just now. It still joins a ...** and the
     Send the bot button should stay dimmed.
@@ -141,10 +157,10 @@ Nothing else. No new secret, no new vendor account, no new permission.
     That message is deliberately different from "that is not a meeting link". The first is a thing
     about this week; the second is a thing about Gyan.
 
-15. Paste a GoTo link. It should still work. Turning one platform off changes nothing about the
+16. Paste a GoTo link. It should still work. Turning one platform off changes nothing about the
     others.
 
-16. Tick `enabled` back on for webex. Reload. The Webex link should work again.
+17. Tick `enabled` back on for webex. Reload. The Webex link should work again.
 
 **This is the promise of this round:** you can turn a platform off without me, without a release,
 and without waiting for Apple. It takes effect on the next screen somebody opens, and the server
@@ -154,7 +170,7 @@ refuses it too — so it is not just the screen being polite.
 
 ## Part 4 — How to see how often a bot actually works (about 3 minutes)
 
-17. In the Supabase dashboard, open **SQL Editor** and run:
+18. In the Supabase dashboard, open **SQL Editor** and run:
 
     ```sql
     select * from private.bot_success_by_platform;
@@ -165,7 +181,7 @@ refuses it too — so it is not just the screen being polite.
 
     It will be mostly empty until you have done Part 5. Come back to it after a few real meetings.
 
-18. If you want the raw list instead, run:
+19. If you want the raw list instead, run:
 
     ```sql
     select platform, result, reason_code, at
@@ -188,24 +204,24 @@ done it.**
 
 ### Webex
 
-19. Start a Webex meeting from your own account. **Do not put a password or a PIN on it** — Webex
+20. Start a Webex meeting from your own account. **Do not put a password or a PIN on it** — Webex
     will not let a notetaker into one that has either, and that is a limit at their end, not a bug.
 
-20. Copy the join link out of the invitation.
+21. Copy the join link out of the invitation.
 
-21. In Gyan: New note, Meeting link, paste it, tick the confirmation, **Send the bot**.
+22. In Gyan: New note, Meeting link, paste it, tick the confirmation, **Send the bot**.
 
-22. Watch the Webex meeting. Within a minute or so you should see a participant called
+23. Watch the Webex meeting. Within a minute or so you should see a participant called
     **gyan Notetaker (your name)** asking to be let in. Admit it.
 
-23. Watch for the chat message. It should say in the meeting chat that it is recording, and name
+24. Watch for the chat message. It should say in the meeting chat that it is recording, and name
     you as the person who asked for it.
 
     Did the chat message appear?   yes / no
 
-24. Say a few sentences out loud. Leave it a minute. End the meeting.
+25. Say a few sentences out loud. Leave it a minute. End the meeting.
 
-25. Back in Gyan, the note should go through **Getting the recording**, **Transcribing**,
+26. Back in Gyan, the note should go through **Getting the recording**, **Transcribing**,
     **Summarizing** and land on **Ready**, with a transcript of what you said.
 
     Did the transcript have your name on it, or did it say Speaker 1?   name / Speaker 1
@@ -215,23 +231,23 @@ done it.**
 
 ### GoTo Meeting
 
-26. Start a GoTo Meeting from your own account, again **with no password**.
+27. Start a GoTo Meeting from your own account, again **with no password**.
 
-27. Send a bot to it the same way. **Read the four-line confirmation again before you tick it** —
+28. Send a bot to it the same way. **Read the four-line confirmation again before you tick it** —
     this is the platform where you have to tell the room yourself.
 
-28. **Tell the people in the call out loud that you are recording.** On GoTo, nothing else will.
+29. **Tell the people in the call out loud that you are recording.** On GoTo, nothing else will.
 
-29. Check: does the notetaker appear in the list of participants, under its own name? That is the
+30. Check: does the notetaker appear in the list of participants, under its own name? That is the
     only notice the other people get on this platform, so it matters that it is really there.
 
     Is the notetaker visible by name in the participant list?   yes / no
 
-30. Say a few sentences. End the meeting. Check the note goes to Ready with a transcript.
+31. Say a few sentences. End the meeting. Check the note goes to Ready with a transcript.
 
 ### Tell me
 
-31. Write down, for each of the two, whether the bot joined, whether it recorded, and whether the
+32. Write down, for each of the two, whether the bot joined, whether it recorded, and whether the
     note arrived. Send me that and I will move the ones that worked from **Beta** to **Tested**,
     and only those.
 
@@ -239,24 +255,24 @@ done it.**
 
 ## Part 6 — The ones where it has to say no (about 10 minutes)
 
-32. Start a Webex meeting **with a password on it this time**. Send a bot to it.
+33. Start a Webex meeting **with a password on it this time**. Send a bot to it.
 
     The note should fail with: **That Webex meeting needs a password, and Gyan cannot join a
     meeting that has one.** Under it should be the three other ways to get a note.
 
-33. Start a Google Meet, send a bot, and then **do not let it in**. Leave it. After about ten
+34. Start a Google Meet, send a bot, and then **do not let it in**. Leave it. After about ten
     minutes Google closes the waiting room by itself.
 
     The note should fail with **Nobody let Gyan into the meeting**, and under it:
     **You can still get a note of this meeting**, with Upload a recording, Paste a transcript, and
     Record the call yourself.
 
-34. Press **Upload a recording** on that failed note. It should take you straight to the upload
+35. Press **Upload a recording** on that failed note. It should take you straight to the upload
     box, already open, not to a screen where you have to find it again.
 
-35. Go back and press **Paste a transcript**. Same thing: straight to the paste box.
+36. Go back and press **Paste a transcript**. Same thing: straight to the paste box.
 
-36. On that failed note, press the **?** button on the panel. The help should explain what each
+37. On that failed note, press the **?** button on the panel. The help should explain what each
     failure means and what each of the three choices is for.
 
     Does the failed note give you enough to go on?   yes / no
@@ -291,7 +307,8 @@ What they cannot do is tell you whether a real Webex meeting will let a real not
 
 | What you see | What it means |
 | --- | --- |
-| "Gyan could not read that as a meeting link" for a link you know is right | The link shape is one Gyan does not recognise yet. Send it to me — do not edit the table yourself, the patterns are the one part of that table that is fiddly. |
+| "Gyan could not read that as a meeting link. Paste the whole link to a **Zoom, Google Meet or Microsoft Teams** call." | **Three platforms named means you are looking at the old app.** Stop the app server, start it again, and reload the browser holding `Shift`. Step 1. This is not a database problem and your link is almost certainly fine. |
+| "Gyan could not read that as a meeting link" for a link you know is right, and the message names **five** platforms | Now it really is the link shape. Send it to me — do not edit the patterns in the table yourself, they are the one fiddly part of it. |
 | "Gyan has Webex switched off just now" | The `enabled` box is unticked on that row in `meeting_platforms`. Tick it. |
 | "That Webex meeting needs a password" | Webex will not let a notetaker into a meeting with a password or a PIN. Hold the meeting without one. |
 | "Gyan could not join that call. This one is ours to put right, not yours." | Something at our end — usually our bot service account. Tell me, and check the balance on the Recall dashboard. |

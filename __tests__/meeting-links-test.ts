@@ -80,6 +80,12 @@ const REAL: [string, string][] = [
   ['https://acme.webex.com/join/sam.carter', 'webex'],
   ['https://acme.webex.com/wbxmjs/joinservice/sites/acme/meeting/download/abc123', 'webex'],
   ['https://acme-eu.webex.com/acme-eu/j.php?MTID=mabc&RGID=r123', 'webex'],
+  // A PERSONAL ROOM on a free Webex account, which is the shape the founder actually pasted on
+  // 2026-12-09. Two things in it could have gone wrong and did not: the site name is digits and
+  // a hyphen rather than a company word, and the room id starts with "pr". The numbers here are
+  // made up -- a real personal room link is a standing invitation to walk into somebody's call,
+  // so it is not a thing to write down in a public repository.
+  ['https://meet1234567890123-1234.webex.com/meet/pr12345678901', 'webex'],
   // --- GoTo Meeting (prompt 15.5) ---
   ['https://app.goto.com/meeting/123456789', 'goto'],
   ['https://meet.goto.com/123456789', 'goto'],
