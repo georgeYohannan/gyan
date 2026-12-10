@@ -2,7 +2,7 @@
  * The mind map's prompt, its strict shape, and the checks on what comes back.
  * Nothing here calls the real AI, so nothing here costs money.
  */
-import { formatTranscript as summarizeFormat } from '../supabase/functions/summarize/claude';
+import { formatTranscript as summarizeFormat, SUMMARY_SCHEMA } from '../supabase/functions/summarize/claude';
 import {
   buildSystem,
   buildUser,
@@ -56,16 +56,89 @@ describe('the mind map prompt is the one in docs/data-model.md', () => {
     expect(buildUser('x')).not.toBe(buildUser('x'));
   });
 
-  test('the shape asked for is three levels, no deeper, and caps the branches', () => {
+  test('the shape asked for is three levels and no deeper', () => {
     expect(MIND_MAP_SCHEMA.required).toEqual(['label', 'start_ms', 'children']);
     expect(MIND_MAP_SCHEMA.additionalProperties).toBe(false);
-    const level2 = MIND_MAP_SCHEMA.properties.children;
-    expect(level2.maxItems).toBe(MAX_CHILDREN);
-    const level3 = level2.items.properties.children;
-    expect(level3.maxItems).toBe(MAX_CHILDREN);
-    // The bottom level may hold nothing, which is how three levels is said in a schema that
-    // never points at itself.
-    expect(level3.items.properties.children.maxItems).toBe(0);
+    const level2 = MIND_MAP_SCHEMA.properties.children.items;
+    expect(level2.required).toEqual(['label', 'start_ms', 'children']);
+    const level3 = level2.properties.children.items;
+    // The bottom level has no `children` AT ALL. That is the only way to say "nothing below
+    // this" in a schema that may not point at itself and may not count items, and parseTree
+    // already reads an absent `children` as an empty one.
+    expect(level3.required).toEqual(['label', 'start_ms']);
+    expect(Object.keys(level3.properties)).toEqual(['label', 'start_ms']);
+  });
+
+  /**
+   * THE LIMITS ARE SAID IN WORDS AND ENFORCED IN CODE, NEVER PUT IN THE SCHEMA.
+   *
+   * This is the test that was missing on 2026-12-10, and its absence cost the founder their
+   * first real mind map. The old test asserted `maxItems` was present -- it pinned what I
+   * assumed the API took, so it passed while the real request was refused with a 400 every
+   * time. Structured output accepts types, `required` and `additionalProperties: false`, and
+   * nothing else; a limit anywhere in the schema fails the WHOLE request, not just that field.
+   *
+   * It walks SUMMARY_SCHEMA too. That one has been right since 2026-11-18 by luck of being
+   * written plainly, and there is no reason the next person editing it should have to know why.
+   */
+  test('NEITHER SCHEMA STATES A LIMIT, and every object in them is closed', () => {
+    // Everything structured output refuses: array counts, number ranges, string lengths.
+    const banned = [
+      'maxItems',
+      'minItems',
+      'uniqueItems',
+      'minimum',
+      'maximum',
+      'exclusiveMinimum',
+      'exclusiveMaximum',
+      'multipleOf',
+      'minLength',
+      'maxLength',
+      'pattern',
+      'minProperties',
+      'maxProperties',
+    ];
+
+    const check = (node: Record<string, unknown>, where: string): void => {
+      for (const key of banned) {
+        if (key in node) throw new Error(`${where} states ${key}, which makes the request a 400`);
+      }
+
+      if (node.type === 'object') {
+        const properties = node.properties as Record<string, Record<string, unknown>> | undefined;
+        if (!properties) throw new Error(`${where} is an object with no properties`);
+        if (node.additionalProperties !== false) {
+          throw new Error(`${where} is an object that is not closed with additionalProperties: false`);
+        }
+        // Every property has to be named in `required`: structured output has no optionals.
+        const required = (node.required ?? []) as string[];
+        expect([...required].sort()).toEqual(Object.keys(properties).sort());
+        for (const [name, child] of Object.entries(properties)) check(child, `${where}.${name}`);
+      }
+
+      if (node.type === 'array') {
+        const items = node.items as Record<string, unknown> | undefined;
+        if (!items) throw new Error(`${where} is an array with no items`);
+        check(items, `${where}[]`);
+      }
+
+      // A branch written as anyOf -- how summarize says "a string or nothing" -- is walked too.
+      for (const branch of (node.anyOf ?? []) as Record<string, unknown>[]) check(branch, `${where}|`);
+    };
+
+    check(MIND_MAP_SCHEMA as unknown as Record<string, unknown>, 'MIND_MAP_SCHEMA');
+    check(SUMMARY_SCHEMA as unknown as Record<string, unknown>, 'SUMMARY_SCHEMA');
+  });
+
+  test('the branch limit is still asked for, in the prompt, and still enforced when read', () => {
+    // Taking it out of the schema must not mean nobody asks for it.
+    expect(buildSystem('English')).toContain(`at most ${MAX_CHILDREN} branches`);
+    const tooMany = {
+      label: 'Root',
+      start_ms: 0,
+      children: Array.from({ length: MAX_CHILDREN + 4 }, (_, i) => ({ label: `Topic ${i}`, start_ms: i, children: [] })),
+    };
+    expect(parseTree(JSON.stringify(tooMany)).children).toHaveLength(MAX_CHILDREN);
   });
 });
 

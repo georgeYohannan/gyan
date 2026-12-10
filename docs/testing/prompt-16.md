@@ -218,6 +218,7 @@ same way the five platform badges were earned.
 | Ask still finds notes by words only | Same thing | Same thing. Ask falls back on purpose rather than failing |
 | **Gyan cannot draw mind maps yet** | `ANTHROPIC_API_KEY` is missing | It is the same key summaries use, so if summaries work this should not happen |
 | **Gyan is already drawing a map for this note** | Two taps, or one still running | Wait three minutes and try again |
+| **The map could not be drawn**, every time, after a long wait | The writing service refused the request | Check **Edge Functions → mind-map → Logs**. A line reading `refused with status 400` means the shape Gyan asks for was rejected; `429` means too busy, so wait a minute. This was a real bug, fixed on 10 December — if you see it again the log now names the number |
 | `backfill` answers `failed` above 0 | Something real went wrong | Check the function log in the Supabase dashboard: **Edge Functions → embed → Logs**. The key is never in it |
 | **You have searched a lot in the last hour** | The hourly cap in `security_settings` | It is 120 a person an hour. Raise it in the dashboard if that is genuinely in your way |
 | A new note is not findable by meaning | Indexing runs after the note is Ready | Give it a minute. If it never happens, check the `embed` function log |

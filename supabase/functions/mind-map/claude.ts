@@ -99,19 +99,36 @@ export function formatTranscript(segments: Segment[]): string {
  * The strict shape Claude must answer in.
  *
  * THE THREE LEVELS ARE WRITTEN OUT BY HAND rather than pointed at themselves with a $ref.
- * A tree is the one shape that invites a self-reference, and structured output does not promise
- * to support a recursive schema. Three plain levels is what the prompt asks for anyway
- * ("at most 3 levels deep"), and the real guarantee is parseTree below, which checks the answer
- * in code the way parseSummary does -- the schema asks, the code enforces.
+ * A tree is the one shape that invites a self-reference, and a recursive schema is one of the
+ * things structured output does not accept. Three plain levels is what the prompt asks for
+ * anyway ("at most 3 levels deep"), and the real guarantee is parseTree below, which checks the
+ * answer in code the way parseSummary does -- the schema asks, the code enforces.
+ *
+ * ONLY THE SHAPE GOES IN THE SCHEMA, NEVER A LIMIT. Structured output takes types, `required`
+ * and `additionalProperties: false`, and refuses array constraints such as `maxItems`. The
+ * first version of this file put `maxItems` on all three levels and gave the bottom level a
+ * `children: []` written as an array of bare `{ type: 'object' }` -- which also breaks the rule
+ * that EVERY object in the schema carries its own `properties` and `additionalProperties:
+ * false`. Claude rejected the whole request with a 400, so on 2026-12-10 the first real note
+ * the founder tried came back as "The map could not be drawn". Compare SUMMARY_SCHEMA, which
+ * has worked since 2026-11-18 and states no limit anywhere.
+ *
+ * So "at most MAX_CHILDREN branches" is asked for in words, in buildSystem, and ENFORCED in
+ * readNode, which trims. Nothing is lost by taking it out of the schema.
+ */
+
+/**
+ * The bottom level. It has NO `children` at all, rather than an empty array: that is the one
+ * way to say "nothing below this" that the schema language allows, and readNode already reads
+ * an absent `children` as "no children".
  */
 const LEAF = {
   type: 'object',
   properties: {
     label: { type: 'string' },
     start_ms: { type: 'integer' },
-    children: { type: 'array', maxItems: 0, items: { type: 'object' } },
   },
-  required: ['label', 'start_ms', 'children'],
+  required: ['label', 'start_ms'],
   additionalProperties: false,
 } as const;
 
@@ -120,7 +137,7 @@ const BRANCH = {
   properties: {
     label: { type: 'string' },
     start_ms: { type: 'integer' },
-    children: { type: 'array', maxItems: MAX_CHILDREN, items: LEAF },
+    children: { type: 'array', items: LEAF },
   },
   required: ['label', 'start_ms', 'children'],
   additionalProperties: false,
@@ -131,7 +148,7 @@ export const MIND_MAP_SCHEMA = {
   properties: {
     label: { type: 'string' },
     start_ms: { type: 'integer' },
-    children: { type: 'array', maxItems: MAX_CHILDREN, items: BRANCH },
+    children: { type: 'array', items: BRANCH },
   },
   required: ['label', 'start_ms', 'children'],
   additionalProperties: false,

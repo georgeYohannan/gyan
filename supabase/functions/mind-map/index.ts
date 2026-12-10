@@ -46,7 +46,14 @@ function requestFor(ask: Ask) {
 /** Turns an Anthropic problem into a plain message a person can read. */
 function toMindMapError(e: unknown): Error {
   if (e instanceof Anthropic.APIError && typeof e.status === 'number') {
-    return new MindMapError(messageForStatus(e.status));
+    // THE NUMBER ONLY, never the service's own wording -- that can quote the request, and the
+    // request holds the meeting. The number is here because without it a refused request is
+    // invisible: the reason below is worked out, shown to nobody, and thrown away by
+    // fail_mind_map, so the screen can only say "could not be drawn". That is how a rejected
+    // schema cost an afternoon on 2026-12-10. A status in the log names the next one in seconds.
+    const status = e.status;
+    console.error('mind map: the writing service refused with status', status);
+    return new MindMapError(messageForStatus(status));
   }
   if (e instanceof Anthropic.APIConnectionError) return new MindMapError(MESSAGES.busy);
   return e instanceof Error ? e : new MindMapError(MESSAGES.unknown);
