@@ -23,6 +23,25 @@ declare const Deno: { env: { get(name: string): string | undefined } };
 
 const ENDPOINT = 'https://api.openai.com/v1/embeddings';
 
+/**
+ * The model, and how many numbers to ask it for.
+ *
+ * THESE LIVE HERE RATHER THAN IN embed/settings.ts because two functions need them: `embed`
+ * builds a note's passages and searches, and `chat` embeds a question before asking across all
+ * notes. Beside the sending address in `_shared/sender.ts`, which two functions share for the
+ * same reason. `embed/settings.ts` re-exports them, so that file is still the one place to look.
+ *
+ * A function CAN import across function folders -- `bot-webhook` imports `../bot/` and has been
+ * deployed and used against real meetings -- so this is about there being one copy of a number
+ * that must never disagree with itself, not about what will deploy.
+ *
+ * CHANGING THE SIZE IS NOT A ONE LINE CHANGE: it is written into the chunks column, so it needs
+ * a migration, and numbers from two models cannot be compared, so everything has to be built
+ * again. `meetings.chunks_model` is what lets the database say which notes still need it.
+ */
+export const EMBED_MODEL = 'text-embedding-3-large';
+export const EMBED_DIMENSIONS = 1024;
+
 /** A plain-words error that is safe to show to a person. */
 export class EmbeddingError extends Error {}
 

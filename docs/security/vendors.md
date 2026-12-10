@@ -1,6 +1,6 @@
 # Who else sees your customers' data
 
-**Checked on 2026-11-21**, by reading each company's own pages. Nothing here is from memory. **Google and Microsoft added, and the Recall.ai section brought up to date for calendars, on 2026-12-03.**
+**Checked on 2026-11-21**, by reading each company's own pages. Nothing here is from memory. **Google and Microsoft added, and the Recall.ai section brought up to date for calendars, on 2026-12-03. OpenAI added on 2026-12-09, when it was chosen to turn passages of notes into numbers for searching by meaning.**
 
 Gyan is **built to support HIPAA and GDPR requirements, pending legal review.** That is not
 the same as being HIPAA compliant or GDPR compliant, and nobody should write that anywhere
@@ -25,6 +25,7 @@ these pages change.
 | **Supabase** | Everything: notes, transcripts, summaries, recordings, logins | **Yes**, on Team or Enterprise | No |
 | **Deepgram** | Every recording, and the transcript it makes | **Not found** | **Yes, by default.** Now switched off — see below |
 | **Anthropic** | Transcripts, and the summaries and answers it writes | **Yes**, for the API | **No**, not by default |
+| **OpenAI** | Passages of transcripts, and whatever you type into a search or into Ask. **Not recordings** | **Yes**, for the API | **No**, not by default |
 | **Hostinger** | Recap and invite emails, including the summary unless switched off | **Not found** | n/a |
 | **Resend** | Nothing any more. Left here because its DNS records still exist | n/a | n/a |
 | **Recall.ai** | **The whole meeting**: everybody in the call, what they say, and the recording. **Since prompt 15, also the calendar**: titles, times and the email address of everybody invited | **Could not check** | **Not found** |
@@ -32,6 +33,50 @@ these pages change.
 | **Microsoft** | Nothing of yours. Gyan READS a little of your Outlook calendar, read only | Not applicable | Not applicable |
 
 **Signed status is left blank on purpose.** That column is yours to fill in.
+
+---
+
+## 0. OpenAI — turning passages of notes into numbers
+
+**Added 2026-12-09**, when the embedding model was chosen. Read on their own pages that day.
+
+**What it sees:** passages of about ninety seconds of a transcript, and the words you type into
+the Search screen or into Ask. **It never sees a recording** -- Deepgram turns audio into words
+and only the words go here -- and it never sees a whole note in one request.
+
+**Why it is here at all.** Finding a passage that MEANS the same thing as your question needs
+the words turned into numbers first, and nobody Gyan already pays does that. Anthropic sells no
+embedding model.
+
+**Why this one, and not the cheaper one.** This is the whole reason it was chosen, so it is
+worth writing down plainly. Voyage AI is cheaper (free, at Gyan's size) and claims better
+quality on languages other than English. Its FAQ describes an opt-out from "Voyage storing and
+using their data for future model training", which is the same shape Deepgram's default had on
+2026-11-21 -- data kept and trained on unless somebody goes and finds the switch. Its terms of
+service page and its security page both returned **404**, so whether it will sign a BAA could
+not be checked at all. OpenAI's own page says the opposite of all three things, and the price
+difference is about a sixth of a cent per hour-long meeting, against 31 cents for Deepgram on
+that same hour. Being cheap is not worth being surprised.
+
+**Trains on your data?** **Verified: no, not by default.** Their enterprise privacy page says
+"We do not train our models on your data by default", and that API Platform data "isn't used for
+training our models, unless you have explicitly opted in". Gyan has not opted in.
+
+**How long is it kept?** **Verified: up to 30 days.** "OpenAI may securely retain API inputs and
+outputs for up to 30 days to provide the services and to identify abuse." **Zero data retention
+can be asked for** on eligible endpoints, for a qualifying use case -- worth doing before any
+healthcare customer, and not done.
+
+**BAA for HIPAA?** **Verified: yes.** "We are able to sign Business Associate Agreements (BAA)
+in support of customers' compliance." Not signed, like every other one.
+
+**What you still have to do:**
+
+1. Make an OpenAI account and **set a monthly spend limit**, the same as the Claude one. At
+   Gyan's size this should cost cents a month, and a limit is what turns a bug into a small bill
+   rather than a large one.
+2. Keep a **separate key for test and for live**, as with Anthropic.
+3. Before any healthcare customer: ask for zero data retention, and ask for the BAA.
 
 ---
 

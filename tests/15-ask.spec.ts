@@ -182,3 +182,56 @@ test('Ask fits a phone, and nothing scrolls sideways', async ({ page }) => {
   expect(send).not.toBeNull();
   expect(send!.height).toBeGreaterThanOrEqual(44);
 });
+
+/**
+ * Asking by MEANING as well as by words (prompt 16).
+ *
+ * No AI and no OpenAI are called here. What the screen can show about this change is small --
+ * the server decides which passages go into an answer -- so these cover the two things a
+ * person really sees: that an answer about something worded differently still arrives with
+ * citations that work, and that not knowing is still said out loud rather than guessed at.
+ */
+test('a question in different words from the notes is still answered, with citations that work', async ({ page }) => {
+  await installFakes(page, {
+    askAnswers: [
+      {
+        ok: true,
+        answer: 'In Weekly team call, the sign up screen was still slow on phones [1].',
+        sources: [{ n: 1, segment_id: 's2', start_ms: 4200, speaker_label: 'Speaker 2', meeting_id: NOTE_ID, note_title: 'Weekly team call' }],
+        remaining: 18,
+      },
+    ],
+  });
+  await openAsk(page);
+
+  // "cost" is a word nobody in the fake note ever said.
+  await page.getByLabel('Your question', { exact: true }).fill('what did we decide about cost');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  await expect(page.getByText(/the sign up screen was still slow on phones/)).toBeVisible();
+
+  // And the number still opens that note at that line.
+  await page.getByRole('link', { name: /Go to/ }).first().click();
+  await expect(page.getByLabel(/It still feels slow on my phone.*Highlighted/)).toBeVisible();
+});
+
+test('a question your notes cannot answer says so, rather than guessing', async ({ page }) => {
+  await installFakes(page, {
+    askAnswers: [
+      {
+        ok: true,
+        answer: 'I could not find that in your notes. Try asking about the sign up screen instead.',
+        sources: [],
+        remaining: 18,
+      },
+    ],
+  });
+  await openAsk(page);
+
+  await page.getByLabel('Your question', { exact: true }).fill('what did we agree about the Berlin office');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  await expect(page.getByText(/could not find that in your notes/)).toBeVisible();
+  // It suggests a question that CAN be answered rather than leaving a dead end.
+  await expect(page.getByText(/Try asking about the sign up screen/)).toBeVisible();
+});

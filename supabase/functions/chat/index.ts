@@ -5,12 +5,14 @@ import Anthropic from 'npm:@anthropic-ai/sdk@1.10.0';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { RATE_LIMIT_MESSAGE, RateLimited, UUID, corsFor, pickKey, underRateLimit } from '../_shared/guard.ts';
-import { runAsk, type AskCandidate } from './ask-pipeline.ts';
+import { EMBED_DIMENSIONS, EMBED_MODEL, embedOne, embeddingKey } from '../_shared/embeddings.ts';
+import { runAsk, type AskCandidate, type AskChunk } from './ask-pipeline.ts';
 import { ChatError, MESSAGES, messageForStatus } from './chat.ts';
 import { runChat, type Ask, type Reply } from './pipeline.ts';
 import {
   CLAUDE_EFFORT,
   MAX_ASK_NOTES,
+  MAX_ASK_PASSAGES,
   CLAUDE_MAX_TOKENS,
   CLAUDE_MODEL,
   MAX_HISTORY_MESSAGES,
@@ -236,13 +238,35 @@ Deno.serve(async (req) => {
         question,
         language: claimed.language,
         maxNotes: MAX_ASK_NOTES,
+        maxPassages: MAX_ASK_PASSAGES,
         maxInputTokens: MAX_INPUT_TOKENS,
         maxHistoryMessages: MAX_HISTORY_MESSAGES,
         usdPerMtokIn: USD_PER_MTOK_IN,
         usdPerMtokOut: USD_PER_MTOK_OUT,
         usdPerMtokCacheRead: USD_PER_MTOK_CACHE_READ,
-        // WHICH NOTES: asked as the PERSON, never with the server key, so the same Row Level
-        // Security rule that guards the notes list guards what a question can reach.
+        // WHICH WORDS: asked as the PERSON both ways, never with the server key, so the same
+        // Row Level Security rule that guards the notes list guards what a question can reach.
+        //
+        // By MEANING first (prompt 16), falling back to the keyword search below when this
+        // account has nothing indexed yet. Left out entirely when there is no embedding key,
+        // in which case Ask behaves exactly as it did before prompt 16.
+        findChunks: embeddingKey()
+          ? async (asked, limit) => {
+              const { vectors, tokens } = await embedOne(asked, {
+                model: EMBED_MODEL,
+                dimensions: EMBED_DIMENSIONS,
+                apiKey: embeddingKey(),
+              });
+              const { data, error } = await asUser.rpc('find_ask_chunks', {
+                // A vector goes over as its own text form: PostgREST has no vector to send.
+                p_embedding: JSON.stringify(vectors[0]),
+                p_question: asked,
+                p_limit: limit,
+              });
+              if (error) throw new ChatError(MESSAGES.unknown);
+              return { chunks: (data ?? []) as AskChunk[], tokens };
+            }
+          : undefined,
         findNotes: async (asked, limit) => {
           const { data, error } = await asUser.rpc('find_ask_notes', { p_question: asked, p_limit: limit });
           if (error) throw new ChatError(MESSAGES.unknown);

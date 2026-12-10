@@ -231,13 +231,13 @@ export const HELP: Record<string, HelpEntry> = {
         ],
       },
       {
-        heading: 'How Gyan chooses which notes to read',
+        heading: 'How Gyan chooses what to read',
         items: [
-          'It looks for the words of your question in your notes, and reads the few that match best.',
-          'At most 4 notes go into one answer, so a question stays quick and cheap.',
-          'It finds notes where somebody SAID a word. It does not yet find a note about the same thing worded differently.',
-          'Asking about "cost" will not find a meeting that only ever said "pricing".',
-          'That is the same limit the Search screen has, and it needs a different kind of search to fix.',
+          'It finds the parts of your notes that are about your question, and the parts that hold its words, and uses both.',
+          'So asking about "cost" does reach a meeting that only ever said "pricing".',
+          'It reads passages from wherever they are, rather than whole notes, so one answer can draw on more of your notes at once.',
+          'A note Gyan has not read through yet is found by its words only, which still works.',
+          'A note needs its words first, so a note still being written is not read at all.',
         ],
       },
       {
@@ -254,7 +254,7 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Gyan says "I could not find that in your notes" when no note has the answer.',
           'That is on purpose. It would rather say nothing than make something up.',
-          'Try a word somebody would have said out loud, like a person\'s name or the name of a project.',
+          'Try asking about it another way, or name the person or project you have in mind.',
           'A note needs its words before it can be asked about, so a note still being written is not read.',
         ],
       },

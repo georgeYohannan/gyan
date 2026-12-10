@@ -52,6 +52,30 @@ describe('secrets safety', () => {
     expect(fn).toContain("Deno.env.get('ANTHROPIC_API_KEY')");
   });
 
+  test('.env.example has no OpenAI key value, and names it the same way as the rest', () => {
+    const example = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
+    // EXPO_ in the file you fill in, no prefix on the server secret you copy it into -- the
+    // same shape as EXPO_DEEPGRAM_KEY -> DEEPGRAM_API_KEY.
+    expect(example).toMatch(/^EXPO_OPENAI_KEY=$/m);
+  });
+
+  test('THE OPENAI KEY NEVER APPEARS IN APP CODE, and the app never reads it', () => {
+    // The app asks the `embed` server function to search, and that function holds the key. A
+    // key read in app code is a key shipped inside the web bundle, where anybody can read it.
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+    for (const file of walk(path.join(root, 'src')).filter((f) => /\.(ts|tsx|js)$/.test(f))) {
+      const source = fs.readFileSync(file, 'utf8');
+      expect(source).not.toMatch(/openai_api_key|api\.openai\.com|EXPO_PUBLIC_OPENAI/i);
+    }
+  });
+
+  test('the embedding helper reads its key from a server secret', () => {
+    const fn = fs.readFileSync(path.join(root, 'supabase/functions/_shared/embeddings.ts'), 'utf8');
+    expect(fn).toContain("Deno.env.get('OPENAI_API_KEY')");
+    expect(fn).not.toMatch(/sk-[A-Za-z0-9]{20,}/);
+  });
+
   test('.env.example names the two meeting-bot secrets and has no values for them', () => {
     const example = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
     // EXPO_ in the file you fill in, no prefix on the server secret you copy it into -- the same
@@ -322,5 +346,30 @@ describe('supabase/config.toml', () => {
       // And it refuses before it does anything, rather than carrying on with a warning.
       expect(file).toMatch(/rejected/);
     }
+  });
+});
+
+describe('the embedding model is written down once (prompt 16)', () => {
+  const functionsDir = path.join(__dirname, '..', 'supabase', 'functions');
+
+  test('ONE COPY of the model name and the vector size, and it is in _shared', () => {
+    // Two functions need these: `embed` builds a note's passages and searches, `chat` embeds a
+    // question before asking across all notes. A vector size that disagreed with itself between
+    // them would write numbers no search could read, and nothing would say so -- searches would
+    // simply return nothing for ever. So they are defined once and re-exported.
+    //
+    // This is NOT about what will deploy. A function can import across function folders:
+    // `bot-webhook` imports `../bot/` and has been used against real meetings.
+    const walk = (dir: string): string[] =>
+      fs
+        .readdirSync(dir, { withFileTypes: true })
+        .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+
+    const defines = walk(functionsDir)
+      .filter((f) => f.endsWith('.ts'))
+      .filter((f) => /export const EMBED_DIMENSIONS\s*=/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(functionsDir, f));
+
+    expect(defines).toEqual(['_shared/embeddings.ts']);
   });
 });

@@ -9,14 +9,13 @@
  * numbers directly, because 1024 numbers is 4 KB a passage against a 500 MB free database, and
  * because the model supports being asked for fewer on purpose.
  *
- * CHANGING EITHER OF THESE IS NOT A ONE LINE CHANGE. The vector size is written into the chunks
- * table, so a different number needs a migration, and numbers from two models cannot be
- * compared to one another, so everything already built has to be built again. `chunks.model` and
- * `meetings.chunks_model` exist so the database can tell you which notes still need it, and
- * `notes_needing_chunks` takes the model name for exactly that reason.
+ * They are DEFINED in `_shared/embeddings.ts` and re-exported here, because the `chat` function
+ * needs them too and a vector size that disagrees with itself between two functions would write
+ * numbers no search could read. This is still the one file to look in; it is just not the file
+ * the words sit in. `recap/settings.ts` re-exports the sending address from `_shared/sender.ts`
+ * for the same reason.
  */
-export const EMBED_MODEL = 'text-embedding-3-large';
-export const EMBED_DIMENSIONS = 1024;
+export { EMBED_DIMENSIONS, EMBED_MODEL } from '../_shared/embeddings.ts';
 
 /**
  * What OpenAI charges, used only to log cost in ai_usage.

@@ -490,3 +490,81 @@
   the summary prompt for a Malayalam note said **"Write all text in ml."** rather than naming the
   language. Both lists are fixed and both are now exported, so `__tests__/languages-test.ts` holds all
   six copies to the app's own list instead of four of them.
+- 2026-12-10: **The embedding model is OpenAI `text-embedding-3-large`, asked for 1024 of its 3072
+  numbers, and it was chosen on privacy rather than on price.** Four were compared by reading each
+  vendor's own pages on the day. OpenAI says plainly that it does not train on API data by
+  default, keeps inputs 30 days at most, offers zero data retention and will sign a BAA. **Voyage
+  was cheaper — free at Gyan's size — and claims better quality on other languages, and was turned
+  down**: its FAQ describes an opt-out from "Voyage storing and using their data for future model
+  training", which is the same shape Deepgram's default had when that was found on 2026-11-21, and
+  its terms of service and security pages both returned 404, so the BAA question could not be
+  answered at all. Gemini's free tier trains on your data and its paid tier publishes no retention
+  figure. **Cost decided nothing**: about a sixth of a cent per hour-long meeting, against 31 cents
+  for Deepgram and 4 to 6 cents for the Claude summary on that same hour. 1024 numbers rather than
+  3072 because Postgres indexes a `vector` of up to 2,000 directly and above that needs a
+  `halfvec` cast in the index for ever, and because 4 KB a passage against a 500 MB free database
+  is about 3,000 hour-long meetings of room. What asking for fewer costs in quality is not
+  something OpenAI publishes, and **no vendor publishes anything at all about Malayalam, Tamil or
+  the other Indian languages Gyan offers** — that is written down as a thing to measure rather than
+  a thing to claim, and the checklist asks the founder to try one.
+- 2026-12-10: **Searching by meaning is a second mode on the Search tab, not a sixth screen.** The
+  founder chose it over one blended box and over a separate screen. A separate screen would have
+  been the least risky and is the kind of thing people find confusing — two places that search the
+  same notes differently. One blended box would have been simplest to use and takes away a
+  guarantee somebody hunting an exact phrase is owed: that only exact matches come back. Two tabs
+  say which kind of searching is happening, and **which one you were in is part of the address**,
+  beside the search and the filters, because a link to a search is only a link to that search if
+  it says which search it was.
+- 2026-12-10: **The filters row is one component shared by Home and Search, not two copies.** It
+  was written inside Home, which was right while Home was the only screen with filters. A copy
+  would have been free to drift in its wording, its spacing or which filters it offers, and nobody
+  would have noticed until somebody filtered on one screen and got different results on the other.
+  Extracting it found a real bug on the way: `filterCount` takes resolved filters, and a
+  `ViewState` fits that type well enough for the compiler while having no `from` at all, so
+  passing the view straight in counted every date filter as no filter. It type-checked and it was
+  wrong, which is the worst combination.
+- 2026-12-10: **Ask finds passages by meaning blended with words, and falls back to the old
+  keyword search rather than failing.** An account with nothing indexed yet — which is every
+  account between deploying this and running the backfill, and any note made in the last few
+  minutes — gets exactly what Ask did before: the best four whole notes by keyword. Ask must never
+  get worse because something new was added behind it, and the fallback has its own test. Trimming
+  to fit now drops the lowest-ranked **passage**, whole, where before it dropped a whole note —
+  which cost a whole meeting to save a few hundred words.
+- 2026-12-10: **The two searches are blended by Reciprocal Rank Fusion, not by one score.** A
+  cosine distance and a `ts_rank` are not on the same scale and never will be, so adding or
+  weighting them means tuning two numbers that mean different things against each other. Ranking
+  each list and adding `1/(50 + rank)` from each needs no tuning at all. It is the shape
+  Supabase's own hybrid search guide uses.
+- 2026-12-10: **`find_chunks` and `find_ask_chunks` are `security invoker`**, like `find_notes`
+  and for the reason written down on 2026-11-21: the caller's own Row Level Security is what keeps
+  accounts apart, which is stronger than a check the function makes, because it cannot be edited
+  later into seeing more than the person can. Both also check `is_account_member` out loud, which
+  keeps the house argument that the database decides.
+- 2026-12-10: **Every pgvector type and operator is written out in full.** With `set search_path =
+  ''` pinned on every function here, an unqualified `<=>` does not resolve — and it fails when
+  somebody searches, not when the migration is applied. So the column is
+  `extensions.vector(1024)`, the index is `extensions.vector_cosine_ops`, and the comparison is
+  `OPERATOR(extensions.<=>)`. A test reads the migration with its comments stripped and fails on
+  a single bare operator.
+- 2026-12-10: **A search over-fetches and asks pgvector to keep looking.** An index scan finds the
+  nearest N rows and the filters are applied afterwards, so a search of one account on a table
+  holding every account's passages can come back with fewer rows than it asked for — pgvector's
+  own documentation warns about exactly this shape, and Row Level Security is exactly this shape.
+  Both halves of the blend fetch four times what is wanted, and `hnsw.iterative_scan` is
+  **attempted and not insisted upon**: it needs pgvector 0.8 or later and an older version on the
+  hosted project would otherwise make every search throw.
+- 2026-12-10: **`npm run check:db` runs on `pgvector/pgvector:pg17` now, not `postgres:17-alpine`.**
+  A stock Postgres image does not ship the extension, so with the old image the first migration
+  fails and not one of the 219 checks runs. Same Postgres 17, built by the pgvector project.
+- 2026-12-10: **`chunks.first_segment_id` is text, not a uuid.** It holds the line a passage
+  starts at, which is what opens a note at a moment — and a pasted-text note has no transcript
+  lines at all, only paragraphs with made-up ids like `p1`. A uuid column would have quietly
+  excluded every pasted note from being opened in the right place, with nothing failing anywhere.
+- 2026-12-10: **The embedding model and its size live in `_shared/embeddings.ts`, not in
+  `embed/settings.ts`.** Two functions need them, and a vector size that disagreed with itself
+  between them would write numbers no search could read, with nothing saying so — searches would
+  simply return nothing for ever. `embed/settings.ts` re-exports them, so that is still the one
+  file to look in, the same way `recap/settings.ts` re-exports the sending address. **A function
+  CAN import across function folders** — `bot-webhook` imports `../bot/` and has been used against
+  real meetings — so this is about there being one copy of a number, not about what will deploy.
+  A first attempt at this wrote the opposite into a comment and a test; both were corrected.
