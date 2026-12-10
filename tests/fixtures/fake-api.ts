@@ -57,6 +57,17 @@ export type FakeData = {
   /** null means "this note has no summary yet". */
   summary: Row | null;
   actionItems: Row[];
+  /**
+   * The mind map already saved for this note, or null when nobody has drawn one.
+   * null is the DEFAULT, because that is the state every note starts in: a map is drawn when
+   * somebody asks for it, so the empty state with its button is the common case, not the rare one.
+   */
+  mindMap: Row | null;
+  /**
+   * What appears a moment after somebody presses Draw the map. The real function answers 202
+   * and the tab watches the row, so this is what the row then holds.
+   */
+  mindMapWhenDrawn?: Row;
   usage: { used: number; limit: number };
   /** Make a server function answer with a problem, for example { summarize: 402 }. */
   functionStatus?: Record<string, number>;
@@ -306,6 +317,29 @@ export const SEGMENTS: Row[] = [
   { id: 's2', speaker_label: 'Speaker 2', start_ms: 4200, end_ms: 9000, text: 'It still feels slow on my phone when I tap Sign up.' },
   { id: 's3', speaker_label: 'Speaker 1', start_ms: 65000, end_ms: 71000, text: 'Priya will send the test plan on Friday, then we ship.' },
 ];
+
+/**
+ * A note's mind map, drawn by the fake Claude.
+ *
+ * Its moments line up with SEGMENTS above on purpose: "Slow on phones" starts at 4200, which
+ * is the second transcript line, so the script that taps a topic and then jumps to the
+ * transcript is exercising the real arithmetic rather than a coincidence.
+ */
+export const MIND_MAP_TREE = {
+  label: 'Weekly team call',
+  start_ms: 0,
+  children: [
+    {
+      label: 'Sign up screen',
+      start_ms: 500,
+      children: [
+        { label: 'Slow on phones', start_ms: 4200, children: [] },
+        { label: 'Ship on Friday', start_ms: 65000, children: [] },
+      ],
+    },
+    { label: 'Testing this week', start_ms: 65000, children: [] },
+  ],
+};
 
 export const SUMMARY: Row = {
   language: 'en',
@@ -680,6 +714,7 @@ export const DEFAULTS: FakeData = {
   segments: SEGMENTS,
   summary: SUMMARY,
   actionItems: ACTION_ITEMS,
+  mindMap: null,
   usage: { used: 2, limit: 5 },
   chatMessages: [],
   chatAnswers: [{ ok: true, answer: CHAT_ANSWER, sources: CHAT_SOURCES, remaining: 19 }],
@@ -924,6 +959,8 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
   let botAsked = 0;
   /** How many piece uploads have been refused so far, for driving an interrupted upload. */
   let partUploadsFailed = 0;
+  /** True once somebody has pressed Draw the map, so the next read of mind_maps finds one. */
+  let mindMapDrawn = false;
   await page.route('**/functions/v1/**', async (route) => {
     const name = new URL(route.request().url()).pathname.split('/').pop() ?? '';
     let body: unknown;
@@ -938,6 +975,15 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     // JOINING A BROWSER RECORDING. The real function reads the pieces back out of the bucket
     // with the service key and writes one file; here the pieces were only ever recorded by the
     // fake storage route above, so this stands in for the joining and the note is simply queued.
+    // DRAWING A MIND MAP. No Claude is ever called: the real function never runs here. The
+    // answer is 202, exactly as the real one is, and the map then turns up in the table read
+    // below -- so a script presses the button and waits for it, like a person.
+    if (name === 'mind-map') {
+      if (status !== 202) return json(route, { error: 'refused' }, status);
+      mindMapDrawn = true;
+      return json(route, { status: 'drawing', language: data.preferredLanguage }, 202);
+    }
+
     if (name === 'join-recording') {
       if (data.recordNoParts) {
         return json(route, {
@@ -1595,6 +1641,15 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
           return data.segments;
         case 'summaries':
           return data.summary ? [data.summary] : [];
+        case 'mind_maps': {
+          const saved =
+            data.mindMap ??
+            (mindMapDrawn ? (data.mindMapWhenDrawn ?? { language: data.preferredLanguage, tree: MIND_MAP_TREE }) : null);
+          if (!saved) return [];
+          // A map is saved per note PER LANGUAGE, so the language has to match -- the same
+          // condition the real read makes. Ignoring it here would hide a real mistake.
+          return (url.searchParams.get('language') ?? '').replace('eq.', '') === saved.language ? [saved] : [];
+        }
         case 'action_items':
           return data.actionItems;
         case 'chat_threads': {

@@ -23,7 +23,7 @@ apart again, that test is what says so.
 | transcript_segments | Transcript lines | id, meeting_id, speaker_label, start_ms, end_ms, text |
 | summaries | Overview and key points | id, meeting_id, language, overview, key_points, decisions, open_questions |
 | action_items | To-dos | id, meeting_id, text, owner_name, due_text, start_ms, done |
-| mind_maps | Topic tree | id, meeting_id, language, tree |
+| mind_maps | Topic tree | id, meeting_id, language, tree. **Nothing wrote to this table until 2026-12-10**: it was created on day one, given a read rule, wired into every delete path, and left empty for a month. Prompt 16 is the writer. Unique on (meeting_id, language), because a map is WRITTEN in the language somebody reads rather than translated into it, so one note can carry one map per language and Draw it again replaces rather than piles up |
 | translations | Saved translations | id, meeting_id, kind (transcript, summary, action_items, or chat_message), source_id, language, content, created_at. Unique on kind, source_id, language |
 | ~~chunks~~ | **Never created.** It waits on the embedding model being chosen (see Open decisions). Search is done with Postgres text search on `meetings.search_tsv` instead | — |
 | chat_threads | Side chat conversations | id, account_id, user_id, meeting_id (empty means all notes), created_at |
@@ -63,7 +63,16 @@ All steps run in Supabase server functions, so secret keys never reach the app.
 
 1. The app uploads the file to the private bucket. A server function checks the plan limit, creates the meeting row, and sets the status to Queued.
 2. The server function sends the audio to Deepgram with speaker labels and language detection on. It saves the result as transcript_segments and sets the status to Summarizing. **Detection covers 35 languages and cannot find the rest**, so a note can also be transcribed again in a language somebody names: `public.retranscribe` throws away the transcript, summary, action items, mind map and translations (keeping the chat), and the function sends `language=<code>` with detection off, because Deepgram ignores the language when both are sent. Transcribing again does not count as another meeting; it does write another `ai_usage` row.
-3. Claude writes the summary, decisions, and action items, using the summary prompt below. Claude writes the mind map with the mind map prompt. Both are saved in the user's preferred language.
+3. Claude writes the summary, decisions, and action items, using the summary prompt below, saved in the user's preferred language.
+   **The mind map is NOT written here, and this line used to say it was.** Corrected 2026-12-10, when the
+   mind map was actually built: a map is drawn **on demand**, the first time somebody opens a note's Mind
+   map tab, and again when they press Draw it again. The founder chose that over drawing one for every
+   note, because a map costs about the same again as a summary and most notes are never opened as one.
+   It is its own server function (`mind-map`) with its own lock (`meetings.mind_map_started_at`), and a
+   map that cannot be drawn **leaves the note alone** -- `fail_mind_map` lets the lock go and touches
+   nothing else, where `fail_summary` marks the note Failed. The difference is deliberate: a summary IS
+   the note, a map is one more way of looking at a note whose summary, transcript, to-dos and chat are
+   all fine.
 4. The transcript is cut into chunks of about 1 to 2 minutes of speech. Each chunk gets an embedding and is saved in chunks, for search and side chat.
 5. The status becomes Ready. Only now does the meeting count toward the monthly limit.
 6. Every call to Deepgram, Claude, and the embedding model writes a row in ai_usage, so the admin page can show cost per user.

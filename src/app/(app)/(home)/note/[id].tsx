@@ -6,6 +6,7 @@ import { HelpButton } from '@/components/help/help-button';
 import { BotLive } from '@/components/notes/bot-live';
 import { WaysOn } from '@/components/notes/ways-on';
 import { ChatBody } from '@/components/notes/chat-body';
+import { MindMapTab } from '@/components/notes/mind-map-tab';
 
 import { LanguagePicker } from '@/components/notes/language-picker';
 import { RecapDialog } from '@/components/notes/recap-dialog';
@@ -83,16 +84,21 @@ type Ready = {
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'missing' } | Ready;
 
-const TABS = ['Summary', 'Transcript', 'Chat'] as const;
+const TABS = ['Summary', 'Transcript', 'Mind map', 'Chat'] as const;
 type Tab = (typeof TABS)[number];
 
 /**
- * Each tab translates its own thing -- and Chat translates nothing.
+ * Each tab translates its own thing -- and two tabs translate nothing.
  *
  * This map used to be a `Record<Tab, ...>`, so adding Chat was a compile error until the
  * question "what does translating a conversation mean?" had an answer. It means nothing: a
  * chat is written in your own language already, because Gyan answers in it. So Chat is left
  * out of the map and the Translate button is off while that tab is open.
+ *
+ * Mind map is out for the same reason and it is worth being clear which reason. A map is
+ * WRITTEN in the language you read, not translated into it: `mind_maps` is keyed on
+ * (meeting, language), so asking for a map while reading Hindi draws a Hindi map rather than
+ * putting an English one through the translator. Translating one would buy the same words twice.
  */
 const KIND_FOR_TAB: Partial<Record<Tab, TranslateKind>> = { Summary: 'summary', Transcript: 'transcript' };
 
@@ -128,7 +134,7 @@ async function fetchState(id: string): Promise<Load> {
 // The one list, in src/components/ui/status-badge.tsx, so a new status cannot be missed here.
 const POLL_MS = 3000;
 
-/** Note detail: a Summary tab, a Transcript tab, and the side chat. Mind map comes later. */
+/** Note detail: a Summary tab, a Transcript tab, the Mind map, and the side chat. */
 export default function NoteDetailScreen() {
   const { id, line, recap } = useLocalSearchParams<{ id: string; line?: string; recap?: string }>();
   const router = useRouter();
@@ -324,6 +330,11 @@ export default function NoteDetailScreen() {
     }, 50);
   }, []);
 
+  /** A topic on the map was opened in the transcript. The same landing a citation makes. */
+  const jumpToLine = useCallback((segmentId: string) => {
+    jumpTo({ n: 0, segment_id: segmentId, start_ms: 0, speaker_label: null });
+  }, [jumpTo]);
+
   /**
    * A search result opened this note at a particular line, as "?line=<id>". It is the same
    * jump the chat's passage numbers make, so there is one way to land on a moment, not two.
@@ -447,7 +458,9 @@ export default function NoteDetailScreen() {
         ? 'Read it in another language, with the original a tap away.'
         : tab === 'Chat'
           ? 'Gyan already answers in your language, so there is nothing to translate.'
-          : 'There is nothing to translate yet.',
+          : tab === 'Mind map'
+            ? 'Gyan already writes the map in your language, so there is nothing to translate.'
+            : 'There is nothing to translate yet.',
       accessibilityLabel: `Translate this ${tab.toLowerCase()}`,
       enabled: canTranslate,
       onPress: () => {
@@ -499,7 +512,7 @@ export default function NoteDetailScreen() {
       <Screen
         testID="note-screen"
         scrollRef={pageRef}
-        scroll={tab !== 'Chat'}
+        scroll={tab !== 'Chat' && tab !== 'Mind map'}
         style={tab === 'Chat' ? { flex: 1 } : undefined}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three }}>
           <Pressable
@@ -514,7 +527,7 @@ export default function NoteDetailScreen() {
               the little numbers are, how many questions a day -- and it used to be reached
               from a button inside the panel. The panel is gone, so the one "?" on the page
               answers the question you are actually looking at. */}
-          <HelpButton helpId={tab === 'Chat' ? 'noteChat' : 'note'} />
+          <HelpButton helpId={tab === 'Chat' ? 'noteChat' : tab === 'Mind map' ? 'noteMindMap' : 'note'} />
         </View>
 
         {load.state === 'loading' ? (
@@ -642,6 +655,17 @@ export default function NoteDetailScreen() {
                     : undefined
                 }
               />
+            ) : tab === 'Mind map' ? (
+              !id ? null : (
+                <MindMapTab
+                  meetingId={id}
+                  lines={load.lines}
+                  language={baseCode(languageCode)}
+                  canMap={canAsk}
+                  isText={isText}
+                  onJump={jumpToLine}
+                />
+              )
             ) : !canAsk || !id ? (
               <GlassPanel>
                 <Heading level={3}>Nothing to ask about yet</Heading>

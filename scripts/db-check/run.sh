@@ -28,7 +28,11 @@ trap cleanup EXIT
 
 cleanup
 echo "Starting a throwaway Postgres 17..."
-docker run -d --name "$NAME" -e POSTGRES_PASSWORD=check -p "$PORT":5432 postgres:17-alpine >/dev/null
+# pgvector/pgvector, not plain postgres. Since 2026-12-10 the migrations enable the `vector`
+# extension for the chunks table, and a stock postgres image does not ship it -- so with the old
+# image the very first migration fails and not one of these checks runs. Same Postgres 17,
+# built by the pgvector project with its extension already installed.
+docker run -d --name "$NAME" -e POSTGRES_PASSWORD=check -p "$PORT":5432 pgvector/pgvector:pg17 >/dev/null
 
 i=0
 until docker exec "$NAME" pg_isready -U postgres >/dev/null 2>&1; do

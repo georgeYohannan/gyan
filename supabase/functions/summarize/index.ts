@@ -212,11 +212,29 @@ Deno.serve(async (req) => {
     usdPerMtokOut: USD_PER_MTOK_OUT,
     call: makeCaller(client),
     countTokens: makeCounter(client),
-    // 5. The note is now Ready, so hand it to the recap function. That function decides whether
-    // anybody is actually emailed: it checks the account's own settings, and it refuses to send
-    // twice for the same note, so Regenerate can never email everybody again.
+    // 5. The note is now Ready, so two things follow, and NEITHER MAY STOP THE OTHER.
+    //
+    // The recap function decides whether anybody is actually emailed: it checks the account's
+    // own settings and refuses to send twice for the same note, so Regenerate can never email
+    // everybody again.
+    //
+    // The embed function cuts the note into passages and turns each into numbers, which is what
+    // makes it findable by meaning (prompt 16). It answers at once and works in the background.
+    //
+    // allSettled, not two awaits: chained, a mail server being slow would mean the note was
+    // never indexed, and an embedding problem would mean nobody got their recap. Each is
+    // written down and swallowed by runSummary's own guard either way, because a note that is
+    // already Ready must never be undone by something that happens after it.
     onReady: async () => {
-      await admin.functions.invoke('recap', { body: { meeting_id: meetingId, auto: true } });
+      const results = await Promise.allSettled([
+        Promise.resolve(admin.functions.invoke('recap', { body: { meeting_id: meetingId, auto: true } })),
+        Promise.resolve(admin.functions.invoke('embed', { body: { meeting_id: meetingId } })),
+      ]);
+      for (const [i, result] of results.entries()) {
+        if (result.status === 'rejected') {
+          console.error(i === 0 ? 'recap failed for' : 'indexing failed for', meetingId);
+        }
+      }
     },
   });
   EdgeRuntime.waitUntil(work);

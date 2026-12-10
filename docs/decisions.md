@@ -427,3 +427,66 @@
   poll faster. It does not come out of anybody's bot hours either: `bot_recording_ready` bills
   `recording_seconds`, which is time the bot spent recording, and the bot has already left.
 
+- 2026-12-10: **The mind map is drawn when somebody asks for it, not for every note.** `docs/data-model.md`
+  step 3 had said since the first week that Claude writes the map alongside the summary. Building it
+  made the cost real: a map of a one-hour meeting is about 3 cents of Claude, roughly the same again as
+  its summary, and most notes are never opened as a map at all. The founder chose on-demand on
+  2026-12-09. So the Mind map tab has a real empty state with a **Draw the map** button that says what
+  pressing it will do before any money is spent, the map is saved once and then free to reopen, and
+  `docs/data-model.md` step 3 was corrected rather than left saying something the code does not do. The
+  alternative, drawing one with every note, buys instant maps for roughly double the AI cost of Gyan.
+- 2026-12-10: **A map that fails leaves the note alone.** This is the one place the mind map's three
+  database functions differ in shape from the summary's, which they otherwise copy. `fail_summary` sets
+  the note to Failed and writes an error onto it, because there the summary IS the note. `fail_mind_map`
+  lets the lock go and does nothing else: a note whose map could not be drawn still has its summary, its
+  transcript, its to-dos and its chat, and telling somebody their note failed because a picture of it
+  did would be false. Drawing a map also never changes the note's status at all, so a Ready note stays
+  Ready and Home does not start polling it every three seconds because somebody opened a tab. Both are
+  held down by live database checks rather than by habit.
+- 2026-12-10: **One map per note per language, and a map is written rather than translated.** `mind_maps`
+  has always had a `language` column; a unique index on (meeting_id, language) is what makes Draw it
+  again replace a map instead of piling a second one beside it. A teammate who reads Hindi gets a Hindi
+  map drawn for them rather than an English one put through the translator -- the labels are one to five
+  words each, so translating would cost about the same as writing and would be a worse map. That is why
+  the More menu's Translate row is off on this tab, with its own reason, different from the Chat tab's.
+- 2026-12-10: **The map is drawn with plain views, not `react-native-svg`.** Elbows between boxes are
+  three thin `View`s each. Adding SVG would mean a native module, which means rebuilding both phone apps
+  and browser scripts that cannot drive what it draws -- the same reasoning that made the date range
+  calendar hand-built (2026-11-21) and the export zip hand-written (2026-11-21). Views also give touch
+  targets and screen-reader labels for free, which a drawing surface does not.
+- 2026-12-10: **Left to right, not radiating from a centre.** Every other mind map product draws coloured
+  branches fanning out from a middle. Labels are words, words are wide, and a phone is 390 points across:
+  a radial map at that width either overlaps itself or turns its labels on their side. Rows down the page
+  also give a screen reader an order that means something -- the order things came up in the meeting,
+  which is said once under the map rather than repeated as a time inside all forty boxes.
+- 2026-12-10: **Depth is shown by weight, not by a card.** Three levels get three surfaces: the main
+  topic in heavier type, a branch as glass with a 2 point brand-blue left edge (the device a highlighted
+  transcript line already uses), a leaf as quiet text on a hairline. Drawing all three as identical
+  rounded glass cards was the easy thing and would have thrown away the one piece of information the map
+  exists to carry. The **number of hidden branches** sits in the disc rather than a plus sign, because a
+  number says whether opening it is worth the tap.
+- 2026-12-10: **A map opens fitted to its window, and will not shrink below 75%.** A three-level map is
+  about 670 points wide against a phone's 340, so opening at full size shows the main topic and half of
+  one branch. Fitting it means 50%, and at 50% a 14 point label is 7 points, which is looking at a
+  diagram of some words rather than reading them. So it fits as far as 75% and then stops, and the rest
+  is dragged into view. Scaling is from the **top left**, not the middle: about the centre, a map wider
+  than its window slides sideways as it shrinks and pushes the main topic off the left edge. That was
+  visible in the first help screenshot and in nothing else.
+- 2026-12-10: **Zoom has buttons, not only a pinch.** A map that can only be zoomed by pinching cannot be
+  zoomed with a mouse, by somebody who cannot pinch, or by a browser script. The percentage is shown
+  beside them, which is information (you know how far out you are) and is also what lets a test assert
+  that zooming did something.
+- 2026-12-10: **`TabBar` was missing `flexShrink: 1`, and four tabs found it.** A wrapping row inside
+  another row keeps its full content width and pushes the whole page sideways, because wrapping never
+  gets a chance to happen. It is the identical one-line fix the note page's pill row needed on
+  2026-11-19 and it was invisible with three tabs, which fit. The Mind map tab made four, and a browser
+  script measured 9 points of sideways scroll on a 390 point phone. The spacing went with it: 16 points
+  between tabs and 4 either side measures 327 against 358 available, where the old spacing measured 399.
+  Found by a script and a screenshot, not by reading the code.
+- 2026-12-10: **`summarize` only knew 16 of Gyan's 25 languages, since 2026-11-30.** Found while giving
+  the mind map its own copy of that list. Gyan grew from 16 languages to 25 on 2026-11-30 -- nine of them
+  Indian languages, added because a Malayalam meeting came back as English nonsense -- and the copy
+  inside the summarize function was not part of that change. `languageName('ml')` handed back `'ml'`, so
+  the summary prompt for a Malayalam note said **"Write all text in ml."** rather than naming the
+  language. Both lists are fixed and both are now exported, so `__tests__/languages-test.ts` holds all
+  six copies to the app's own list instead of four of them.

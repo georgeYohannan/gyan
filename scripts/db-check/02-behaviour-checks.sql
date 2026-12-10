@@ -2167,3 +2167,391 @@ begin
   end if;
 end $$;
 reset role;
+
+\echo '--- 27. the mind map: drawn beside a note, and never able to break it (prompt 16) ---'
+set role service_role;
+do $$
+declare
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  stranger uuid := 'bbbbbbbb-0000-4000-8000-000000000002';
+  acct uuid;
+  note uuid;
+  text_note uuid;
+  claimed record;
+  a_tree jsonb := '{"label":"Weekly team call","start_ms":0,"children":[{"label":"Pricing","start_ms":1000,"children":[]}]}'::jsonb;
+  maps int;
+  map_cost numeric;
+begin
+  select id into acct from public.accounts where owner_id = person;
+
+  insert into public.meetings (account_id, created_by, title, source, status, file_path)
+  values (acct, person, 'A note to map', 'upload', 'ready', acct || '/map/recording.mp3')
+  returning id into note;
+  insert into public.transcript_segments (meeting_id, speaker_label, start_ms, end_ms, text)
+  values (note, 'Speaker 1', 1000, 4000, 'Let us talk about pricing.');
+
+  -- A map is drawn for a note that has words, by somebody on its account.
+  select * into claimed from public.claim_mind_map(note, person, 'en');
+  if claimed.account_id = acct and claimed.language = 'en' then
+    raise notice 'PASS: a note with a transcript can be mapped';
+  else
+    raise notice 'FAIL: claim_mind_map gave back the wrong note';
+  end if;
+
+  -- THE NOTE IS NOT TOUCHED. claim_summary moves a note to 'summarizing'; this one must not,
+  -- or Home starts polling a Ready note every three seconds because somebody opened a tab.
+  if (select m.status from public.meetings m where m.id = note) = 'ready' then
+    raise notice 'PASS: the note stays Ready while its map is drawn';
+  else
+    raise notice 'FAIL: drawing a map changed the status of the note';
+  end if;
+
+  -- Two taps cannot pay for two maps.
+  begin
+    perform public.claim_mind_map(note, person, 'en');
+    raise notice 'FAIL: a second run was allowed while the first was still going';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a map already being drawn refuses a second one';
+  end;
+
+  -- SOMEBODY ELSE'S NOTE. The whole feature is worthless if this does not hold.
+  begin
+    perform public.claim_mind_map(note, stranger, 'en');
+    raise notice 'FAIL: a stranger could draw a map of another account''s note';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a stranger cannot draw a map of a note that is not theirs';
+  end;
+
+  -- Saving it: one map, and one cost row.
+  perform public.finish_mind_map(note, 'en', a_tree, 1200, 0.0034);
+  select count(*) into maps from public.mind_maps mm where mm.meeting_id = note;
+  select a.cost into map_cost from public.ai_usage a where a.meeting_id = note and a.kind = 'mind_map';
+  if maps = 1 and map_cost = 0.0034 then
+    raise notice 'PASS: the map is saved once and what it cost is written down';
+  else
+    raise notice 'FAIL: % maps saved, cost %', maps, map_cost;
+  end if;
+
+  -- The lock is let go, so the next one can start.
+  if (select m.mind_map_started_at from public.meetings m where m.id = note) is null then
+    raise notice 'PASS: finishing lets the lock go';
+  else
+    raise notice 'FAIL: the lock was still held after finishing';
+  end if;
+
+  -- Drawing it again REPLACES rather than piling a second map beside the first.
+  perform public.claim_mind_map(note, person, 'en');
+  perform public.finish_mind_map(note, 'en', '{"label":"A different map","start_ms":0,"children":[]}'::jsonb, 900, 0.002);
+  select count(*) into maps from public.mind_maps mm where mm.meeting_id = note;
+  if maps = 1 and (select mm.tree->>'label' from public.mind_maps mm where mm.meeting_id = note) = 'A different map' then
+    raise notice 'PASS: drawing it again replaces the map rather than adding one';
+  else
+    raise notice 'FAIL: % maps for one note in one language', maps;
+  end if;
+
+  -- A SECOND LANGUAGE IS A SECOND MAP, not a replacement: a teammate who reads Hindi gets
+  -- their own, and neither overwrites the other.
+  perform public.claim_mind_map(note, person, 'hi');
+  perform public.finish_mind_map(note, 'hi', a_tree, 900, 0.002);
+  select count(*) into maps from public.mind_maps mm where mm.meeting_id = note;
+  if maps = 2 then
+    raise notice 'PASS: a map in another language sits beside it, not over it';
+  else
+    raise notice 'FAIL: expected 2 maps across two languages, found %', maps;
+  end if;
+
+  -- ======================================================================
+  -- THE ONE THAT MATTERS MOST: a map that fails leaves the note alone.
+  -- ======================================================================
+  perform public.claim_mind_map(note, person, 'en');
+  perform public.fail_mind_map(note, 'Gyan could not draw a mind map for this note.');
+  if (select m.status from public.meetings m where m.id = note) = 'ready'
+     and (select m.error_message from public.meetings m where m.id = note) is null
+     and (select m.mind_map_started_at from public.meetings m where m.id = note) is null then
+    raise notice 'PASS: a map that failed leaves a Ready note Ready, with no error on it';
+  else
+    raise notice 'FAIL: a failed map damaged the note itself';
+  end if;
+
+  -- A map still being drawn when somebody re-transcribes is DROPPED, not saved over the new
+  -- transcript. retranscribe clears the lock; finish_mind_map refuses without one.
+  perform public.claim_mind_map(note, person, 'en');
+  perform public.retranscribe(note, person, 'ml');
+  begin
+    perform public.finish_mind_map(note, 'en', a_tree, 100, 0.001);
+    raise notice 'FAIL: a map of a transcript that no longer exists was saved';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a map of a thrown-away transcript is refused';
+  end;
+  select count(*) into maps from public.mind_maps mm where mm.meeting_id = note;
+  if maps = 0 then
+    raise notice 'PASS: and re-transcribing cleared the old maps in both languages';
+  else
+    raise notice 'FAIL: % stale maps survived a re-transcribe', maps;
+  end if;
+
+  -- A note with no words at all cannot be mapped.
+  update public.meetings m set status = 'ready' where m.id = note;
+  delete from public.transcript_segments ts where ts.meeting_id = note;
+  begin
+    perform public.claim_mind_map(note, person, 'en');
+    raise notice 'FAIL: a note with no transcript was allowed to be mapped';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a note with no words has nothing to map';
+  end;
+
+  -- A pasted-text note has no transcript lines and is allowed through on its file instead.
+  insert into public.meetings (account_id, created_by, title, source, status, file_path)
+  values (acct, person, 'Some pasted words', 'text', 'ready', acct || '/typed/notes.txt')
+  returning id into text_note;
+  begin
+    perform public.claim_mind_map(text_note, person, 'en');
+    raise notice 'PASS: a pasted-text note can be mapped from its own words';
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: a pasted-text note could not be mapped';
+  end;
+
+  -- A map does not count a meeting. The meeting was counted when it became Ready, and looking
+  -- at it from another angle is not another meeting.
+  if (select m.counted_at from public.meetings m where m.id = text_note) is null then
+    raise notice 'PASS: drawing a map counts no meeting';
+  else
+    raise notice 'FAIL: drawing a map counted a meeting';
+  end if;
+end $$;
+reset role;
+
+-- And the app itself can only READ maps, on its own notes.
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+begin
+  begin
+    insert into public.mind_maps (meeting_id, language, tree)
+    select m.id, 'en', '{}'::jsonb from public.meetings m limit 1;
+    raise notice 'FAIL: a signed-in person could write a mind map';
+  exception when others then
+    raise notice 'PASS: nobody can write a mind map from the app';
+  end;
+  begin
+    perform public.claim_mind_map('00000000-0000-4000-8000-000000000000'::uuid, 'bbbbbbbb-0000-4000-8000-000000000002'::uuid, 'en');
+    raise notice 'FAIL: the app could call claim_mind_map';
+  exception when others then
+    raise notice 'PASS: the app cannot call claim_mind_map at all';
+  end;
+end $$;
+select case when count(*) = 0 then 'PASS another account''s maps are invisible'
+            else 'FAIL ' || count(*) || ' of somebody else''s maps were readable' end as result
+from public.mind_maps;
+reset role;
+reset request.jwt.claim.sub;
+
+\echo '--- 28. passages and search by meaning: only ever your own (prompt 16) ---'
+set role service_role;
+do $$
+declare
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  stranger uuid := 'bbbbbbbb-0000-4000-8000-000000000002';
+  a_account uuid;
+  b_account uuid;
+  a_note uuid;
+  b_note uuid;
+  rows_in int;
+  built timestamptz;
+begin
+  select id into a_account from public.accounts where owner_id = person;
+  select id into b_account from public.accounts where owner_id = stranger;
+
+  -- With a file, because the re-transcribe check further down needs something to listen to again.
+  insert into public.meetings (account_id, created_by, title, source, status, file_path)
+  values (a_account, person, 'My own meeting', 'upload', 'ready', a_account || '/mine/call.mp3')
+  returning id into a_note;
+  insert into public.meetings (account_id, created_by, title, source, status, file_path)
+  values (b_account, stranger, 'Somebody else''s meeting', 'upload', 'ready', b_account || '/theirs/call.mp3')
+  returning id into b_note;
+
+  -- Take the lock and save a passage each, through the real doors.
+  perform public.claim_chunks(a_note);
+  perform public.save_chunks(a_note, 'test-model', jsonb_build_array(jsonb_build_object(
+    'idx', 0, 'start_ms', 0, 'end_ms', 9000, 'speaker_label', 'Speaker 1',
+    'first_segment_id', 's1', 'text', 'We agreed the pricing on Friday.', 'token_count', 8,
+    'embedding', (select jsonb_agg(1.0) from generate_series(1, 1024))
+  )), 100, 0.00001);
+
+  perform public.claim_chunks(b_note);
+  perform public.save_chunks(b_note, 'test-model', jsonb_build_array(jsonb_build_object(
+    'idx', 0, 'start_ms', 0, 'end_ms', 9000, 'speaker_label', 'Speaker 1',
+    'first_segment_id', 's1', 'text', 'Our own pricing is confidential.', 'token_count', 8,
+    'embedding', (select jsonb_agg(1.0) from generate_series(1, 1024))
+  )), 100, 0.00001);
+
+  select count(*) into rows_in from public.chunks;
+  if rows_in = 2 then
+    raise notice 'PASS: a passage and its numbers really saved, through the real door';
+  else
+    raise notice 'FAIL: expected 2 passages across two accounts, found %', rows_in;
+  end if;
+
+  -- The note is marked as indexed, and the lock is let go.
+  select m.chunks_built_at into built from public.meetings m where m.id = a_note;
+  if built is not null and (select m.chunks_started_at from public.meetings m where m.id = a_note) is null then
+    raise notice 'PASS: the note is marked as indexed and the lock is let go';
+  else
+    raise notice 'FAIL: the note was not marked as indexed';
+  end if;
+
+  -- AND THE NOTE ITSELF IS UNTOUCHED. Indexing is not something that happens TO a note.
+  if (select m.status from public.meetings m where m.id = a_note) = 'ready' then
+    raise notice 'PASS: indexing left the note Ready';
+  else
+    raise notice 'FAIL: indexing changed the status of the note';
+  end if;
+
+  -- Saving again REPLACES rather than doubling. This is what makes the job safe to run again.
+  perform public.claim_chunks(a_note);
+  perform public.save_chunks(a_note, 'test-model', jsonb_build_array(jsonb_build_object(
+    'idx', 0, 'start_ms', 0, 'end_ms', 9000, 'speaker_label', null,
+    'first_segment_id', 's1', 'text', 'A different passage entirely.', 'token_count', 5,
+    'embedding', (select jsonb_agg(1.0) from generate_series(1, 1024))
+  )), 100, 0.00001);
+  select count(*) into rows_in from public.chunks c where c.meeting_id = a_note;
+  if rows_in = 1 then
+    raise notice 'PASS: running it again replaces the passages rather than doubling them';
+  else
+    raise notice 'FAIL: % passages for one note after running it twice', rows_in;
+  end if;
+
+  -- A FAILURE LEAVES THE NOTE ALONE. The one thing this whole design turns on.
+  perform public.claim_chunks(a_note);
+  perform public.fail_chunks(a_note, 'the service was down');
+  if (select m.status from public.meetings m where m.id = a_note) = 'ready'
+     and (select m.error_message from public.meetings m where m.id = a_note) is null
+     and (select m.chunks_started_at from public.meetings m where m.id = a_note) is null then
+    raise notice 'PASS: a note that could not be indexed is still Ready, with no error on it';
+  else
+    raise notice 'FAIL: a failed indexing damaged the note';
+  end if;
+  -- And its old passages are still there, so it is no worse off than before.
+  if (select count(*) from public.chunks c where c.meeting_id = a_note) = 1 then
+    raise notice 'PASS: and it keeps the passages it already had';
+  else
+    raise notice 'FAIL: a failure threw away passages that were fine';
+  end if;
+
+  -- Passages still being built when somebody re-transcribes are DROPPED, not saved.
+  perform public.claim_chunks(a_note);
+  perform public.retranscribe(a_note, person, 'ml');
+  begin
+    perform public.save_chunks(a_note, 'test-model', '[]'::jsonb, 1, 0.0);
+    raise notice 'FAIL: passages for a thrown-away transcript were saved';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: passages for a thrown-away transcript are refused';
+  end;
+  if (select count(*) from public.chunks c where c.meeting_id = a_note) = 0
+     and (select m.chunks_built_at from public.meetings m where m.id = a_note) is null then
+    raise notice 'PASS: and re-transcribing put the note back in the queue to be indexed again';
+  else
+    raise notice 'FAIL: stale passages survived a re-transcribe';
+  end if;
+
+  -- The backfill asks for what is left and leaves alone what somebody else is doing.
+  update public.meetings m set status = 'ready' where m.id = a_note;
+  if exists (select 1 from public.notes_needing_chunks(50, 'test-model') n where n.id = a_note) then
+    raise notice 'PASS: a note with no passages is offered to the backfill';
+  else
+    raise notice 'FAIL: the backfill would never pick up a note that needs indexing';
+  end if;
+  if not exists (select 1 from public.notes_needing_chunks(50, 'test-model') n where n.id = b_note) then
+    raise notice 'PASS: a note that is already indexed is not offered again';
+  else
+    raise notice 'FAIL: the backfill would index the same note for ever';
+  end if;
+  -- A different model means everything has to be built again, and the database knows it.
+  if exists (select 1 from public.notes_needing_chunks(50, 'another-model') n where n.id = b_note) then
+    raise notice 'PASS: changing model puts every note back in the queue';
+  else
+    raise notice 'FAIL: a model change would leave old numbers mixed in with new ones';
+  end if;
+  perform public.claim_chunks(a_note);
+  if not exists (select 1 from public.notes_needing_chunks(50, 'test-model') n where n.id = a_note) then
+    raise notice 'PASS: a note somebody is already indexing is left to them';
+  else
+    raise notice 'FAIL: two runs would index the same note at once';
+  end if;
+  perform public.fail_chunks(a_note, 'done with it');
+
+  -- Put a passage back on person A's note, because the re-transcribe above rightly threw its
+  -- passages away, and the reading checks below need one of each to compare.
+  perform public.claim_chunks(a_note);
+  perform public.save_chunks(a_note, 'test-model', jsonb_build_array(jsonb_build_object(
+    'idx', 0, 'start_ms', 0, 'end_ms', 9000, 'speaker_label', 'Speaker 1',
+    'first_segment_id', 's1', 'text', 'We agreed the pricing on Friday.', 'token_count', 8,
+    'embedding', (select jsonb_agg(1.0) from generate_series(1, 1024))
+  )), 100, 0.00001);
+end $$;
+reset role;
+
+-- ======================================================================
+-- THE ONE THAT MATTERS: somebody else's passages are unreachable, every way in.
+-- ======================================================================
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+
+select case when count(*) = 1 then 'PASS a person sees only their own account''s passages'
+            else 'FAIL ' || count(*) || ' passages were readable, expected 1' end as result
+from public.chunks;
+
+-- Searching by meaning cannot reach them either. The vector is the same for both passages on
+-- purpose: if accounts were not kept apart, this search would find both of them.
+select case when count(*) = 1 then 'PASS a search by meaning returns only your own passages'
+            else 'FAIL a search returned ' || count(*) || ' passages, expected 1' end as result
+from public.find_chunks(
+  (select ('[' || string_agg('1.0', ',') || ']')::extensions.vector(1024) from generate_series(1, 1024)),
+  'pricing', null, null, null, null, false, 30, 0
+);
+
+-- And neither can Ask.
+select case when count(*) = 1 then 'PASS asking across all notes reaches only your own passages'
+            else 'FAIL asking reached ' || count(*) || ' passages, expected 1' end as result
+from public.find_ask_chunks(
+  (select ('[' || string_agg('1.0', ',') || ']')::extensions.vector(1024) from generate_series(1, 1024)),
+  'what did we agree about pricing', 60
+);
+
+-- The count beside the results is taken over the rows the rules allow, too. A count taken
+-- anywhere else would answer "none of these are yours, but there are four hundred of them",
+-- which still says something about another account while leaking no rows (2026-11-21).
+select case when coalesce(max(total_count), 0) = 1 then 'PASS the count is over your own passages only'
+            else 'FAIL the count said ' || coalesce(max(total_count), 0) end as result
+from public.find_chunks(
+  (select ('[' || string_agg('1.0', ',') || ']')::extensions.vector(1024) from generate_series(1, 1024)),
+  'pricing', null, null, null, null, false, 30, 0
+);
+
+do $$
+begin
+  begin
+    insert into public.chunks (meeting_id, account_id, idx, start_ms, end_ms, text, embedding, model)
+    select m.id, m.account_id, 99, 0, 1, 'I am putting words in your search',
+           (select ('[' || string_agg('1.0', ',') || ']')::extensions.vector(1024) from generate_series(1, 1024)),
+           'forged'
+    from public.meetings m limit 1;
+    raise notice 'FAIL: a signed-in person could write a passage into the search';
+  exception when others then
+    raise notice 'PASS: nobody can write a passage from the app';
+  end;
+  begin
+    perform public.claim_chunks('00000000-0000-4000-8000-000000000000'::uuid);
+    raise notice 'FAIL: the app could call claim_chunks';
+  exception when others then
+    raise notice 'PASS: the app cannot call claim_chunks at all';
+  end;
+  begin
+    perform public.notes_needing_chunks(10, null);
+    raise notice 'FAIL: the app could ask which notes are not indexed';
+  exception when others then
+    raise notice 'PASS: the app cannot ask which notes are not indexed';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;

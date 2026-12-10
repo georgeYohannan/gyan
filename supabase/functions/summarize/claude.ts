@@ -43,8 +43,17 @@ export function messageForStatus(status: number): string {
   return MESSAGES.unknown;
 }
 
-/** Language codes we can name in the prompt. Anything else is asked for by its code. */
-const LANGUAGE_NAMES: Record<string, string> = {
+/**
+ * Language codes we can name in the prompt. Anything else is asked for by its code.
+ *
+ * ALL TWENTY-FIVE, since 2026-12-10. This list held only sixteen, written when Gyan offered
+ * sixteen languages. Gyan grew to twenty-five on 2026-11-30 -- nine of them Indian languages,
+ * added because a Malayalam meeting came back as English nonsense -- and this list was not
+ * part of that change. The effect was quiet and real: `languageName('ml')` handed back `'ml'`,
+ * so the summary prompt said "Write all text in ml." rather than naming the language.
+ * Exported so `__tests__/languages-test.ts` holds it to the app's own list from now on.
+ */
+export const LANGUAGE_NAMES: Record<string, string> = {
   en: 'English',
   es: 'Spanish',
   hi: 'Hindi',
@@ -61,6 +70,15 @@ const LANGUAGE_NAMES: Record<string, string> = {
   tr: 'Turkish',
   pl: 'Polish',
   sv: 'Swedish',
+  ml: 'Malayalam',
+  ta: 'Tamil',
+  te: 'Telugu',
+  kn: 'Kannada',
+  mr: 'Marathi',
+  bn: 'Bengali',
+  gu: 'Gujarati',
+  pa: 'Punjabi',
+  ur: 'Urdu',
 };
 
 /** 'en' -> 'English'. An unknown code is passed through as it is. */

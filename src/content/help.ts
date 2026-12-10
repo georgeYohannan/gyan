@@ -739,6 +739,97 @@ export const HELP: Record<string, HelpEntry> = {
       },
     ],
   },
+  noteMindMap: {
+    id: 'noteMindMap',
+    title: 'The mind map',
+    sentences: [
+      'The Mind map tab shows what a note was about, as topics you can open up.',
+      'Gyan draws one when you ask for it, so nothing is spent on notes you never map.',
+      'Tap any topic to read the words behind it, and to jump to that moment in the transcript.',
+    ],
+    lists: [
+      {
+        heading: 'Drawing one',
+        items: [
+          'Open the Mind map tab and press Draw the map.',
+          'It takes a few seconds. You can leave the page; the map will be there when you come back.',
+          'The map is saved, so opening the tab again is instant and costs nothing.',
+          'A note needs its words first. Until it has them the tab says there is nothing to map.',
+        ],
+      },
+      {
+        heading: 'Finding your way around it',
+        items: [
+          'The main topic is on the left. Its branches run to the right.',
+          'Top to bottom is the order things came up in the meeting.',
+          'A small circle on a topic means it has more inside. The number in it is how many.',
+          'Tap the circle to open a topic up, and tap it again to fold it away.',
+          'Drag the map to move it. Use the minus and plus buttons to zoom, or Reset to fit it back on screen.',
+          'A map opens showing the main topic and its branches. The detail is one tap away.',
+        ],
+      },
+      {
+        heading: 'Getting from a topic to what was said',
+        items: [
+          'Tap a topic. A panel shows when it first came up and the lines that were said about it.',
+          'Press Open in the transcript to go there, with that line outlined in blue.',
+          'It is the same jump the small numbers in a chat answer make.',
+          'If no line starts at that exact moment, the panel says so and shows what was said next.',
+        ],
+      },
+      {
+        heading: 'Drawing it again',
+        items: [
+          'Draw it again reads the note once more and replaces the map.',
+          'It costs money, so Gyan asks first.',
+          'Your note, its summary, its to-dos and its chat are not touched.',
+          'Worth doing if you have had the note transcribed again in a different language.',
+        ],
+      },
+      {
+        heading: 'Languages',
+        items: [
+          'The map is written in the language you read Gyan in, not translated into it.',
+          'That is why there is no Translate for this tab.',
+          'Change your language in More, then Your language, and draw the map again.',
+          'Someone else on your account reading another language gets their own map in theirs.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-390.png'),
+        alt: 'The Mind map tab of a note on a phone. The tabs read Summary, Transcript, Mind map and Chat, with Mind map underlined in blue. Inside a bordered panel, a box reading Weekly team call sits on the left, joined by thin right-angled lines to two boxes on the right: Sign up screen, which has a small circle with a 2 in it, and Testing this week. A pill along the bottom of the panel reads minus, 83%, plus, Reset.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-topic-390.png'),
+        alt: 'The same map on a phone after tapping the topic Testing this week, which is now outlined in light blue. A panel has slid up from the bottom headed Testing this week, saying First came up at 1:05, then Speaker 1 at 1:05 saying Priya will send the test plan on Friday, then we ship, above a blue Open in the transcript button.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-empty-390.png'),
+        alt: 'The Mind map tab of a note that has never been mapped, on a phone. It is headed No mind map yet and explains that a mind map groups the note into topics you can open up, that it takes you from any topic to the words that were said, and that Gyan draws one when you ask for it. A blue Draw the map button sits underneath.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-1280.png'),
+        alt: 'The same mind map on a wide web window, with the navigation as a sidebar down the left and the map laid out wider inside its panel.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-topic-1280.png'),
+        alt: 'The same map on a wide web window after tapping a topic. The panel of words behind it comes in from the right-hand side instead of up from the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-empty-1280.png'),
+        alt: 'A note with no mind map yet on a wide web window, with the same No mind map yet panel and Draw the map button.',
+      },
+    ],
+  },
+
   noteChat: {
     id: 'noteChat',
     title: 'Asking about your note',

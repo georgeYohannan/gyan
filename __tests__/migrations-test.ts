@@ -20,14 +20,21 @@ const serverOnly = [
   // changes it in the Supabase dashboard, exactly like the bot switch. bot_attempts is a count
   // the server keeps. Neither may ever be written from a screen.
   'meeting_platforms', 'bot_attempts',
+  // Prompt 16. A passage and its embedding are built by the embed function and read by the
+  // search. Nothing the app does may write one, or a search could be answered with passages
+  // nobody ever said.
+  'chunks',
 ];
 
 describe('database migration files', () => {
-  test('create the 29 tables from the data model (chunks waits for the embedding model)', () => {
+  // 30 since 2026-12-10. `chunks` was in docs/data-model.md from the first week and waited a
+  // month for the embedding model to be chosen, because the model fixes the vector size and so
+  // fixes the column.
+  test('create the 30 tables from the data model', () => {
     expect(tables.sort()).toEqual([
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
       'bot_attempts', 'browser_recordings', 'calendar_choices', 'calendar_connections',
-      'chat_messages', 'chat_threads', 'consent_records', 'email_log', 'export_log',
+      'chat_messages', 'chat_threads', 'chunks', 'consent_records', 'email_log', 'export_log',
       'integrations', 'invites', 'meeting_bots', 'meeting_platforms', 'meetings', 'mind_maps',
       'plans', 'profiles', 'rate_limits', 'security_settings', 'summaries', 'transcript_segments',
       'translations', 'usage',
@@ -1685,5 +1692,320 @@ describe('the bot hours migration (prompt 15.1)', () => {
     const definers = t.match(/security definer/g) ?? [];
     expect(definers.length).toBeGreaterThan(0);
     expect(t.match(/set search_path = ''/g)).toHaveLength(definers.length);
+  });
+});
+
+describe('the mind maps are written migration (prompt 16)', () => {
+  const t = fs.readFileSync(path.join(dir, '20261210100000_mind_maps_are_written.sql'), 'utf8');
+
+  test('the table it finally writes to was already there, so it creates no table at all', () => {
+    // mind_maps has existed since 2026-11-16 with a read rule and no writer. This migration is
+    // the writer. A new table here would mean the first one had been a mistake.
+    expect(t).not.toMatch(/create table/i);
+    expect(t).toContain('public.mind_maps');
+  });
+
+  test('a map is locked the way a summary is, with the same three-minute window', () => {
+    expect(t).toContain('alter table public.meetings add column if not exists mind_map_started_at timestamptz');
+    const fn = t.slice(t.indexOf('create function public.claim_mind_map'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    expect(body).toContain("mind_map_started_at > (pg_catalog.now() - interval '3 minutes')");
+    // Taking the lock is the atomic step, so two taps cannot pay for two maps.
+    expect(body).toMatch(/update public\.meetings m\s*\n\s*set mind_map_started_at = pg_catalog\.now\(\)/);
+  });
+
+  test('one map per note per language, so Draw it again replaces rather than piles up', () => {
+    expect(t).toContain('create unique index if not exists mind_maps_one_per_note_per_language_idx');
+    expect(t).toContain('on public.mind_maps (meeting_id, language)');
+    expect(t).toContain('on conflict (meeting_id, language) do update set tree = excluded.tree');
+  });
+
+  test('drawing a map does not make the note look busy, and does not count a meeting', () => {
+    const fn = t.slice(t.indexOf('create function public.claim_mind_map'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    // claim_summary sets status = 'summarizing'. This one deliberately does not touch status:
+    // a Ready note stays Ready while its map is drawn, so Home does not start polling it.
+    expect(body).not.toMatch(/set status =/);
+    // And the meeting was counted when it became Ready. Looking at it from another angle is
+    // not another meeting.
+    expect(body).not.toContain('assert_under_limit');
+    expect(body).not.toContain('counted_at');
+  });
+
+  test('a map can only be drawn for a note that has words', () => {
+    const fn = t.slice(t.indexOf('create function public.claim_mind_map'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    expect(body).toContain("if note.status not in ('ready', 'summarizing', 'failed') then");
+    expect(body).toContain('no_transcript');
+    // A pasted-text note has no transcript lines, so it is allowed through on its file instead.
+    expect(body).toMatch(/if note\.source = 'text' then\s*\n\s*if note\.file_path is null then/);
+  });
+
+  // ---------------------------------------------------------------------------
+  // The one thing that makes this migration different in shape from the summary's.
+  // ---------------------------------------------------------------------------
+  test('a map that fails leaves the note alone, unlike a summary that fails', () => {
+    const fn = t.slice(t.indexOf('create function public.fail_mind_map'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    // fail_summary sets status = 'failed' and writes error_message, because there the summary
+    // IS the note. A map is one more way of looking at a note whose summary, transcript,
+    // to-dos and chat are all fine, so this one lets the lock go and nothing else.
+    expect(body).toContain('set mind_map_started_at = null');
+    expect(body).not.toMatch(/status\s*=\s*'failed'/);
+    expect(body).not.toMatch(/error_message\s*=/);
+    expect(body).not.toMatch(/insert into/i);
+  });
+
+  test('a map of a transcript that has since been thrown away is refused', () => {
+    // retranscribe clears the lock (section 7), which is what makes this refusal fire. Without
+    // it, a map still being written would save itself as a map of words the note no longer has.
+    const fn = t.slice(t.indexOf('create function public.finish_mind_map'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    expect(body).toContain('if not found or note.mind_map_started_at is null then');
+    expect(body).toContain("raise exception 'wrong_status'");
+  });
+
+  test('retranscribe lets the map lock go, and changes nothing else', () => {
+    const fn = t.slice(t.indexOf('create or replace function public.retranscribe'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    expect(body).toContain('mind_map_started_at = null');
+    // The rest of it is the 2026-12-01 definition, unchanged. These are the things it has
+    // always done, and a copy that quietly dropped one of them would be a real bug.
+    for (const line of [
+      'delete from public.transcript_segments ts',
+      'delete from public.summaries s',
+      'delete from public.action_items ai',
+      'delete from public.mind_maps mm',
+      'delete from public.translations t',
+      'search_summary = null',
+      'search_transcript = null',
+    ]) {
+      expect(body).toContain(line);
+    }
+  });
+
+  test('the cost of a map is logged, as its own kind, against the right account', () => {
+    const fn = t.slice(t.indexOf('create function public.finish_mind_map'));
+    const body = fn.slice(0, fn.indexOf('$$;'));
+    expect(body).toContain("values (note.account_id, p_meeting_id, 'mind_map', 'anthropic', p_tokens, p_cost)");
+  });
+
+  test('the limit on drawing maps is a row in the one table limits live in', () => {
+    expect(t).toContain("('mind_map', 30, 120,");
+    expect(t).toContain('insert into public.security_settings');
+    // Never a number written into the code.
+    expect(t).toContain('on conflict (kind) do nothing');
+  });
+
+  test('all three doors are shut to the app', () => {
+    for (const fn of [
+      'claim_mind_map(uuid, uuid, text)',
+      'finish_mind_map(uuid, text, jsonb, numeric, numeric)',
+      'fail_mind_map(uuid, text)',
+    ]) {
+      const escaped = fn.replace(/[()[\]]/g, '\\$&');
+      expect(t).toMatch(new RegExp(`revoke execute on function public\\.${escaped} from public, anon, authenticated`));
+      expect(t).toMatch(new RegExp(`grant execute on function public\\.${escaped} to service_role`));
+      expect(t).not.toMatch(new RegExp(`grant execute on function public\\.${escaped} to (anon|authenticated)`));
+    }
+  });
+
+  test('nothing in this migration deletes anybody data', () => {
+    // It only adds a column, an index and three functions, plus the one line in retranscribe.
+    // The delete lines inside retranscribe are that function's own, copied unchanged.
+    expect(t).not.toMatch(/\bdrop table\b/i);
+    expect(t).not.toMatch(/\bdrop column\b/i);
+    expect(t).not.toMatch(/\btruncate\b/i);
+    const outsideRetranscribe = t.slice(0, t.indexOf('create or replace function public.retranscribe'));
+    expect(outsideRetranscribe).not.toMatch(/\bdelete from\b/i);
+  });
+
+  test('every function pins the search path', () => {
+    const definers = t.match(/security definer/g) ?? [];
+    expect(definers.length).toBe(4);
+    expect(t.match(/set search_path = ''/g)).toHaveLength(definers.length);
+  });
+});
+
+describe('the chunks and meaning migration (prompt 16)', () => {
+  const t = fs.readFileSync(path.join(dir, '20261210110000_chunks_and_meaning.sql'), 'utf8');
+
+  test('the extension goes in the schema Supabase puts extensions in, not in public', () => {
+    expect(t).toContain('create extension if not exists vector with schema extensions');
+    // Never into public: `set search_path = ''` is pinned on every function here, so a type or
+    // an operator in public would be no easier to reach and would crowd the app's own names.
+    expect(t).not.toMatch(/create extension[^;]*with schema public/);
+  });
+
+  test('EVERY vector type and operator is written out in full, because the search path is empty', () => {
+    // This is not style. With `set search_path = ''` an unqualified `<=>` does not resolve at
+    // all, and it fails when somebody searches rather than when the migration is applied.
+    expect(t).toContain('embedding extensions.vector(1024) not null');
+    expect(t).toContain('extensions.vector_cosine_ops');
+    expect(t).toContain('OPERATOR(extensions.<=>)');
+    // No bare operator anywhere: a single one would be a search that throws. The comments in
+    // this file explain the operator by name, so they are taken out before looking.
+    const code = t.replace(/^\s*--.*$/gm, '').replace(/OPERATOR\(extensions\.<=>\)/g, '');
+    expect(code).not.toMatch(/<=>/);
+  });
+
+  test('a passage knows which note, which account and which line it starts at', () => {
+    expect(t).toContain('meeting_id uuid not null references public.meetings (id) on delete cascade');
+    // The account is denormalised so a search filters without joining meetings on every row of
+    // a vector scan. audit_log and bot_attempts carry it the same way.
+    expect(t).toContain('account_id uuid not null references public.accounts (id) on delete cascade');
+    // TEXT, not uuid. A pasted note's paragraphs have ids like 'p1', and this is the value that
+    // opens a note at a moment. A uuid column would quietly exclude every pasted note.
+    expect(t).toContain('first_segment_id text');
+    expect(t).not.toMatch(/first_segment_id uuid/);
+    expect(t).toContain('unique (meeting_id, idx)');
+  });
+
+  test('the word half and the meaning half live in one table', () => {
+    // Both tokenisations in one column, the same shape meetings.search_tsv has had since
+    // 2026-11-21, so a blended search never has to leave this table.
+    expect(t).toMatch(/to_tsvector\('english', left\(coalesce\(text, ''\), 200000\)\) \|\|/);
+    expect(t).toContain("to_tsvector('simple', left(coalesce(text, ''), 200000))");
+    expect(t).toContain('create index chunks_search_tsv_idx on public.chunks using gin (search_tsv)');
+    expect(t).toContain('using hnsw (embedding extensions.vector_cosine_ops)');
+  });
+
+  test('the app can read its own passages and write none', () => {
+    expect(t).toContain('alter table public.chunks enable row level security');
+    expect(t).toContain('create policy "Read chunks of own meetings" on public.chunks');
+    expect(t).toContain('for select to authenticated using ((select private.can_read_meeting(meeting_id)))');
+    expect(t).toContain('revoke all on public.chunks from anon, authenticated');
+    expect(t).toContain('grant select on public.chunks to authenticated');
+    expect(t).not.toMatch(/grant [^;]*(insert|update|delete)[^;]* on public\.chunks/);
+  });
+
+  test('the two search functions run as the person asking, and check the account out loud', () => {
+    // The same choice find_notes made on 2026-11-21: the caller's own row level security is
+    // what keeps accounts apart, which is stronger than a check this function makes, because it
+    // cannot be edited later into seeing more than the person can.
+    for (const name of ['public.find_chunks', 'public.find_ask_chunks']) {
+      const at = t.indexOf(`create function ${name}(`);
+      expect(at).toBeGreaterThan(-1);
+      const body = t.slice(at, t.indexOf('$$;', at));
+      expect(body).toContain('security invoker');
+      expect(body).not.toContain('security definer');
+      expect(body).toContain('(select private.is_account_member(c.account_id))');
+      expect(body).toContain("raise exception 'not_signed_in'");
+    }
+  });
+
+  test('a search blends the two lists by rank, not by two numbers that cannot be compared', () => {
+    // Reciprocal Rank Fusion: 1/(k + rank) from each list, added. A cosine distance and a
+    // ts_rank are not on the same scale and never will be, which is why ranks are blended.
+    for (const name of ['public.find_chunks', 'public.find_ask_chunks']) {
+      const at = t.indexOf(`create function ${name}(`);
+      const body = t.slice(at, t.indexOf('$$;', at));
+      expect(body).toContain('k constant real := 50');
+      expect(body).toContain('coalesce(1.0 / (k + m.rank), 0.0) + coalesce(1.0 / (k + w.rank), 0.0)');
+      expect(body).toContain('full outer join by_words w on w.id = m.id');
+      // Over-fetch, because filters cut the lists down after the index has chosen.
+      expect(body).toMatch(/reach integer := least\(lim \* 4/);
+    }
+  });
+
+  test('a snippet is marked with the private characters, never with html', () => {
+    // ts_headline defaults to <b> tags, and Postgres own manual says its output is not safe to
+    // put in a page. The same rule find_notes has followed since 2026-11-21.
+    const at = t.indexOf('create function public.find_chunks(');
+    const body = t.slice(at, t.indexOf('$$;', at)).replace(/^\s*--.*$/gm, '');
+    expect(body).toContain('private.highlight_options()');
+    expect(body).not.toMatch(/<b>|<\/b>/);
+  });
+
+  // ---------------------------------------------------------------------------
+  // The "a failure does not break the note" requirement, said in SQL.
+  // ---------------------------------------------------------------------------
+  test('a note that cannot be indexed is left completely alone', () => {
+    const at = t.indexOf('create function public.fail_chunks(');
+    const body = t.slice(at, t.indexOf('$$;', at));
+    expect(body).toContain('set chunks_started_at = null');
+    expect(body).not.toMatch(/status\s*=\s*'failed'/);
+    expect(body).not.toMatch(/error_message\s*=/);
+    expect(body).not.toMatch(/insert into/i);
+  });
+
+  test('claiming a note does not change its status either', () => {
+    const at = t.indexOf('create function public.claim_chunks(');
+    const body = t.slice(at, t.indexOf('$$;', at));
+    expect(body).not.toMatch(/set status =/);
+    expect(body).toContain("chunks_started_at > (pg_catalog.now() - interval '3 minutes')");
+  });
+
+  test('a set of passages is replaced in one step, so a half-built set never exists', () => {
+    const at = t.indexOf('create function public.save_chunks(');
+    const body = t.slice(at, t.indexOf('$$;', at));
+    const deleted = body.indexOf('delete from public.chunks');
+    const inserted = body.indexOf('insert into public.chunks');
+    expect(deleted).toBeGreaterThan(-1);
+    expect(inserted).toBeGreaterThan(deleted);
+    // And it refuses when the lock has gone, which is what a re-transcribe does.
+    expect(body).toContain('if not found or note.chunks_started_at is null then');
+    expect(body).toContain("'embedding', 'openai'");
+  });
+
+  test('the backfill asks the database what is left, so it is resumable by construction', () => {
+    const at = t.indexOf('create function public.notes_needing_chunks(');
+    const body = t.slice(at, t.indexOf('$$;', at));
+    expect(body).toContain('m.chunks_built_at is null');
+    // A note built by another model is as good as not built: two models numbers do not mean
+    // the same thing and cannot be compared.
+    expect(body).toContain('m.chunks_model is distinct from p_model');
+    // And a note somebody is working on right now is left to them.
+    expect(body).toContain("m.chunks_started_at <= (pg_catalog.now() - interval '3 minutes')");
+  });
+
+  test('retranscribe throws the passages away, and puts the note back in the queue', () => {
+    const at = t.indexOf('create or replace function public.retranscribe(');
+    const body = t.slice(at, t.indexOf('$$;', at));
+    expect(body).toContain('delete from public.chunks c where c.meeting_id = p_meeting_id');
+    expect(body).toContain('chunks_built_at = null');
+    expect(body).toContain('chunks_model = null');
+    // And everything the 2026-12-10 definition already did, unchanged.
+    for (const line of ['delete from public.mind_maps mm', 'mind_map_started_at = null', 'search_summary = null']) {
+      expect(body).toContain(line);
+    }
+  });
+
+  test('the four building doors are shut to the app, and the two reading doors are open to it', () => {
+    for (const fn of [
+      'claim_chunks(uuid)',
+      'save_chunks(uuid, text, jsonb, numeric, numeric)',
+      'fail_chunks(uuid, text)',
+      'notes_needing_chunks(integer, text)',
+      'record_search_cost(uuid, numeric, numeric)',
+    ]) {
+      const escaped = fn.replace(/[()[\]]/g, '\\$&');
+      expect(t).toMatch(new RegExp(`revoke execute on function public\\.${escaped} from public, anon, authenticated`));
+      expect(t).toMatch(new RegExp(`grant execute on function public\\.${escaped} to service_role`));
+    }
+    expect(t).toMatch(/grant execute on function public\.find_chunks\([\s\S]*?\) to authenticated/);
+    expect(t).toMatch(/grant execute on function public\.find_ask_chunks\(extensions\.vector, text, integer\) to authenticated/);
+  });
+
+  test('nothing is granted to signed-out visitors, extension or not', () => {
+    expect(t).not.toMatch(/grant [^;]* to anon/);
+  });
+
+  test('the limit on embedding is a row in the one table limits live in', () => {
+    expect(t).toContain("('embed', 120, 400,");
+    expect(t).toContain('on conflict (kind) do nothing');
+  });
+
+  test('every function pins the search path', () => {
+    const definers = t.match(/security definer/g) ?? [];
+    expect(definers.length).toBeGreaterThan(0);
+    // The two search functions are `security invoker` and pin it too, so the count is higher.
+    expect((t.match(/set search_path = ''/g) ?? []).length).toBeGreaterThanOrEqual(definers.length);
+  });
+
+  test('nothing in this migration drops a table or a column', () => {
+    expect(t).not.toMatch(/\bdrop table\b/i);
+    expect(t).not.toMatch(/\bdrop column\b/i);
+    expect(t).not.toMatch(/\btruncate\b/i);
   });
 });
