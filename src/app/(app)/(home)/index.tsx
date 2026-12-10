@@ -2,6 +2,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 
+import { FilterBar } from '@/components/notes/filter-bar';
 import { FilterSheet } from '@/components/notes/filter-sheet';
 import { NoteList } from '@/components/notes/note-list';
 import { SearchField } from '@/components/notes/search-field';
@@ -17,14 +18,12 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isWorking } from '@/components/ui/status-badge';
-import { Colors, MinTouchTarget, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
+import { Colors, MinTouchTarget, Spacing, WideBreakpoint } from '@/constants/theme';
 import { MESSAGES } from '@/lib/account';
-import { describeRange, PRESET_LABEL } from '@/lib/dates';
-import { getUsage, noteTitle, refreshNoteStatuses, SOURCE_LABEL, type Usage } from '@/lib/notes';
+import { getUsage, noteTitle, refreshNoteStatuses, type Usage } from '@/lib/notes';
 import {
   deleteNotes,
   EMPTY_VIEW,
-  filterCount,
   filtersFor,
   findNotes,
   FIRST_PAGE,
@@ -118,7 +117,6 @@ export default function HomeScreen() {
   const filters = useMemo(() => filtersFor(view), [view]);
   const searching = view.query.trim() !== '';
   const narrowed = !isEmptyView(view);
-  const onFilters = filterCount(filters);
 
   // Keep the address in step with the view. Keys that have gone are sent empty rather than left
   // behind, or a cleared filter would still be in the address after a refresh.
@@ -350,62 +348,15 @@ export default function HomeScreen() {
       <View style={{ gap: Spacing.two }}>
         <SearchField value={typed} onChange={typeInto} testIDPrefix="home-search" />
 
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two }}>
-          <Pressable
-            testID="home-filters"
-            accessibilityRole="button"
-            accessibilityLabel={onFilters === 0 ? 'Filters' : `Filters, ${onFilters} on`}
-            onPress={() => setFiltersOpen(true)}
-            style={({ pressed }) => ({
-              minHeight: MinTouchTarget,
-              justifyContent: 'center',
-              paddingHorizontal: Spacing.three,
-              borderRadius: Radius.pill,
-              borderWidth: 1,
-              borderColor: onFilters > 0 ? Colors.brand : Colors.glassBorder,
-              backgroundColor: onFilters > 0 || pressed ? Colors.backgroundSelected : Colors.glass,
-            })}>
-            <Body small>{onFilters === 0 ? 'Filters' : `Filters (${onFilters})`}</Body>
-          </Pressable>
-
-          {/* Each filter that is on says so, and can be taken off on its own. */}
-          {view.preset !== 'any' ? (
-            <FilterChip
-              label={view.preset === 'custom' ? describeRange(view.custom) : PRESET_LABEL[view.preset]}
-              onRemove={() => setView({ ...view, preset: 'any', custom: {} })}
-            />
-          ) : null}
-          {view.statuses.map((status) => (
-            <FilterChip
-              key={status}
-              label={status}
-              onRemove={() => setView({ ...view, statuses: view.statuses.filter((s) => s !== status) })}
-            />
-          ))}
-          {view.sources.map((source) => (
-            <FilterChip
-              key={source}
-              label={SOURCE_LABEL[source]}
-              onRemove={() => setView({ ...view, sources: view.sources.filter((s) => s !== source) })}
-            />
-          ))}
-          {view.openActions ? (
-            <FilterChip label="Has something to do" onRemove={() => setView({ ...view, openActions: false })} />
-          ) : null}
-
-          {narrowed ? (
-            <Pressable
-              testID="home-clear-filters"
-              accessibilityRole="button"
-              accessibilityLabel="Clear filters"
-              onPress={clearAll}
-              style={{ minHeight: MinTouchTarget, justifyContent: 'center', paddingHorizontal: Spacing.two }}>
-              <Body small color="link">
-                Clear filters
-              </Body>
-            </Pressable>
-          ) : null}
-        </View>
+        {/* The filters row is shared with the Search screen now (prompt 16), so the two
+            cannot drift in their wording, their spacing or which filters they offer. */}
+        <FilterBar
+          view={view}
+          onChange={setView}
+          onOpen={() => setFiltersOpen(true)}
+          onClear={clearAll}
+          testIDPrefix="home"
+        />
 
         {/* How many were found, and the two things you can do with the list, all on one line.
             Select used to sit on a line of its own, which left it floating in the middle of the
@@ -616,28 +567,3 @@ function namesOf(notes: NoteHit[]): string {
   return `${list} will be deleted.`;
 }
 
-function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      testID={`home-filter-chip-${label}`}
-      accessibilityLabel={`Remove the ${label} filter`}
-      onPress={onRemove}
-      style={({ pressed }) => ({
-        minHeight: MinTouchTarget,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: Spacing.two,
-        paddingHorizontal: Spacing.three,
-        borderRadius: Radius.pill,
-        borderWidth: 1,
-        borderColor: Colors.glassBorder,
-        backgroundColor: pressed ? Colors.backgroundSelected : Colors.glass,
-      })}>
-      <Body small>{label}</Body>
-      <Body small color="textSecondary" accessibilityElementsHidden>
-        {'✕'}
-      </Body>
-    </Pressable>
-  );
-}

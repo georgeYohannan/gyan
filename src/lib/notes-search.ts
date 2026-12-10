@@ -359,8 +359,23 @@ export function foundInSentence(matchedIn: MatchedIn[]): string {
 // refresh brings back the same view rather than a frozen one.
 
 /** Everything about the current view that belongs in the address. */
+/**
+ * Which kind of searching the Search screen is doing.
+ *
+ * 'words' finds the lines that hold the words somebody typed, which is what Search has always
+ * done. 'meaning' finds the passages that are ABOUT what they typed, blended with the ones
+ * that hold the words, so an exact name or number is still found (prompt 16).
+ *
+ * It is part of the view, and so part of the address, because it changes what comes back: a
+ * link to a search is only a link to that search if it says which search it was.
+ */
+export const SEARCH_MODES = ['words', 'meaning'] as const;
+export type SearchMode = (typeof SEARCH_MODES)[number];
+
 export type ViewState = {
   query: string;
+  /** Only the Search screen uses this. Home always finds notes by their words. */
+  mode: SearchMode;
   preset: DatePreset;
   custom: { from?: string; to?: string };
   statuses: Status[];
@@ -370,6 +385,7 @@ export type ViewState = {
 
 export const EMPTY_VIEW: ViewState = {
   query: '',
+  mode: 'words',
   preset: 'any',
   custom: {},
   statuses: [],
@@ -377,7 +393,12 @@ export const EMPTY_VIEW: ViewState = {
   openActions: false,
 };
 
-/** True when the view is the plain, unfiltered Home list. */
+/**
+ * True when the view is the plain, unfiltered list.
+ *
+ * The MODE is deliberately not counted. Switching to searching by meaning with an empty box has
+ * narrowed nothing, so lighting up "Clear filters" there would offer to undo nothing.
+ */
 export function isEmptyView(view: ViewState): boolean {
   return (
     view.query.trim() === '' &&
@@ -400,6 +421,7 @@ export function viewToParams(view: ViewState): Record<string, string> {
   const params: Record<string, string> = {};
   const query = view.query.trim();
   if (query !== '') params.q = query;
+  if (view.mode !== 'words') params.mode = view.mode;
   if (view.preset !== 'any') params.preset = view.preset;
   if (view.preset === 'custom') {
     if (view.custom.from) params.from = view.custom.from;
@@ -412,7 +434,7 @@ export function viewToParams(view: ViewState): Record<string, string> {
 }
 
 /** The same keys, every one of them, so setParams can clear the ones that have gone. */
-export const VIEW_KEYS = ['q', 'preset', 'from', 'to', 'status', 'source', 'open'] as const;
+export const VIEW_KEYS = ['q', 'mode', 'preset', 'from', 'to', 'status', 'source', 'open'] as const;
 
 function listFrom<T extends string>(raw: string | string[] | undefined, allowed: readonly T[]): T[] {
   const text = Array.isArray(raw) ? raw.join(',') : (raw ?? '');
@@ -438,6 +460,7 @@ export function viewFromParams(params: Record<string, string | string[] | undefi
   const to = first(params.to).trim();
   return {
     query: first(params.q),
+    mode: SEARCH_MODES.find((m) => m === first(params.mode)) ?? 'words',
     preset,
     custom:
       preset === 'custom'

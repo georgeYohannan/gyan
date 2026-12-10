@@ -152,19 +152,38 @@ export const HELP: Record<string, HelpEntry> = {
     id: 'search',
     title: 'Search',
     sentences: [
-      'Search looks through every line of every note you can see.',
-      'Each result is one line somebody said, with the moment it was said.',
-      'Tapping a result opens that note and jumps to that line.',
-      'Home searches whole notes. This searches the lines inside them.',
+      'Search looks through every note you can see, in one of two ways.',
+      'Words finds the lines that hold the words you type.',
+      'Meaning finds the parts of your notes that are about what you type, even in different words.',
+      'Tapping any result opens that note at that moment.',
     ],
     lists: [
       {
-        heading: 'What it can and cannot do',
+        heading: 'Which one to use',
         items: [
-          'It finds the words that were actually said or typed.',
-          'It does not yet find a topic worded differently. Asking for "cost" will not find "pricing" unless somebody said "cost".',
-          'A note still being transcribed has no words to find yet.',
-          'You only ever see lines from your own account.',
+          'Words, when you remember something that was said. It finds that phrase and nothing else.',
+          'Meaning, when you remember what a conversation was about but not how anybody put it.',
+          'Searching for "cost" by meaning reaches a meeting that only ever said "pricing".',
+          'Meaning also finds exact words, so a name or a number is never missed.',
+          'Each result shows the note, the date, the moment, and the words themselves.',
+        ],
+      },
+      {
+        heading: 'Narrowing it down',
+        items: [
+          'Filters works on both: when it happened, what state the note is in, where it came from, and whether it still has something to do.',
+          'Each filter you turn on gets a chip. Tap the chip to take that one off.',
+          'Clear filters puts everything back, including the words in the box.',
+          'The web address keeps your search, your filters and which of the two you were using, so a link opens the same thing.',
+        ],
+      },
+      {
+        heading: 'What it cannot do',
+        items: [
+          'Searching by meaning only reaches notes Gyan has read through and indexed.',
+          'A note made in the last few minutes may not be ready yet. Words still finds it straight away.',
+          'A note still being transcribed has no words to find at all, either way.',
+          'You only ever see parts of your own account\u2019s notes.',
         ],
       },
     ],
@@ -172,12 +191,22 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-390.png'),
-        alt: 'The Search screen on a phone, headed Search, with sign up typed in the box and a line saying 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
+        alt: 'The Search screen on a phone, headed Search, with Words and Meaning as two tabs and Words underlined in blue. Sign up is typed in the box and a line says 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/search-meaning-390.png'),
+        alt: 'The same screen on a phone with Meaning underlined instead, and the question what did we agree about cost typed in the box. A line says 1 passage in 1 note, and the result is from Weekly team call on Nov 18, reading Speaker 2: It still feels slow on my phone when I tap Sign up \u2014 a passage holding none of the words that were typed.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-1280.png'),
         alt: 'The same Search screen on a wide web window, with the sidebar down the left and the results laid out wider.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/search-meaning-1280.png'),
+        alt: 'Searching by meaning on a wide web window, with the Filters button and a Clear filters link under the box and the matching passage below them.',
       },
     ],
   },

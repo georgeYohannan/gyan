@@ -19,6 +19,7 @@ import {
   signIn,
   type FakeData,
 } from './fixtures/fake-api';
+import { goTo } from './fixtures/nav';
 
 const IMAGES = 'docs/help/images';
 // Each picture gets a tall enough window to show the whole thing, with no empty space below.
@@ -1063,6 +1064,22 @@ for (const w of WIDTHS) {
         await page.getByText('Pricing review').click();
         await page.getByRole('button', { name: 'Delete selected notes' }).click();
         await expect(page.getByRole('heading', { name: 'Delete 2 notes?' })).toBeVisible();
+      },
+    );
+  });
+
+  // Searching by MEANING (prompt 16). The passages it finds hold none of the words typed,
+  // which is the feature, so the picture has to show that rather than a keyword match.
+  test(`searching by meaning at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `search-meaning-${w.name}.png`,
+      { width: w.width, height: w.short },
+      async (p) => {
+        await goTo(p, 'search');
+        await p.getByTestId('search-mode-meaning').click();
+        await p.getByTestId('search-field').fill('what did we agree about cost');
+        await expect(p.getByText(/It still feels slow on my phone/)).toBeVisible();
       },
     );
   });
