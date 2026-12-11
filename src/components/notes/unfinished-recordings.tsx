@@ -13,6 +13,8 @@ import {
   MESSAGES,
   type Unfinished,
 } from '@/lib/browser-recording';
+import { discardRecording, piecesOf } from '@/lib/mic-capture';
+import { KIND_UPLOAD, MESSAGES as PHONE } from '@/lib/phone-recording';
 import { makeUploader } from '@/lib/recording-upload';
 import { formatTime } from '@/lib/transcripts';
 
@@ -34,6 +36,14 @@ import { formatTime } from '@/lib/transcripts';
  * it still works: the pieces that reached the bucket are there, and what never left the other
  * machine is simply not in the recording. That is the honest cost of the tab having closed, and
  * it is a recording missing its end rather than no recording at all.
+ *
+ * A PHONE RECORDING IS FINISHED DIFFERENTLY, AND BETTER (prompt 17). A browser recording left
+ * behind is missing whatever never got sent. A phone recording left behind is still on the phone
+ * IN FULL -- one file, in the document directory, which the system does not clear -- so finishing
+ * it cuts that file up again and sends the whole thing. Nothing is lost at all, as long as it is
+ * the same phone. On another phone, or after Gyan was reinstalled, the file is gone and only what
+ * already reached the bucket can be joined; the row says which of the two it is rather than
+ * promising one and delivering the other.
  */
 export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
   const router = useRouter();
@@ -59,11 +69,42 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
       setBusy(row.meetingId);
       setProblem(undefined);
       try {
+        const phone = row.kind === 'phone';
+        const uploader = makeUploader(
+          accountId,
+          row.meetingId,
+          undefined,
+          phone
+            ? {
+                contentType: KIND_UPLOAD.phone.contentType,
+                partExtension: KIND_UPLOAD.phone.partExtension,
+                // The length was counted while it was being recorded and is already on the row.
+                // A phone's pieces are bytes, so counting them would say nothing about it.
+                secondsFor: () => row.secondsRecorded,
+              }
+            : undefined,
+        );
+
+        // A PHONE'S WHOLE RECORDING IS STILL HERE, so it is cut up again before anything else.
+        // Pieces that already went up are not sent twice: each one goes to the same path and the
+        // uploader keeps its own set of what it has handled.
+        if (phone) {
+          const cut = await piecesOf(row.meetingId);
+          for (let i = 0; i < cut.count; i++) {
+            uploader.add((await cut.read(i)) as never, i);
+          }
+        }
+
         // Anything still on this computer goes up before the pieces are joined.
-        const uploader = makeUploader(accountId, row.meetingId);
         await uploader.resume();
-        await uploader.drain(30000);
+        await uploader.drain(phone ? 120000 : 30000);
         uploader.stop();
+
+        if (uploader.state().uploaded === 0) {
+          setBusy(undefined);
+          setProblem(phone ? PHONE.nothingLeft : MESSAGES.joinProblem);
+          return;
+        }
 
         await finishRecording(row.meetingId, 'interrupted');
         const joined = await joinRecording(row.meetingId);
@@ -72,6 +113,7 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
           setProblem(joined.message ?? MESSAGES.joinProblem);
           return;
         }
+        if (phone) await discardRecording(row.meetingId);
         setRows((was) => was.filter((r) => r.meetingId !== row.meetingId));
         router.push(`/note/${row.meetingId}`);
       } catch {
@@ -96,7 +138,8 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
           }}>
           <Body weight="semibold">{row.title}</Body>
           <Body small color="textSecondary">
-            {MESSAGES.interrupted} Gyan has {formatTime(row.secondsRecorded * 1000)} of it.
+            {row.kind === 'phone' ? PHONE.interruptedOnPhone : MESSAGES.interrupted} Gyan has{' '}
+            {formatTime(row.secondsRecorded * 1000)} of it.
           </Body>
           <View style={{ alignSelf: 'flex-start' }}>
             <Button

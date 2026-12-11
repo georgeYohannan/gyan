@@ -18,6 +18,8 @@
  * put up. A failure here means "this piece has no second home", which is worth being quieter
  * about than losing the recording outright.
  */
+import type { Piece, Sendable } from '@/lib/recording-piece';
+
 
 const DB = 'gyan-recordings';
 const STORE = 'parts';
@@ -76,7 +78,16 @@ async function withStore<T>(
 }
 
 /** Writes one piece down before it is uploaded. */
-export async function keepPart(meetingId: string, index: number, part: Blob): Promise<void> {
+export async function keepPart(
+  meetingId: string,
+  index: number,
+  part: Piece,
+  // Accepted and ignored. A browser piece carries its own container in its bytes, and the path
+  // it goes to is decided by the uploader, not here. The argument exists so this file and
+  // recording-store.ts (where it matters) have the one signature the uploader calls.
+  _ext: string = '.webm',
+): Promise<void> {
+  if (!(part instanceof Blob)) return;
   await withStore(
     'readwrite',
     (store) => store.put({ key: keyFor(meetingId, index), meetingId, index, part }),
@@ -95,7 +106,7 @@ export async function forgetPart(meetingId: string, index: number): Promise<void
  * Read on the way back in as well as during a recording: a tab that closed mid-upload leaves
  * pieces here, and sending them is what makes finishing an interrupted recording work.
  */
-export async function waitingParts(meetingId: string): Promise<{ index: number; part: Blob }[]> {
+export async function waitingParts(meetingId: string): Promise<{ index: number; part: Sendable }[]> {
   const rows = await withStore<{ meetingId: string; index: number; part: Blob }[]>(
     'readonly',
     (store) => store.index('byMeeting').getAll(meetingId),

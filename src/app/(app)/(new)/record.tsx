@@ -1,0 +1,615 @@
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
+
+import { LevelMeter, RecordingTime } from '@/components/notes/level-meter';
+import { BackLink } from '@/components/ui/back-link';
+import { Body } from '@/components/ui/body';
+import { Button } from '@/components/ui/button';
+import { GlassPanel } from '@/components/ui/glass-panel';
+import { Heading } from '@/components/ui/heading';
+import { Screen } from '@/components/ui/screen';
+import { Section } from '@/components/ui/section';
+import { TextField } from '@/components/ui/text-field';
+import { TickBox } from '@/components/ui/tick-box';
+import { Colors, MinTouchTarget, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
+import {
+  BOT_CONSENT_STATUS,
+  PHONE_CONSENT_LINES,
+  PHONE_CONSENT_REMINDER,
+  PHONE_CONSENT_TICK,
+  PHONE_CONSENT_TITLE,
+  PHONE_CONSENT_VERSION,
+  phoneConsentFingerprint,
+} from '@/content/bot-consent';
+import {
+  failRecording,
+  finishRecording,
+  joinRecording,
+  limitState,
+  limitStopped,
+  limitWarning,
+  MESSAGES as SHARED,
+  savedSoFar,
+  startRecording,
+} from '@/lib/browser-recording';
+import { agreeTo, hasAgreedTo } from '@/lib/consent';
+import {
+  askForMicrophone,
+  canRecord,
+  freeSpace,
+  unavailableReason,
+  useMicRecorder,
+  type MicRecorder,
+} from '@/lib/mic-capture';
+// The one existing way to ask how long a note may be, from the bot round. Reused rather than
+// added again: it reads plans.max_meeting_minutes through the same database function.
+import { getMeetingMinutesAllowed } from '@/lib/meeting-bot';
+import { getUsage, isLimitReached, type Usage } from '@/lib/notes';
+import {
+  effectiveMaxMinutes,
+  estimatedBytes,
+  MESSAGES,
+  QUIET_AFTER_MS,
+  sentSoFar,
+  spaceProblem,
+} from '@/lib/phone-recording';
+import { makeUploader, type UploadState, type Uploader } from '@/lib/recording-upload';
+import { formatTime } from '@/lib/transcripts';
+
+/**
+ * Record: the people in the room with you, on this device's own microphone.
+ *
+ * WHAT THE SPEC ASKED FOR, SINCE WEEK ONE: "Big record button, timer, pause, and stop. The
+ * recording saves and processes like an upload." The last clause is the important one -- from the
+ * moment the file is in the bucket this is an ordinary note, and nothing downstream knows this
+ * screen exists.
+ *
+ * ONE SCREEN, TWO KINDS OF MACHINE, ONE BRANCH. A browser hands over a piece of audio every five
+ * seconds and they go up while the conversation is happening. A phone hands over nothing until it
+ * stops, and then one whole file, which is cut up and sent afterwards. That is `recorder.kind`,
+ * and it is the only thing on this screen that knows which machine it is on. Everything else --
+ * the consent, the timer, the meter, the limit, the retrying, the note -- is the same code.
+ *
+ * HOW IT IS BUILT, AND WHY IT IS NOT A WIZARD. The same reasoning as Record meeting: four things
+ * happen here and only one of them matters at any moment, and while recording the person is in a
+ * conversation -- they glance at this screen, they do not read it. So each stage stands down once
+ * it is done, and the recording stage is almost empty on purpose.
+ *
+ * COLOUR MEANS ONE THING EACH. Blue is sound arriving (the meter's lit segments). Green is
+ * "heard". The record orange is kept for the single idea that recording is happening now -- the
+ * dot beside the timer, the Record button and Stop -- so orange here never means anything else.
+ *
+ * THE ORDER IS THE SAFEGUARD, AND IT IS PHYSICAL RATHER THAN ADVISORY. On somebody's first ever
+ * recording the Record button does not exist until the box is ticked. Not greyed out: absent.
+ *
+ * WHAT IS DELIBERATELY NOT HERE: the three-second listen that Record meeting does before it
+ * starts the timer. There, a silent tab is the commonest failure and three seconds costs nothing
+ * because the call is already running without Gyan. Here the conversation is in the room and
+ * those three seconds are real words nobody gets back, so recording starts at once and the meter
+ * is live. If nothing is heard for ten seconds the screen says so, quietly, and never blocks.
+ */
+type Stage =
+  | { name: 'before' }
+  | { name: 'recording'; paused: boolean }
+  | { name: 'sending'; message: string }
+  | { name: 'failed'; message: string };
+
+export default function RecordScreen() {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  // A primary button is full width on a phone and the width of its words on a page. Without this
+  // "Record" is a 768 point glowing bar at 1280 (docs/decisions.md, 2026-11-25).
+  const wide = width >= WideBreakpoint;
+
+  const recorder: MicRecorder = useMicRecorder();
+
+  const [usage, setUsage] = useState<Usage>();
+  const [planMinutes, setPlanMinutes] = useState<number | undefined>(undefined);
+  /** undefined while we do not yet know whether this person has ever confirmed. */
+  const [agreed, setAgreed] = useState<boolean | undefined>(undefined);
+  const [confirmed, setConfirmed] = useState(false);
+  const [title, setTitle] = useState('');
+  const [stage, setStage] = useState<Stage>({ name: 'before' });
+  const [level, setLevel] = useState(0);
+  const [heard, setHeard] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [upload, setUpload] = useState<UploadState>({ uploaded: 0, waiting: 0, struggling: false });
+  const [pieceCount, setPieceCount] = useState(0);
+  const [warning, setWarning] = useState<string>();
+  const [quiet, setQuiet] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  const uploader = useRef<Uploader | undefined>(undefined);
+  const meetingId = useRef<string | undefined>(undefined);
+  const maxMinutes = useRef<number | undefined>(undefined);
+  /**
+   * Whether the recording has already been wrapped up.
+   *
+   * FIVE THINGS CAN END A RECORDING here and two of them can happen at once: Stop, the screen's
+   * clock reaching the plan's limit, the OS stopping at the same limit a moment apart, the
+   * database saying so when a piece lands, and a phone call. Without this guard a second run
+   * would join the pieces again -- and the second join finds none, because the first tidied them
+   * away, so it would report "Gyan did not get any sound" over a note that is perfectly fine.
+   */
+  const wrappingUp = useRef(false);
+  /** Set when the person presses Pause, so an interruption is not mistaken for one. */
+  const pausedOnPurpose = useRef(false);
+  const quietSince = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    getUsage().then(setUsage, () => undefined);
+    getMeetingMinutesAllowed().then(setPlanMinutes, () => undefined);
+    hasAgreedTo(PHONE_CONSENT_VERSION).then(setAgreed, () => setAgreed(false));
+  }, []);
+
+  // Everything let go on the way out: the microphone light goes out and the retry loop stops.
+  // Without this, leaving the screen mid-recording would keep both running.
+  useEffect(
+    () => () => {
+      recorder.release();
+      uploader.current?.stop();
+    },
+    [recorder],
+  );
+
+  const limitReached = !!usage && isLimitReached(usage.used, usage.limit);
+  /** The full confirmation is only for somebody who has never given it. */
+  const needsConsent = agreed === false;
+  const mayRecord = !needsConsent || confirmed;
+
+  /** Stops everything, writes up what there is, and sends the person to the note. */
+  const wrapUp = useCallback(
+    async (reason: 'stopped' | 'limit' | 'interrupted', message: string) => {
+      const id = meetingId.current;
+      if (!id || wrappingUp.current) return;
+      wrappingUp.current = true;
+      setStage({ name: 'sending', message });
+
+      const { seconds } = await recorder.stop().catch(() => ({ seconds: elapsed }));
+
+      // ------------------------------------------------------------------------------------
+      // THE ONE BRANCH ON WHICH MACHINE THIS IS.
+      //
+      // 'live' (a browser): the pieces have been going up all along, so there is nothing to cut
+      // and the only thing left is to let the last few land.
+      //
+      // 'file' (a phone): the recorder has just closed one file, and until this moment not a
+      // byte has left the phone. The file is cut into pieces here and each is written to the
+      // phone's own storage before it is uploaded, so the rule holds -- a piece is never only in
+      // a variable -- and a dropped connection costs a retry rather than the recording.
+      // ------------------------------------------------------------------------------------
+      if (recorder.kind === 'file') {
+        setStage({ name: 'sending', message: MESSAGES.keptOnPhone });
+        try {
+          const cut = await recorder.pieces();
+          setPieceCount(cut.count);
+          for (let i = 0; i < cut.count; i++) {
+            uploader.current?.add((await cut.read(i)) as never, i);
+          }
+        } catch {
+          // The recording is still on the phone and Home offers to finish it, which is a better
+          // place to try again from than a screen somebody is about to leave.
+          setStage({ name: 'failed', message: SHARED.joinProblem });
+          return;
+        }
+      }
+
+      // Everything waiting goes up before the pieces are joined. A phone recording's pieces are
+      // bigger than a browser's and there may be a dozen of them, so this waits longer than the
+      // browser screen's thirty seconds -- and if it is still not done, the pieces and the
+      // recording both stay where they are and Home offers to finish it.
+      setStage({ name: 'sending', message: MESSAGES.keptOnPhone });
+      await uploader.current?.drain(recorder.kind === 'file' ? 120000 : 30000);
+      uploader.current?.stop();
+
+      if ((uploader.current?.state().uploaded ?? 0) === 0) {
+        await failRecording(id, SHARED.nothingRecorded);
+        setStage({ name: 'failed', message: SHARED.nothingRecorded });
+        return;
+      }
+
+      setStage({ name: 'sending', message: SHARED.joining });
+      try {
+        await finishRecording(id, reason);
+      } catch {
+        // The pieces are safe; only the hand-over failed. Home can finish it.
+        setStage({ name: 'failed', message: SHARED.joinProblem });
+        return;
+      }
+      const joined = await joinRecording(id);
+      if (!joined.ok) {
+        setStage({ name: 'failed', message: joined.message ?? SHARED.joinProblem });
+        return;
+      }
+      // Safe on the server now, so the copy on the phone has done its job.
+      await recorder.discard().catch(() => undefined);
+      router.replace(`/note/${id}`);
+    },
+    [elapsed, recorder, router],
+  );
+
+  /** The timer, the meter, the quiet warning and the limit, all on one beat. */
+  useEffect(() => {
+    if (stage.name !== 'recording') return;
+    const tick = setInterval(() => {
+      const seconds = recorder.seconds();
+      setElapsed(seconds);
+      const now = recorder.level();
+      setLevel(now);
+      const anything = recorder.heard();
+      setHeard(anything);
+
+      // Said quietly, after ten seconds, and never a reason to stop. A recording of a quiet
+      // room is still a recording, and refusing to make one because nothing has been said yet
+      // would be the screen second-guessing the person holding the phone.
+      if (stage.paused) {
+        quietSince.current = undefined;
+        setQuiet(false);
+      } else if (anything) {
+        quietSince.current = undefined;
+        setQuiet(false);
+      } else {
+        quietSince.current = quietSince.current ?? Date.now();
+        setQuiet(Date.now() - quietSince.current > QUIET_AFTER_MS);
+      }
+
+      // The system took the microphone away -- a phone call, usually. Not a failure: what was
+      // recorded is safe, and saying so is better than a timer that silently stopped moving.
+      if (!stage.paused && !pausedOnPurpose.current && recorder.interrupted()) {
+        clearInterval(tick);
+        void wrapUp('interrupted', MESSAGES.interruptedByCall);
+        return;
+      }
+
+      const allowed = maxMinutes.current;
+      const where = limitState(seconds, allowed);
+      if (allowed && where === 'warn') setWarning(limitWarning(seconds, allowed));
+      if (allowed && where === 'over') {
+        clearInterval(tick);
+        void wrapUp('limit', limitStopped(allowed));
+      }
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [recorder, stage, wrapUp]);
+
+  /**
+   * Asks the browser to put up its "leave site?" box before the page is closed mid-recording.
+   *
+   * Web only, and it can only ask: the words are the browser's own and no page may change them.
+   * The sentence that IS true is printed on the screen instead.
+   */
+  useEffect(() => {
+    if (Platform.OS !== 'web' || stage.name !== 'recording') return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [stage.name]);
+
+  async function start() {
+    if (!usage || starting || !mayRecord) return;
+    setStarting(true);
+    setWarning(undefined);
+    setQuiet(false);
+    quietSince.current = undefined;
+
+    try {
+      // 1. THE CONFIRMATION IS WRITTEN DOWN BEFORE THE MICROPHONE IS EVEN ASKED FOR, and a
+      //    failure to write it stops the recording. A first recording with no record behind it
+      //    is the one outcome this feature must not have.
+      if (needsConsent) {
+        await agreeTo(PHONE_CONSENT_VERSION, phoneConsentFingerprint());
+        setAgreed(true);
+      }
+
+      // 2. The microphone.
+      const permission = await askForMicrophone();
+      if (permission !== 'granted') {
+        setStarting(false);
+        setWarning(
+          permission === 'blocked'
+            ? Platform.OS === 'web'
+              ? MESSAGES.micBlockedWeb
+              : MESSAGES.micBlocked
+            : MESSAGES.micRefused,
+        );
+        return;
+      }
+
+      // 3. Room on the phone, before a second is recorded. Asked against the longest recording
+      //    this plan allows, because that is what might really happen.
+      const allowed = effectiveMaxMinutes(planMinutes);
+      const problem = spaceProblem(await freeSpace(), estimatedBytes(allowed));
+      if (problem) {
+        setStarting(false);
+        setWarning(problem);
+        return;
+      }
+
+      // 4. The note and the consent, written together -- which is also when the monthly limit is
+      //    checked, so a refusal happens before a second is recorded.
+      const made = await startRecording(usage.accountId, title.trim(), recorder.mimeType, 'phone');
+      meetingId.current = made.meetingId;
+      maxMinutes.current = made.maxMinutes;
+
+      uploader.current = makeUploader(
+        usage.accountId,
+        made.meetingId,
+        (state) => {
+          setUpload(state);
+          // THE SERVER'S OWN VERDICT ON THE LENGTH LIMIT, which outranks the clock above.
+          if (state.overLimitMinutes) void wrapUp('limit', limitStopped(state.overLimitMinutes));
+        },
+        {
+          contentType: recorder.mimeType,
+          partExtension: recorder.partExtension,
+          // A phone's pieces are two megabytes of a file that was finished before any of it went
+          // up, so the number of pieces says nothing about the length. The real recorded seconds
+          // are already known by then, and that is what the database is told.
+          secondsFor:
+            recorder.kind === 'file' ? () => recorder.seconds() : undefined,
+        },
+      );
+
+      // 5. Record. On a phone the plan's limit goes to the OS, which keeps counting when the
+      //    screen is off; in a browser the screen's own clock does it.
+      const limitSeconds = effectiveMaxMinutes(made.maxMinutes) * 60;
+      recorder.onPart = (part, index) => uploader.current?.add(part as never, index);
+      await recorder.start(limitSeconds, made.meetingId);
+
+      pausedOnPurpose.current = false;
+      wrappingUp.current = false;
+      setElapsed(0);
+      setStarting(false);
+      setStage({ name: 'recording', paused: false });
+    } catch (e) {
+      setStarting(false);
+      recorder.release();
+      const said = (e as Error)?.message ?? '';
+      setWarning(
+        said === 'consent_not_saved'
+          ? 'Gyan could not save your confirmation, so it has not started recording. Check your connection and try again.'
+          : said || MESSAGES.startProblem,
+      );
+      setStage({ name: 'before' });
+    }
+  }
+
+  async function pause() {
+    pausedOnPurpose.current = true;
+    await recorder.pause().catch(() => undefined);
+    setStage({ name: 'recording', paused: true });
+  }
+
+  async function resume() {
+    await recorder.resume().catch(() => undefined);
+    pausedOnPurpose.current = false;
+    setStage({ name: 'recording', paused: false });
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Not available here. Safari's recorder writes a container that cannot be cut into pieces, so
+  // this is a statement of fact rather than a failure. A phone never reaches it.
+  // -------------------------------------------------------------------------------------------
+  if (!canRecord) {
+    return (
+      <Screen testID="record-screen">
+        <BackLink label="New note" href="/new-note" helpId="record" />
+        <Heading level={1}>Record</Heading>
+        <GlassPanel style={{ gap: Spacing.three }} testID="record-unavailable">
+          <Body>{unavailableReason === 'browser' ? MESSAGES.needsAnotherBrowser : MESSAGES.startProblem}</Body>
+          <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
+            <Button label="Back to New note" variant="secondary" onPress={() => router.replace('/new-note')} />
+          </View>
+        </GlassPanel>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen testID="record-screen">
+      <BackLink label="New note" href="/new-note" helpId="record" />
+      <View style={{ gap: Spacing.two }}>
+        <Heading level={1}>Record</Heading>
+        <Body color="textSecondary">
+          Gyan records the people in the room with you and writes up what was said.
+        </Body>
+      </View>
+
+      {limitReached ? (
+        <Body color="danger" accessibilityRole="alert" testID="record-limit">
+          {SHARED.limitReachedMonth}
+        </Body>
+      ) : null}
+
+      {/* ----------------------------------------------------------------------------------- */}
+      {/* Before. On a first recording the confirmation comes first and the button does not    */}
+      {/* exist until it is ticked. Afterwards, the one-line reminder, every single time.      */}
+      {/* ----------------------------------------------------------------------------------- */}
+      {stage.name === 'before' && !limitReached ? (
+        <>
+          {needsConsent ? (
+            <Section title={PHONE_CONSENT_TITLE}>
+              {/* Four lines rather than a list: the first three are facts about what will
+                  happen, the last is the thing being confirmed. Nothing here is in an order. */}
+              <View style={{ gap: Spacing.three }}>
+                {PHONE_CONSENT_LINES.map((line) => (
+                  <Body key={line}>{line}</Body>
+                ))}
+              </View>
+
+              {/* The whole row is the target, not the 24 point square. */}
+              <Pressable
+                testID="record-consent"
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: confirmed }}
+                accessibilityLabel={PHONE_CONSENT_TICK}
+                onPress={() => setConfirmed((was) => !was)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: Spacing.three,
+                  minHeight: MinTouchTarget,
+                }}>
+                <TickBox checked={confirmed} nudgeDown />
+                <View style={{ flex: 1 }}>
+                  <Body>{PHONE_CONSENT_TICK}</Body>
+                </View>
+              </Pressable>
+
+              {/* Said on the screen, not only in a file, so anybody testing it can see at a
+                  glance that these words are not signed off. */}
+              <Body small color="textSecondary">
+                {BOT_CONSENT_STATUS} wording: a lawyer has not checked these words yet.
+              </Body>
+            </Section>
+          ) : null}
+
+          {mayRecord ? (
+            <Section title="This note">
+              <TextField
+                testID="record-title"
+                label="Title (optional)"
+                value={title}
+                onChangeText={setTitle}
+                editable={!starting}
+              />
+              {/* THE REMINDER, EVERY TIME. This is the half of the spec's consent promise that
+                  survives asking the long confirmation only once, and it is an instruction
+                  rather than a reassurance: the only thing that tells the other people is this
+                  person opening their mouth. */}
+              <Body testID="record-reminder">{PHONE_CONSENT_REMINDER}</Body>
+              <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
+                <Button
+                  testID="record-start"
+                  label="Record"
+                  variant="record"
+                  loading={starting}
+                  disabled={!usage || starting || agreed === undefined}
+                  onPress={start}
+                />
+              </View>
+            </Section>
+          ) : (
+            <Body small color="textSecondary" testID="record-not-ticked">
+              {MESSAGES.notTicked}
+            </Body>
+          )}
+        </>
+      ) : null}
+
+      {/* ----------------------------------------------------------------------------------- */}
+      {/* Recording. Almost empty on purpose: the person is in a conversation, not on a screen. */}
+      {/* ----------------------------------------------------------------------------------- */}
+      {stage.name === 'recording' ? (
+        <GlassPanel style={{ gap: Spacing.four }} testID="record-recording">
+          <RecordingTime label={formatTime(elapsed * 1000)} testID="record-timer" />
+
+          <LevelMeter
+            label={stage.paused ? 'Paused' : 'You and the room'}
+            level={stage.paused ? 0 : level}
+            heard={heard}
+            testID="record-level"
+          />
+
+          <View style={{ gap: Spacing.two }}>
+            <Body small color="textSecondary" testID="record-upload-state">
+              {recorder.kind === 'file'
+                ? MESSAGES.closingIsSafe
+                : upload.struggling
+                  ? SHARED.uploadRetrying
+                  : upload.waiting > 0
+                    ? SHARED.savedHere
+                    : savedSoFar(uploader.current?.secondsUploaded() ?? 0, elapsed)}
+            </Body>
+            {quiet ? (
+              <Body small color="danger" accessibilityRole="alert" testID="record-quiet">
+                {MESSAGES.quiet}
+              </Body>
+            ) : null}
+            {warning ? (
+              <Body small color="danger" accessibilityRole="alert" testID="record-warning">
+                {warning}
+              </Body>
+            ) : null}
+          </View>
+
+          <View
+            style={[
+              { flexDirection: 'row', gap: Spacing.three, flexWrap: 'wrap', flexShrink: 1 },
+              wide ? { alignSelf: 'flex-start' } : undefined,
+            ]}>
+            <Button
+              testID="record-stop"
+              label="Stop recording"
+              variant="record"
+              onPress={() => wrapUp('stopped', MESSAGES.stopped)}
+            />
+            {stage.paused ? (
+              <Button testID="record-resume" label="Resume" variant="secondary" onPress={resume} />
+            ) : (
+              <Button testID="record-pause" label="Pause" variant="secondary" onPress={pause} />
+            )}
+          </View>
+
+          {stage.paused ? (
+            <Body small color="textSecondary">
+              Paused. The timer stops while you are paused, so a pause does not count against your
+              plan&rsquo;s length limit.
+            </Body>
+          ) : null}
+        </GlassPanel>
+      ) : null}
+
+      {/* ----------------------------------------------------------------------------------- */}
+      {stage.name === 'sending' ? (
+        <GlassPanel accessibilityRole="progressbar" accessibilityLabel="Sending the recording">
+          <Body testID="record-sending">{stage.message}</Body>
+          {pieceCount > 0 ? (
+            <Body small color="textSecondary" testID="record-pieces">
+              {sentSoFar(upload.uploaded, pieceCount)}
+            </Body>
+          ) : null}
+          <View
+            style={{
+              height: 8,
+              borderRadius: Radius.pill,
+              backgroundColor: Colors.skeleton,
+              overflow: 'hidden',
+              marginTop: Spacing.three,
+            }}>
+            <View
+              style={{
+                height: 8,
+                width: pieceCount > 0 ? `${Math.min(100, Math.round((upload.uploaded / pieceCount) * 100))}%` : '35%',
+                backgroundColor: Colors.brand,
+                borderRadius: Radius.pill,
+              }}
+            />
+          </View>
+        </GlassPanel>
+      ) : null}
+
+      {stage.name === 'failed' ? (
+        <GlassPanel style={{ borderColor: Colors.dangerBorder, gap: Spacing.three }}>
+          <Body color="danger" accessibilityRole="alert" testID="record-failed">
+            {stage.message}
+          </Body>
+          <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
+            <Button label="Back to New note" variant="secondary" onPress={() => router.replace('/new-note')} />
+          </View>
+        </GlassPanel>
+      ) : null}
+
+      {/* The warning from a go that did not get started sits with the stage it belongs to. */}
+      {stage.name === 'before' && warning ? (
+        <Body color="danger" accessibilityRole="alert" testID="record-warning">
+          {warning}
+        </Body>
+      ) : null}
+    </Screen>
+  );
+}

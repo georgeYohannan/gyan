@@ -2009,3 +2009,114 @@ describe('the chunks and meaning migration (prompt 16)', () => {
     expect(t).not.toMatch(/\btruncate\b/i);
   });
 });
+
+/**
+ * PROMPT 17: recording the people in the room with you.
+ *
+ * THE HABIT THIS SECTION EXISTS FOR, written down in docs/decisions.md on 2026-12-01 after a
+ * browser recording sat at Queued for ever: "when a feature adds a source, the test is not 'does
+ * it reach the pipeline' but 'does the pipeline finish it'." The functions that decide which
+ * sources have audio keep their own lists, they are recreated by later migrations, and the NEWEST
+ * definition is the one that runs. So these read the last one rather than any one.
+ */
+describe('a phone recording can be transcribed', () => {
+  /** The body of the LAST definition of a function, which is the one the database will have. */
+  function newest(name: string): string {
+    const starts = [...sql.matchAll(new RegExp(`create (?:or replace )?function public\\.${name}\\(`, 'g'))];
+    expect(starts.length).toBeGreaterThan(0);
+    const from = starts[starts.length - 1].index ?? 0;
+    const end = sql.indexOf('$$;', from);
+    return sql.slice(from, end === -1 ? undefined : end);
+  }
+
+  test.each(['claim_transcription', 'retranscribe'])(
+    'the newest %s counts a phone recording as having audio',
+    (name) => {
+      const body = newest(name);
+      expect(body).toMatch(/not in \('upload', 'bot', 'browser', 'phone'\)/);
+    },
+  );
+
+  /**
+   * The same two functions must still accept every source they accepted before. Rewriting one of
+   * these from memory has already dropped a clause once (`spoken_language = wanted`, noted in the
+   * 2026-12-01 migration), so the list is checked whole rather than only for the new word.
+   */
+  test.each(['claim_transcription', 'retranscribe'])(
+    'the newest %s did not lose a source on the way',
+    (name) => {
+      const body = newest(name);
+      for (const source of ['upload', 'bot', 'browser', 'phone']) {
+        expect(body).toContain(`'${source}'`);
+      }
+    },
+  );
+
+  /** Pasted text is still the only source with no audio, and still the only one refused. */
+  test.each(['claim_transcription', 'retranscribe'])('the newest %s still refuses pasted text', (name) => {
+    expect(newest(name)).toMatch(/raise exception 'no_audio'/);
+  });
+
+  /** Recreating retranscribe must not have dropped what prompt 16 put in it. */
+  test('retranscribe still clears the passages a note is found by', () => {
+    const body = newest('retranscribe');
+    expect(body).toContain('delete from public.chunks');
+    expect(body).toContain('chunks_built_at = null');
+    expect(body).toContain('spoken_language = wanted');
+  });
+
+  test('the recordings table knows which kind each row is', () => {
+    expect(sql).toMatch(
+      /alter table public\.browser_recordings[\s\S]{0,200}add column if not exists kind text not null default 'browser'/,
+    );
+    expect(sql).toMatch(/check \(kind in \('browser', 'phone'\)\)/);
+  });
+
+  test('starting a recording takes the kind, and refuses one it does not know', () => {
+    const body = newest('start_browser_recording');
+    expect(body).toContain("p_kind text default 'browser'");
+    expect(body).toMatch(/not in \('browser', 'phone'\)[\s\S]{0,80}raise exception 'bad_kind'/);
+  });
+
+  /**
+   * The path rule from 2026-11-21 is the most security-sensitive thing this function does -- it
+   * was written after a review found that `<mine>/<mine>/../../<yours>/<yours>/recording.m4a`
+   * passed a prefix check. Recreating the function is exactly when it could be lost.
+   */
+  test('and it keeps every part of the path rule it had before', () => {
+    const body = newest('start_browser_recording');
+    expect(body).toContain("p_file_path ~ '(^|/)\\.{1,2}(/|$)'");
+    expect(body).toContain("p_file_path like '%//%'");
+    expect(body).toContain("p_file_path like '%\\\\%'");
+    expect(body).toContain("p_file_path like '/%'");
+    expect(body).toMatch(/raise exception 'bad_file_path'/);
+  });
+
+  test('and it still checks the monthly limit before a second is recorded', () => {
+    expect(newest('start_browser_recording')).toContain('private.assert_under_limit(p_account_id)');
+  });
+
+  test('and it still refuses a recording with no consent on it', () => {
+    expect(newest('start_browser_recording')).toMatch(/raise exception 'no_consent'/);
+  });
+
+  /**
+   * create_note is deliberately untouched (docs/decisions.md, 2026-11-30): it has the project's
+   * most security-sensitive check in it and a feature with its own door has no business editing
+   * it. So it must STILL refuse a phone recording, which is what proves the door is the door.
+   */
+  test('create_note is still not a way to make a phone recording', () => {
+    const body = newest('create_note');
+    expect(body).toMatch(/p_source not in \('upload', 'text'\)/);
+    expect(body).not.toContain("'phone'");
+  });
+
+  /** The bucket already allowed audio/*, so this round must not have widened it. */
+  test('the recordings bucket was not widened for this', () => {
+    const allows = [...sql.matchAll(/allowed_mime_types[\s\S]{0,120}?\]/g)].map((m) => m[0]);
+    for (const line of allows) {
+      expect(line).not.toContain('audio/mp4');
+      expect(line).not.toContain('*/*');
+    }
+  });
+});

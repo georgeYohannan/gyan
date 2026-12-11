@@ -16,6 +16,10 @@ import { TextField } from '@/components/ui/text-field';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { canExtractAudio, extractAudio, readDuration } from '@/lib/audio-extract';
 import { canRecordMeeting, unavailableReason } from '@/lib/browser-capture';
+import {
+  canRecord as canRecordRoom,
+  unavailableReason as roomUnavailableReason,
+} from '@/lib/mic-capture';
 import { getCalendar } from '@/lib/calendar';
 import { getBotSettings, getMeetingMinutesAllowed } from '@/lib/meeting-bot';
 import { getPlanAndUsage, type PlanAndUsage } from '@/lib/plans';
@@ -204,12 +208,26 @@ export default function NewNoteScreen() {
       {/* The four ways in come FIRST now. The meetings meter used to sit above them, which
           put a number nobody came here for between the title and the only thing to do. */}
       <Section title="How do you want to add it?">
+        {/* RECORD. Live since prompt 17, after twenty-five days of saying "Coming soon".
+            Always shown, because on a phone it always works and in a browser it is the right
+            thing to point somebody at -- Safari is the only place it cannot run, and there it
+            says which browser to use rather than disappearing, the same choice Record meeting
+            made for the same reason. */}
         <ChoiceCard
           testID="new-note-record"
           title="Record"
-          description="Record the people in the room with you, on your phone."
-          disabled
-          disabledLabel="Coming soon"
+          description="Record the people in the room with you, on this device."
+          disabled={!canRecordRoom || limitReached || !usage}
+          disabledLabel={
+            !canRecordRoom
+              ? roomUnavailableReason === 'browser'
+                ? 'Needs Chrome, Edge or Firefox'
+                : 'Not available here'
+              : limitReached
+                ? 'Limit reached'
+                : undefined
+          }
+          onPress={canRecordRoom && !limitReached ? () => router.push('/record') : undefined}
         />
         {/* RECORD MEETING. Hidden entirely on a phone, because no phone browser can capture the
             sound of another app -- showing a card that cannot ever work there would be worse

@@ -35,14 +35,40 @@ describe('<NewNoteScreen />', () => {
     mockParams = {};
   });
 
-  test('shows the 4 choices. Record and Meeting link are off with a Coming soon label', async () => {
+  /**
+   * CHANGED IN PROMPT 17. This used to assert two "Coming soon" labels, Record being one of them.
+   * Record works now, so the thing worth holding down is the opposite: it is live, it is not
+   * labelled, and it goes to its own screen.
+   */
+  test('shows the 4 choices. Record is live now; Meeting link is still off', async () => {
     await render(<NewNoteScreen />);
     expect(await screen.findByText('Meetings used this month: 1 of 5')).toBeTruthy();
-    expect(screen.getAllByText('Coming soon')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Record, Coming soon' }).props.accessibilityState.disabled).toBe(true);
+    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Record' }).props.accessibilityState.disabled).toBe(false);
     expect(screen.getByRole('button', { name: 'Meeting link, Coming soon' }).props.accessibilityState.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Upload' }).props.accessibilityState.disabled).toBe(false);
     expect(screen.getByRole('button', { name: 'Paste text' }).props.accessibilityState.disabled).toBe(false);
+  });
+
+  test('Record opens the Record screen', async () => {
+    await render(<NewNoteScreen />);
+    await screen.findByText('Meetings used this month: 1 of 5');
+    fireEvent.press(screen.getByRole('button', { name: 'Record' }));
+    expect(mockPush).toHaveBeenCalledWith('/record');
+  });
+
+  /**
+   * At the limit a recording is refused for the same reason an upload is: it counts as one
+   * meeting. Pasted text still works, because it never counts.
+   */
+  test('at the limit, Record is blocked too', async () => {
+    mockGetUsage.mockResolvedValue(usage(5, 5));
+    await render(<NewNoteScreen />);
+    await screen.findByText(/You have used all your meetings for this month/);
+    const card = screen.getByRole('button', { name: 'Record, Limit reached' });
+    expect(card.props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(card);
+    expect(mockPush).not.toHaveBeenCalledWith('/record');
   });
 
   test('at the limit, Upload is blocked with a friendly message but Paste text still works', async () => {

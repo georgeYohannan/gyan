@@ -296,7 +296,7 @@ export const HELP: Record<string, HelpEntry> = {
     title: 'New note',
     sentences: [
       'Pick how you want to add your conversation.',
-      'Upload, Paste text and Record meeting work now. Meeting link works once it has been switched on for your account. Record is still coming.',
+      'Record, Upload, Paste text and Record meeting all work now. Meeting link works once it has been switched on for your account.',
       'Record meeting only works in Chrome or Edge on a computer. It is not shown on a phone.',
       'Your files are private. Only people on your account can see them.',
     ],
@@ -320,7 +320,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'The five ways in',
         items: [
-          'Record: the people in the room with you. Still coming.',
+          'Record: the people in the room with you, on this phone or computer.',
           'Record meeting: a call open in another tab of this browser. No bot joins it.',
           'Upload: a file you already have.',
           'Paste text: a transcript or your own notes. Never counts toward your monthly limit.',
@@ -342,6 +342,88 @@ export const HELP: Record<string, HelpEntry> = {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-1280.png'),
         alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 5 choices, a line saying Meeting bot: not included on this plan, and the same meter.',
+      },
+    ],
+  },
+  record: {
+    id: 'record',
+    title: 'Record',
+    sentences: [
+      'Gyan records the people in the room with you, using this phone or computer\u2019s own microphone.',
+      'Tell everyone in the room before you start. Some US states need everyone to agree, not just you.',
+      'On a phone it keeps recording when you lock the screen or switch apps.',
+      'The recording is kept on your phone until Gyan has it, so a bad connection cannot lose it.',
+    ],
+    lists: [
+      {
+        heading: 'How to record',
+        items: [
+          'Tap New note, then Record.',
+          'The first time, read the four lines and tick the box. Gyan only asks once.',
+          'Give the note a title if you want one. You can change it later.',
+          'Tap Record. Tell the room, and put the phone where it can hear everybody.',
+          'Pause and Resume if you need a break. A pause does not count towards your length limit.',
+          'Tap Stop recording when you are done.',
+        ],
+      },
+      {
+        heading: 'How long can a recording be?',
+        items: [
+          'As long as your plan allows for one note. The Free plan allows 60 minutes.',
+          'Gyan warns you five minutes before the limit, then stops and writes up what it has.',
+          'A recording that reaches the limit is not a failure. You keep everything up to that point.',
+        ],
+      },
+      {
+        heading: 'Locking the screen',
+        items: [
+          'On a phone, recording carries on when the screen locks or you open another app.',
+          'Android shows a notice saying Recording audio, with a stop button. You cannot swipe it away while Gyan is recording, which is on purpose.',
+          'iPhone shows an orange dot at the top of the screen while the microphone is on.',
+          'In a browser, keep the tab open. Closing it stops the recording.',
+        ],
+      },
+      {
+        heading: 'If something interrupts it',
+        items: [
+          'A phone call stops the recording. Everything up to that point is safe and is written up.',
+          'If the connection drops while it is sending, Gyan keeps trying by itself.',
+          'If you close Gyan before it finishes sending, open Home and press Finish it. On a phone the whole recording is still there, so nothing is lost.',
+        ],
+      },
+      {
+        heading: 'Speaker names',
+        items: [
+          'Everybody arrives as Speaker 1, Speaker 2, and so on.',
+          'One microphone hears the whole room as one sound, so Gyan has to tell voices apart by ear.',
+          'Two people usually come out right. Three or more, or people talking over each other, often do not.',
+          'A meeting bot is better at this, because it hears each person separately.',
+        ],
+      },
+      {
+        heading: 'Where it works',
+        items: [
+          'The Gyan app on a phone. This is what it is for.',
+          'Chrome, Edge and Firefox on a computer.',
+          'Not Safari. Safari cannot make a recording Gyan can use.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-390.png'),
+        alt: 'PLACEHOLDER',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-recording-390.png'),
+        alt: 'PLACEHOLDER',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-1280.png'),
+        alt: 'PLACEHOLDER',
       },
     ],
   },
@@ -370,7 +452,7 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Chrome, Edge and other Chromium browsers on a computer.',
           'Not Safari and not Firefox. They will not give Gyan a tab\u2019s sound.',
-          'Not on a phone. A phone browser cannot capture another app\u2019s sound. Use Record for people in the room with you.',
+          'Not on a phone. A phone browser cannot capture another app\u2019s sound. Use Record for the people in the room with you.',
         ],
       },
       {

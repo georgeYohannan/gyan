@@ -15,8 +15,22 @@
  *
  * A failure to upload is not a failure to record. The queue keeps trying, the screen says the
  * pieces are safe on this computer, and recording carries on.
+ *
+ * IT SENDS TWO KINDS OF PIECE SINCE PROMPT 17, and the three things that differ between them are
+ * injected rather than written in here:
+ *
+ *   - `contentType`, because a browser piece is audio/webm and a phone piece is audio/mp4.
+ *   - `partExtension`, because the server joins by file name and must be able to tell them apart.
+ *   - `secondsFor`, because rule 2 above is only true in a browser. A browser piece IS five
+ *     seconds of audio, so the count of pieces times five is the length. A phone piece is two
+ *     megabytes of a file that was finished before any of it went up, so the number of pieces
+ *     says nothing about the length -- the real recorded seconds are already known and are passed
+ *     in. Multiplying pieces by five there would have told the database a two-megabyte piece was
+ *     five seconds long, and the plan's length limit would have been enforced against a number
+ *     with no meaning.
  */
 import { recordPart, partPath, PART_SECONDS } from '@/lib/browser-recording';
+import type { Sendable } from '@/lib/recording-piece';
 import { forgetPart, forgetRecording, keepPart, waitingParts } from '@/lib/recording-store';
 import { uploadFile } from '@/lib/upload';
 
@@ -44,8 +58,8 @@ export type UploadState = {
 };
 
 export type Uploader = {
-  /** A new piece arrived from the browser. */
-  add(part: Blob, index: number): void;
+  /** A new piece arrived from the recorder. */
+  add(part: Sendable, index: number): void;
   /** Picks up pieces left behind by a tab that closed. */
   resume(): Promise<void>;
   /** Waits until everything kept here has reached the bucket, or `ms` has passed. */
@@ -69,6 +83,12 @@ export function makeUploader(
     waiting?: typeof waitingParts;
     tell?: typeof recordPart;
     wait?: (ms: number) => Promise<void>;
+    /** What one piece is, for the store. Defaults to the browser's. */
+    contentType?: string;
+    /** The extension the pieces are filed under, so the server can join the right ones. */
+    partExtension?: string;
+    /** How many seconds of audio this many uploaded pieces represents. See the note above. */
+    secondsFor?: (uploaded: number) => number;
   } = {},
 ): Uploader {
   const upload = deps.upload ?? uploadFile;
@@ -78,8 +98,11 @@ export function makeUploader(
   const waiting = deps.waiting ?? waitingParts;
   const tell = deps.tell ?? recordPart;
   const wait = deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const contentType = deps.contentType ?? 'audio/webm';
+  const partExtension = deps.partExtension ?? '.webm';
+  const secondsFor = deps.secondsFor ?? ((done: number) => done * PART_SECONDS);
 
-  const queue: { index: number; part: Blob }[] = [];
+  const queue: { index: number; part: Sendable }[] = [];
   /**
    * Every piece number this uploader has ever accepted, queued or already sent.
    *
@@ -109,7 +132,7 @@ export function makeUploader(
       while (queue.length > 0 && !stopped) {
         const next = queue[0];
         try {
-          await upload(partPath(accountId, meetingId, next.index), next.part, 'audio/webm');
+          await upload(partPath(accountId, meetingId, next.index, partExtension), next.part, contentType);
           queue.shift();
           uploaded++;
           attempt = 0;
@@ -121,7 +144,7 @@ export function makeUploader(
           // is the part that matters. What comes back is the database's own verdict on the
           // plan's length limit, counted from real seconds of audio rather than from a clock a
           // browser is free to throttle. It is carried back rather than discarded.
-          const verdict = await tell(meetingId, uploaded, uploaded * PART_SECONDS);
+          const verdict = await tell(meetingId, uploaded, secondsFor(uploaded));
           if (typeof verdict === 'number' && verdict > 0) {
             overLimitMinutes = verdict;
             announce();
@@ -152,10 +175,19 @@ export function makeUploader(
       announce();
       // Written down first, uploaded second. The upload is deliberately not waited on, so a slow
       // connection cannot hold up the next piece arriving.
-      void keep(meetingId, index, part).then(
-        () => pump(),
-        () => pump(),
-      );
+      //
+      // A PIECE THAT IS ALREADY A FILE NEEDS NO WRITING DOWN. A browser hands over bytes in
+      // memory, and those bytes have to reach storage before anything else happens or rule 1 is
+      // broken. A phone's pieces were cut out of the recording on the phone and are files
+      // already, so writing them down again would be copying a file on top of itself.
+      if (part instanceof Blob) {
+        void keep(meetingId, index, part, partExtension).then(
+          () => pump(),
+          () => pump(),
+        );
+      } else {
+        void pump();
+      }
     },
 
     async resume() {
@@ -188,6 +220,6 @@ export function makeUploader(
     },
 
     state,
-    secondsUploaded: () => uploaded * PART_SECONDS,
+    secondsUploaded: () => secondsFor(uploaded),
   };
 }

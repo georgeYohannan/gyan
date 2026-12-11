@@ -7,6 +7,13 @@
  * `src/lib/browser-capture.web.ts`, with a stub beside it for phones, which is the same shape
  * `audio-extract.ts` / `.web.ts` already uses.
  *
+ * IT NOW SERVES TWO KINDS OF RECORDING, NOT ONE (prompt 17). Recording the people in the room
+ * with you, on a phone's own microphone, goes through the same four doors: a note and a consent
+ * written together, a count of the pieces as they land, a finish, and a server-side join. Only
+ * `kind` differs. The things that are genuinely different about a phone -- the audio settings, the
+ * decibel arithmetic, its own words -- are in `src/lib/phone-recording.ts`, and the microphone
+ * itself is in `src/lib/mic-capture.ts` / `.web.ts`.
+ *
  * NOTHING IN HERE IS A LIMIT. How long a recording may be comes out of `plans.max_meeting_minutes`
  * and is handed back by the database when a recording starts. The monthly meeting count is checked
  * by the database before a second is recorded. There is no number in this file that a plan decides.
@@ -14,8 +21,26 @@
 import {
   BROWSER_CONSENT_VERSION,
   browserConsentFingerprint,
+  PHONE_CONSENT_VERSION,
+  phoneConsentFingerprint,
 } from '@/content/bot-consent';
+import { PHONE_FILE_NAME, PHONE_PART_EXTENSION } from '@/lib/phone-recording';
 import { getSupabase } from '@/lib/supabase';
+
+/**
+ * Which kind of recording a row is. It is the note's `source` too, so there is one word for it
+ * rather than two that could disagree.
+ */
+export type RecordingKind = 'browser' | 'phone';
+
+/** The container each kind's pieces and finished file use. */
+export function partExtensionFor(kind: RecordingKind): string {
+  return kind === 'phone' ? PHONE_PART_EXTENSION : '.webm';
+}
+
+export function fileNameFor(kind: RecordingKind): string {
+  return kind === 'phone' ? PHONE_FILE_NAME : 'meeting.webm';
+}
 
 /**
  * How loud counts as "something is arriving".
@@ -207,22 +232,37 @@ export function limitStopped(maxMinutes: number): string {
  * Padded to six digits so the pieces sort in the order they were made when the server lists them.
  * The server joins them in that order, and a recording is only as good as that order being right.
  */
-export function partPath(accountId: string, meetingId: string, index: number): string {
-  return `${accountId}/${meetingId}/parts/${String(index).padStart(6, '0')}.webm`;
+export function partPath(
+  accountId: string,
+  meetingId: string,
+  index: number,
+  ext: string = '.webm',
+): string {
+  return `${accountId}/${meetingId}/parts/${String(index).padStart(6, '0')}${ext}`;
 }
 
 /** Where the joined recording ends up. The server writes this, not the app. */
-export function recordingPath(accountId: string, meetingId: string): string {
-  return `${accountId}/${meetingId}/meeting.webm`;
+export function recordingPath(
+  accountId: string,
+  meetingId: string,
+  fileName: string = 'meeting.webm',
+): string {
+  return `${accountId}/${meetingId}/${fileName}`;
 }
 
-/** A note being recorded right now, or one left behind by a tab that closed. */
+/** A note being recorded right now, or one left behind by a tab or an app that closed. */
 export type Unfinished = {
   meetingId: string;
   title: string;
   partsUploaded: number;
   secondsRecorded: number;
   startedAt: string;
+  /**
+   * Which kind it is, because finishing one is not the same work as finishing the other: a
+   * browser recording's pieces are waiting in the browser's own storage, and a phone recording's
+   * are read out of the one file still sitting on the phone.
+   */
+  kind: RecordingKind;
 };
 
 /**
@@ -237,16 +277,25 @@ export async function startRecording(
   accountId: string,
   title: string,
   mimeType: string,
+  kind: RecordingKind = 'browser',
 ): Promise<{ meetingId: string; maxMinutes?: number }> {
   const meetingId = newId();
+  // Each kind sends its OWN consent version and its own fingerprint, which is the whole reason
+  // `bot-consent.ts` keeps a separate fingerprint function per set: a lawyer rewording the browser
+  // lines must not invalidate a confirmation somebody gave for recording a room.
+  const consent =
+    kind === 'phone'
+      ? { version: PHONE_CONSENT_VERSION, hash: phoneConsentFingerprint() }
+      : { version: BROWSER_CONSENT_VERSION, hash: browserConsentFingerprint() };
   const { data, error } = await getSupabase().rpc('start_browser_recording', {
     p_meeting_id: meetingId,
     p_account_id: accountId,
-    p_file_path: recordingPath(accountId, meetingId),
+    p_file_path: recordingPath(accountId, meetingId, fileNameFor(kind)),
     p_title: title,
-    p_consent_version: BROWSER_CONSENT_VERSION,
-    p_consent_hash: browserConsentFingerprint(),
+    p_consent_version: consent.version,
+    p_consent_hash: consent.hash,
     p_mime: mimeType,
+    p_kind: kind,
   });
   if (error) {
     const said = error.message ?? '';
@@ -321,7 +370,7 @@ export async function joinRecording(meetingId: string): Promise<{ ok: boolean; m
 export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
   const { data, error } = await getSupabase()
     .from('browser_recordings')
-    .select('meeting_id, parts_uploaded, seconds_recorded, created_at, meetings(title, status)')
+    .select('meeting_id, kind, parts_uploaded, seconds_recorded, created_at, meetings(title, status)')
     .eq('account_id', accountId)
     .is('finished_at', null)
     .order('created_at', { ascending: false })
@@ -340,6 +389,9 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
         secondsRecorded: typeof r.seconds_recorded === 'number' ? r.seconds_recorded : 0,
         startedAt: typeof r.created_at === 'string' ? r.created_at : '',
         status: typeof note?.status === 'string' ? note.status : '',
+        // A row written before prompt 17 has no kind, and a missing one means browser -- the
+        // same default the column itself carries, so an old row reads the same either way.
+        kind: (r.kind === 'phone' ? 'phone' : 'browser') as RecordingKind,
       };
     })
     // Only the ones with something worth joining, and only the ones still at Recording. A row
@@ -352,6 +404,7 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
       partsUploaded: row.partsUploaded,
       secondsRecorded: row.secondsRecorded,
       startedAt: row.startedAt,
+      kind: row.kind,
     }));
 }
 
