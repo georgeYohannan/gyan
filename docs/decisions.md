@@ -427,3 +427,145 @@
   poll faster. It does not come out of anybody's bot hours either: `bot_recording_ready` bills
   `recording_seconds`, which is time the bot spent recording, and the bot has already left.
 
+- 2026-12-10: **The mind map is drawn when somebody asks for it, not for every note.** `docs/data-model.md`
+  step 3 had said since the first week that Claude writes the map alongside the summary. Building it
+  made the cost real: a map of a one-hour meeting is about 3 cents of Claude, roughly the same again as
+  its summary, and most notes are never opened as a map at all. The founder chose on-demand on
+  2026-12-09. So the Mind map tab has a real empty state with a **Draw the map** button that says what
+  pressing it will do before any money is spent, the map is saved once and then free to reopen, and
+  `docs/data-model.md` step 3 was corrected rather than left saying something the code does not do. The
+  alternative, drawing one with every note, buys instant maps for roughly double the AI cost of Gyan.
+- 2026-12-10: **A map that fails leaves the note alone.** This is the one place the mind map's three
+  database functions differ in shape from the summary's, which they otherwise copy. `fail_summary` sets
+  the note to Failed and writes an error onto it, because there the summary IS the note. `fail_mind_map`
+  lets the lock go and does nothing else: a note whose map could not be drawn still has its summary, its
+  transcript, its to-dos and its chat, and telling somebody their note failed because a picture of it
+  did would be false. Drawing a map also never changes the note's status at all, so a Ready note stays
+  Ready and Home does not start polling it every three seconds because somebody opened a tab. Both are
+  held down by live database checks rather than by habit.
+- 2026-12-10: **One map per note per language, and a map is written rather than translated.** `mind_maps`
+  has always had a `language` column; a unique index on (meeting_id, language) is what makes Draw it
+  again replace a map instead of piling a second one beside it. A teammate who reads Hindi gets a Hindi
+  map drawn for them rather than an English one put through the translator -- the labels are one to five
+  words each, so translating would cost about the same as writing and would be a worse map. That is why
+  the More menu's Translate row is off on this tab, with its own reason, different from the Chat tab's.
+- 2026-12-10: **The map is drawn with plain views, not `react-native-svg`.** Elbows between boxes are
+  three thin `View`s each. Adding SVG would mean a native module, which means rebuilding both phone apps
+  and browser scripts that cannot drive what it draws -- the same reasoning that made the date range
+  calendar hand-built (2026-11-21) and the export zip hand-written (2026-11-21). Views also give touch
+  targets and screen-reader labels for free, which a drawing surface does not.
+- 2026-12-10: **Left to right, not radiating from a centre.** Every other mind map product draws coloured
+  branches fanning out from a middle. Labels are words, words are wide, and a phone is 390 points across:
+  a radial map at that width either overlaps itself or turns its labels on their side. Rows down the page
+  also give a screen reader an order that means something -- the order things came up in the meeting,
+  which is said once under the map rather than repeated as a time inside all forty boxes.
+- 2026-12-10: **Depth is shown by weight, not by a card.** Three levels get three surfaces: the main
+  topic in heavier type, a branch as glass with a 2 point brand-blue left edge (the device a highlighted
+  transcript line already uses), a leaf as quiet text on a hairline. Drawing all three as identical
+  rounded glass cards was the easy thing and would have thrown away the one piece of information the map
+  exists to carry. The **number of hidden branches** sits in the disc rather than a plus sign, because a
+  number says whether opening it is worth the tap.
+- 2026-12-10: **A map opens fitted to its window, and will not shrink below 75%.** A three-level map is
+  about 670 points wide against a phone's 340, so opening at full size shows the main topic and half of
+  one branch. Fitting it means 50%, and at 50% a 14 point label is 7 points, which is looking at a
+  diagram of some words rather than reading them. So it fits as far as 75% and then stops, and the rest
+  is dragged into view. Scaling is from the **top left**, not the middle: about the centre, a map wider
+  than its window slides sideways as it shrinks and pushes the main topic off the left edge. That was
+  visible in the first help screenshot and in nothing else.
+- 2026-12-10: **Zoom has buttons, not only a pinch.** A map that can only be zoomed by pinching cannot be
+  zoomed with a mouse, by somebody who cannot pinch, or by a browser script. The percentage is shown
+  beside them, which is information (you know how far out you are) and is also what lets a test assert
+  that zooming did something.
+- 2026-12-10: **`TabBar` was missing `flexShrink: 1`, and four tabs found it.** A wrapping row inside
+  another row keeps its full content width and pushes the whole page sideways, because wrapping never
+  gets a chance to happen. It is the identical one-line fix the note page's pill row needed on
+  2026-11-19 and it was invisible with three tabs, which fit. The Mind map tab made four, and a browser
+  script measured 9 points of sideways scroll on a 390 point phone. The spacing went with it: 16 points
+  between tabs and 4 either side measures 327 against 358 available, where the old spacing measured 399.
+  Found by a script and a screenshot, not by reading the code.
+- 2026-12-10: **`summarize` only knew 16 of Gyan's 25 languages, since 2026-11-30.** Found while giving
+  the mind map its own copy of that list. Gyan grew from 16 languages to 25 on 2026-11-30 -- nine of them
+  Indian languages, added because a Malayalam meeting came back as English nonsense -- and the copy
+  inside the summarize function was not part of that change. `languageName('ml')` handed back `'ml'`, so
+  the summary prompt for a Malayalam note said **"Write all text in ml."** rather than naming the
+  language. Both lists are fixed and both are now exported, so `__tests__/languages-test.ts` holds all
+  six copies to the app's own list instead of four of them.
+- 2026-12-10: **The embedding model is OpenAI `text-embedding-3-large`, asked for 1024 of its 3072
+  numbers, and it was chosen on privacy rather than on price.** Four were compared by reading each
+  vendor's own pages on the day. OpenAI says plainly that it does not train on API data by
+  default, keeps inputs 30 days at most, offers zero data retention and will sign a BAA. **Voyage
+  was cheaper — free at Gyan's size — and claims better quality on other languages, and was turned
+  down**: its FAQ describes an opt-out from "Voyage storing and using their data for future model
+  training", which is the same shape Deepgram's default had when that was found on 2026-11-21, and
+  its terms of service and security pages both returned 404, so the BAA question could not be
+  answered at all. Gemini's free tier trains on your data and its paid tier publishes no retention
+  figure. **Cost decided nothing**: about a sixth of a cent per hour-long meeting, against 31 cents
+  for Deepgram and 4 to 6 cents for the Claude summary on that same hour. 1024 numbers rather than
+  3072 because Postgres indexes a `vector` of up to 2,000 directly and above that needs a
+  `halfvec` cast in the index for ever, and because 4 KB a passage against a 500 MB free database
+  is about 3,000 hour-long meetings of room. What asking for fewer costs in quality is not
+  something OpenAI publishes, and **no vendor publishes anything at all about Malayalam, Tamil or
+  the other Indian languages Gyan offers** — that is written down as a thing to measure rather than
+  a thing to claim, and the checklist asks the founder to try one.
+- 2026-12-10: **Searching by meaning is a second mode on the Search tab, not a sixth screen.** The
+  founder chose it over one blended box and over a separate screen. A separate screen would have
+  been the least risky and is the kind of thing people find confusing — two places that search the
+  same notes differently. One blended box would have been simplest to use and takes away a
+  guarantee somebody hunting an exact phrase is owed: that only exact matches come back. Two tabs
+  say which kind of searching is happening, and **which one you were in is part of the address**,
+  beside the search and the filters, because a link to a search is only a link to that search if
+  it says which search it was.
+- 2026-12-10: **The filters row is one component shared by Home and Search, not two copies.** It
+  was written inside Home, which was right while Home was the only screen with filters. A copy
+  would have been free to drift in its wording, its spacing or which filters it offers, and nobody
+  would have noticed until somebody filtered on one screen and got different results on the other.
+  Extracting it found a real bug on the way: `filterCount` takes resolved filters, and a
+  `ViewState` fits that type well enough for the compiler while having no `from` at all, so
+  passing the view straight in counted every date filter as no filter. It type-checked and it was
+  wrong, which is the worst combination.
+- 2026-12-10: **Ask finds passages by meaning blended with words, and falls back to the old
+  keyword search rather than failing.** An account with nothing indexed yet — which is every
+  account between deploying this and running the backfill, and any note made in the last few
+  minutes — gets exactly what Ask did before: the best four whole notes by keyword. Ask must never
+  get worse because something new was added behind it, and the fallback has its own test. Trimming
+  to fit now drops the lowest-ranked **passage**, whole, where before it dropped a whole note —
+  which cost a whole meeting to save a few hundred words.
+- 2026-12-10: **The two searches are blended by Reciprocal Rank Fusion, not by one score.** A
+  cosine distance and a `ts_rank` are not on the same scale and never will be, so adding or
+  weighting them means tuning two numbers that mean different things against each other. Ranking
+  each list and adding `1/(50 + rank)` from each needs no tuning at all. It is the shape
+  Supabase's own hybrid search guide uses.
+- 2026-12-10: **`find_chunks` and `find_ask_chunks` are `security invoker`**, like `find_notes`
+  and for the reason written down on 2026-11-21: the caller's own Row Level Security is what keeps
+  accounts apart, which is stronger than a check the function makes, because it cannot be edited
+  later into seeing more than the person can. Both also check `is_account_member` out loud, which
+  keeps the house argument that the database decides.
+- 2026-12-10: **Every pgvector type and operator is written out in full.** With `set search_path =
+  ''` pinned on every function here, an unqualified `<=>` does not resolve — and it fails when
+  somebody searches, not when the migration is applied. So the column is
+  `extensions.vector(1024)`, the index is `extensions.vector_cosine_ops`, and the comparison is
+  `OPERATOR(extensions.<=>)`. A test reads the migration with its comments stripped and fails on
+  a single bare operator.
+- 2026-12-10: **A search over-fetches and asks pgvector to keep looking.** An index scan finds the
+  nearest N rows and the filters are applied afterwards, so a search of one account on a table
+  holding every account's passages can come back with fewer rows than it asked for — pgvector's
+  own documentation warns about exactly this shape, and Row Level Security is exactly this shape.
+  Both halves of the blend fetch four times what is wanted, and `hnsw.iterative_scan` is
+  **attempted and not insisted upon**: it needs pgvector 0.8 or later and an older version on the
+  hosted project would otherwise make every search throw.
+- 2026-12-10: **`npm run check:db` runs on `pgvector/pgvector:pg17` now, not `postgres:17-alpine`.**
+  A stock Postgres image does not ship the extension, so with the old image the first migration
+  fails and not one of the 219 checks runs. Same Postgres 17, built by the pgvector project.
+- 2026-12-10: **`chunks.first_segment_id` is text, not a uuid.** It holds the line a passage
+  starts at, which is what opens a note at a moment — and a pasted-text note has no transcript
+  lines at all, only paragraphs with made-up ids like `p1`. A uuid column would have quietly
+  excluded every pasted note from being opened in the right place, with nothing failing anywhere.
+- 2026-12-10: **The embedding model and its size live in `_shared/embeddings.ts`, not in
+  `embed/settings.ts`.** Two functions need them, and a vector size that disagreed with itself
+  between them would write numbers no search could read, with nothing saying so — searches would
+  simply return nothing for ever. `embed/settings.ts` re-exports them, so that is still the one
+  file to look in, the same way `recap/settings.ts` re-exports the sending address. **A function
+  CAN import across function folders** — `bot-webhook` imports `../bot/` and has been used against
+  real meetings — so this is about there being one copy of a number, not about what will deploy.
+  A first attempt at this wrote the opposite into a comment and a test; both were corrected.
+- 2026-12-10: A structured-output schema may state the SHAPE only, never a LIMIT. Claude's json_schema format takes types, `required` and `additionalProperties: false`; array counts (`maxItems`), number ranges and string lengths are refused, and an object without its own `properties` and `additionalProperties: false` is refused too. Either one fails the WHOLE request with a 400. The mind map schema had both faults, so every mind map failed from the moment it shipped. Limits are now said in the prompt and enforced in `parseTree`, and `__tests__/mind-map-claude-test.ts` walks both MIND_MAP_SCHEMA and SUMMARY_SCHEMA to keep it that way. The lesson is the test, not the schema: the old test asserted `maxItems` was PRESENT, so it pinned my guess about the API and passed while every real call was rejected.

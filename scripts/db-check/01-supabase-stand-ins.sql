@@ -8,6 +8,11 @@ do $$ begin
 end $$;
 grant anon, authenticated, service_role to authenticator;
 
+-- Supabase provides this schema on every project and puts extensions in it. The migrations
+-- enable pgvector into it, so it has to exist before they run.
+create schema if not exists extensions;
+grant usage on schema extensions to anon, authenticated, service_role;
+
 create schema if not exists auth;
 create table auth.users (
   id uuid primary key default gen_random_uuid(),

@@ -1,10 +1,21 @@
 /**
- * The list of languages exists in 4 places: the app, the chat server function, the translate
- * server function, and the recap server function (which names the language on a translated
- * email). If they ever drifted, a person could pick a language one of them cannot name, and the
- * words would quietly come back in English. These tests keep all 4 in step.
+ * The list of languages exists in 6 places: the app, and the chat, translate, recap, summarize
+ * and mind-map server functions. If they ever drifted, a person could pick a language one of
+ * them cannot name, and the words would quietly come back in English. These tests keep all 6
+ * in step.
+ *
+ * THEY DID DRIFT, and this file is why it is now caught. summarize and the recap's own copy
+ * were written when Gyan offered sixteen languages. Gyan grew to twenty-five on 2026-11-30 --
+ * nine of them Indian languages, added because a Malayalam meeting came back as English
+ * nonsense -- and summarize was not part of that change, so `languageName('ml')` handed back
+ * `'ml'` and the summary prompt said "Write all text in ml." Both are checked here now.
  */
 import { languageName as nameInChat } from '../supabase/functions/chat/chat';
+import { LANGUAGE_NAMES as MIND_MAP_LANGUAGE_NAMES, languageName as nameInMindMap } from '../supabase/functions/mind-map/claude';
+import {
+  LANGUAGE_NAMES as SUMMARIZE_LANGUAGE_NAMES,
+  languageName as nameInSummarize,
+} from '../supabase/functions/summarize/claude';
 import {
   LANGUAGE_NAMES as RECAP_LANGUAGE_NAMES,
   languageName as nameInRecap,
@@ -14,10 +25,12 @@ import { LANGUAGE_NAMES, languageName as nameInTranslate } from '../supabase/fun
 import { baseCode, DEFAULT_LANGUAGE, LANGUAGES, languageFor, languageName, sameLanguage } from '@/constants/languages';
 
 describe('the list of languages', () => {
-  test('the app and all three server functions know exactly the same languages', () => {
+  test('the app and all five server functions know exactly the same languages', () => {
     const inApp = LANGUAGES.map((l) => l.code).sort();
     expect(Object.keys(LANGUAGE_NAMES).sort()).toEqual(inApp);
     expect(Object.keys(RECAP_LANGUAGE_NAMES).sort()).toEqual(inApp);
+    expect(Object.keys(SUMMARIZE_LANGUAGE_NAMES).sort()).toEqual(inApp);
+    expect(Object.keys(MIND_MAP_LANGUAGE_NAMES).sort()).toEqual(inApp);
   });
 
   test('every language the app offers can be named by every server function', () => {
@@ -27,6 +40,8 @@ describe('the list of languages', () => {
       expect(nameInChat(language.code)).toBe(language.name);
       expect(nameInTranslate(language.code)).toBe(language.name);
       expect(nameInRecap(language.code)).toBe(language.name);
+      expect(nameInSummarize(language.code)).toBe(language.name);
+      expect(nameInMindMap(language.code)).toBe(language.name);
       expect(nameInChat(language.code)).not.toBe(language.code);
     }
   });

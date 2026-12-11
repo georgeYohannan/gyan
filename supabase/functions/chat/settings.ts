@@ -62,3 +62,16 @@ export const USE_REFUSAL_FALLBACK = true;
  * here is a whole transcript, paid for in full the first time it is sent.
  */
 export const MAX_ASK_NOTES = 4;
+
+/**
+ * How many PASSAGES one Ask answer may be built from, when searching by meaning (prompt 16).
+ *
+ * 24 passages of about a minute and a half each is roughly half an hour of talking, drawn from
+ * wherever in your notes it happens to be -- which is both more notes and far fewer words than
+ * the four whole notes this used to send. Raise it if answers start saying they cannot find
+ * something you know is there; lower it if questions start costing more than they are worth.
+ *
+ * MAX_ASK_NOTES above is NOT replaced by this. It is what the keyword fallback uses when an
+ * account has nothing indexed yet, which is every account until the backfill has been run.
+ */
+export const MAX_ASK_PASSAGES = 24;

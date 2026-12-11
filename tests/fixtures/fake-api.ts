@@ -57,6 +57,28 @@ export type FakeData = {
   /** null means "this note has no summary yet". */
   summary: Row | null;
   actionItems: Row[];
+  /**
+   * The mind map already saved for this note, or null when nobody has drawn one.
+   * null is the DEFAULT, because that is the state every note starts in: a map is drawn when
+   * somebody asks for it, so the empty state with its button is the common case, not the rare one.
+   */
+  mindMap: Row | null;
+  /**
+   * What appears a moment after somebody presses Draw the map. The real function answers 202
+   * and the tab watches the row, so this is what the row then holds.
+   */
+  mindMapWhenDrawn?: Row;
+  /**
+   * What searching by MEANING finds, whatever words are typed.
+   *
+   * Deliberately not worked out from the words, unlike the keyword fakes above: the whole point
+   * of searching by meaning is that it finds passages holding NONE of the words you typed, so a
+   * fake that matched on words would be testing the opposite of the feature. A script sets the
+   * answer it expects and then checks the screen shows it.
+   */
+  meaningHits: Row[];
+  /** Make searching by meaning answer with a problem, for example 429 or 500. */
+  meaningStatus?: number;
   usage: { used: number; limit: number };
   /** Make a server function answer with a problem, for example { summarize: 402 }. */
   functionStatus?: Record<string, number>;
@@ -305,6 +327,52 @@ export const SEGMENTS: Row[] = [
   { id: 's1', speaker_label: 'Speaker 1', start_ms: 500, end_ms: 4200, text: 'Thanks for joining. Let us start with the sign up screen.' },
   { id: 's2', speaker_label: 'Speaker 2', start_ms: 4200, end_ms: 9000, text: 'It still feels slow on my phone when I tap Sign up.' },
   { id: 's3', speaker_label: 'Speaker 1', start_ms: 65000, end_ms: 71000, text: 'Priya will send the test plan on Friday, then we ship.' },
+];
+
+/**
+ * A note's mind map, drawn by the fake Claude.
+ *
+ * Its moments line up with SEGMENTS above on purpose: "Slow on phones" starts at 4200, which
+ * is the second transcript line, so the script that taps a topic and then jumps to the
+ * transcript is exercising the real arithmetic rather than a coincidence.
+ */
+export const MIND_MAP_TREE = {
+  label: 'Weekly team call',
+  start_ms: 0,
+  children: [
+    {
+      label: 'Sign up screen',
+      start_ms: 500,
+      children: [
+        { label: 'Slow on phones', start_ms: 4200, children: [] },
+        { label: 'Ship on Friday', start_ms: 65000, children: [] },
+      ],
+    },
+    { label: 'Testing this week', start_ms: 65000, children: [] },
+  ],
+};
+
+/**
+ * What a search by meaning finds for the fake note.
+ *
+ * The passage holds NONE of the words a script searches for ("what did we agree about cost"),
+ * which is the entire point: a keyword search would return nothing here, and this is how a
+ * browser script proves the two modes really are different.
+ */
+export const MEANING_HITS: Row[] = [
+  {
+    chunk_id: 'c1',
+    meeting_id: NOTE_ID,
+    note_title: 'Weekly team call',
+    note_created_at: '2026-11-18T09:00:00.000Z',
+    start_ms: 4200,
+    end_ms: 9000,
+    speaker_label: 'Speaker 2',
+    first_segment_id: 's2',
+    snippet: 'Speaker 2: It still feels slow on my phone when I tap Sign up.',
+    total_count: 1,
+    note_count: 1,
+  },
 ];
 
 export const SUMMARY: Row = {
@@ -680,6 +748,8 @@ export const DEFAULTS: FakeData = {
   segments: SEGMENTS,
   summary: SUMMARY,
   actionItems: ACTION_ITEMS,
+  mindMap: null,
+  meaningHits: MEANING_HITS,
   usage: { used: 2, limit: 5 },
   chatMessages: [],
   chatAnswers: [{ ok: true, answer: CHAT_ANSWER, sources: CHAT_SOURCES, remaining: 19 }],
@@ -924,6 +994,8 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
   let botAsked = 0;
   /** How many piece uploads have been refused so far, for driving an interrupted upload. */
   let partUploadsFailed = 0;
+  /** True once somebody has pressed Draw the map, so the next read of mind_maps finds one. */
+  let mindMapDrawn = false;
   await page.route('**/functions/v1/**', async (route) => {
     const name = new URL(route.request().url()).pathname.split('/').pop() ?? '';
     let body: unknown;
@@ -938,6 +1010,28 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     // JOINING A BROWSER RECORDING. The real function reads the pieces back out of the bucket
     // with the service key and writes one file; here the pieces were only ever recorded by the
     // fake storage route above, so this stands in for the joining and the note is simply queued.
+    // SEARCHING BY MEANING. No OpenAI is ever called: the real function never runs here. The
+    // app sends its words and its filters and gets passages back, exactly as it would.
+    if (name === 'embed') {
+      const asked = body as { query?: string; limit?: number; offset?: number } | undefined;
+      recorder.searches.push({ name: 'embed', body });
+      const failed = data.meaningStatus ?? data.functionStatus?.embed;
+      if (failed && failed !== 202) return json(route, { ok: false, error: 'refused' }, failed);
+      if (!asked?.query || asked.query.trim() === '') return json(route, { ok: true, results: [] }, 200);
+      const from = asked.offset ?? 0;
+      const page = data.meaningHits.slice(from, from + Math.max(asked.limit ?? 10, 1));
+      return json(route, { ok: true, results: page }, 200);
+    }
+
+    // DRAWING A MIND MAP. No Claude is ever called: the real function never runs here. The
+    // answer is 202, exactly as the real one is, and the map then turns up in the table read
+    // below -- so a script presses the button and waits for it, like a person.
+    if (name === 'mind-map') {
+      if (status !== 202) return json(route, { error: 'refused' }, status);
+      mindMapDrawn = true;
+      return json(route, { status: 'drawing', language: data.preferredLanguage }, 202);
+    }
+
     if (name === 'join-recording') {
       if (data.recordNoParts) {
         return json(route, {
@@ -1595,6 +1689,15 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
           return data.segments;
         case 'summaries':
           return data.summary ? [data.summary] : [];
+        case 'mind_maps': {
+          const saved =
+            data.mindMap ??
+            (mindMapDrawn ? (data.mindMapWhenDrawn ?? { language: data.preferredLanguage, tree: MIND_MAP_TREE }) : null);
+          if (!saved) return [];
+          // A map is saved per note PER LANGUAGE, so the language has to match -- the same
+          // condition the real read makes. Ignoring it here would hide a real mistake.
+          return (url.searchParams.get('language') ?? '').replace('eq.', '') === saved.language ? [saved] : [];
+        }
         case 'action_items':
           return data.actionItems;
         case 'chat_threads': {

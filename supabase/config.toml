@@ -30,6 +30,15 @@ verify_jwt = true
 [functions.summarize]
 verify_jwt = true
 
+# Drawing a note's mind map. A person presses a button, so a real login is required.
+[functions.mind-map]
+verify_jwt = true
+
+# Searching by meaning, and building a note's passages. A person searches, so a login is
+# required; the two server-only doors inside it check for our own secret key as well.
+[functions.embed]
+verify_jwt = true
+
 [functions.chat]
 verify_jwt = true
 

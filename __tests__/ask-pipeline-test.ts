@@ -3,7 +3,13 @@
  * No test here ever calls the real AI, so no test ever costs money.
  */
 import { ASK_MESSAGES } from '../supabase/functions/chat/ask';
-import { NOTHING_FOUND, runAsk, type AskCandidate, type AskOptions } from '../supabase/functions/chat/ask-pipeline';
+import {
+  NOTHING_FOUND,
+  runAsk,
+  type AskCandidate,
+  type AskChunk,
+  type AskOptions,
+} from '../supabase/functions/chat/ask-pipeline';
 import { ChatError, MESSAGES } from '../supabase/functions/chat/chat';
 import type { Ask, Reply } from '../supabase/functions/chat/pipeline';
 
@@ -114,6 +120,7 @@ function options(
     question: 'What did Priya promise?',
     language: 'en',
     maxNotes: 4,
+    maxPassages: 24,
     maxInputTokens: 150_000,
     maxHistoryMessages: 20,
     usdPerMtokIn: 2,
@@ -299,5 +306,189 @@ describe('when something goes wrong', () => {
     });
     await runAsk(o);
     expect(seen).toEqual([4]);
+  });
+});
+
+/**
+ * Asking across all notes by MEANING, not only by the words somebody typed (prompt 16).
+ *
+ * The two things that matter most here: that passages from several notes are put in front of
+ * Claude in an order that makes sense, and that an account with nothing indexed yet gets
+ * exactly the behaviour it had before -- Ask must never get worse because something new was
+ * added behind it.
+ */
+describe('asking by meaning', () => {
+
+  const chunk = (over: Partial<AskChunk> = {}): AskChunk => ({
+    chunk_id: 'c1',
+    meeting_id: 'n1',
+    note_title: 'Weekly team call',
+    note_created_at: '2026-11-18T09:00:00.000Z',
+    start_ms: 1000,
+    speaker_label: 'Speaker 1',
+    first_segment_id: 's1',
+    text: 'Speaker 1: We agreed the pricing on Friday.',
+    token_count: 10,
+    score: 0.5,
+    ...over,
+  });
+
+  test('the passages it finds are what Claude is asked about, and the notes are lettered', async () => {
+    const { o, asked } = options({
+      findChunks: async () => ({
+        chunks: [
+          chunk({ chunk_id: 'c1', meeting_id: 'n1', start_ms: 9000, text: 'Later in the first note.', score: 0.9 }),
+          chunk({ chunk_id: 'c2', meeting_id: 'n2', note_title: 'Pricing review', text: 'In the second note.', score: 0.7 }),
+          chunk({ chunk_id: 'c3', meeting_id: 'n1', start_ms: 1000, text: 'Earlier in the first note.', score: 0.3 }),
+        ],
+        tokens: 9,
+      }),
+    });
+
+    await runAsk(o);
+
+    const system = asked[0].system;
+    expect(system).toContain('NOTE A: "Weekly team call"');
+    expect(system).toContain('NOTE B: "Pricing review"');
+    // The note holding the BEST passage comes first...
+    expect(system.indexOf('NOTE A')).toBeLessThan(system.indexOf('NOTE B'));
+    // ...but inside a note the passages are back in the order they were SAID, or the model is
+    // being asked to reason about a meeting that jumps around in time.
+    expect(system.indexOf('Earlier in the first note.')).toBeLessThan(system.indexOf('Later in the first note.'));
+  });
+
+  test('a citation points at the transcript line the passage starts at', async () => {
+    const { o } = options({
+      findChunks: async () => ({
+        chunks: [chunk({ first_segment_id: 's7', start_ms: 65000 })],
+        tokens: 5,
+      }),
+      call: async () => ({ ...REPLY, text: 'They agreed it on Friday [1].' }),
+    });
+
+    const { sources } = await runAsk(o);
+
+    expect(sources).toEqual([
+      { n: 1, segment_id: 's7', start_ms: 65000, speaker_label: 'Speaker 1', meeting_id: 'n1', note_title: 'Weekly team call' },
+    ]);
+  });
+
+  test('a pasted-text passage keeps its paragraph id, so it still opens in the right place', async () => {
+    // The helper's own `call` is what records the prompt, so an override has to record it too.
+    const seen: Ask[] = [];
+    const { o } = options({
+      findChunks: async () => ({
+        chunks: [chunk({ first_segment_id: 'p3', start_ms: 0, speaker_label: null, text: 'A pasted paragraph.' })],
+        tokens: 5,
+      }),
+      call: async (ask) => {
+        seen.push(ask);
+        return { ...REPLY, text: 'It says so [1].' };
+      },
+    });
+
+    const { sources } = await runAsk(o);
+
+    expect(sources[0].segment_id).toBe('p3');
+    // No times anywhere in that note, so the passages are not given one.
+    expect(seen[0].system).toContain('[1] A pasted paragraph.');
+  });
+
+  // ======================================================================
+  test('AN ACCOUNT WITH NOTHING INDEXED YET FALLS BACK TO THE WORDS, not to nothing', async () => {
+    // Which is every account between deploying this and running the backfill, and any note made
+    // in the last few minutes. Ask must never get worse because something new was added.
+    const { o, asked } = options({
+      findChunks: async () => ({ chunks: [], tokens: 4 }),
+      found: [CALL_NOTE, PRICING_NOTE],
+    });
+
+    const { answer } = await runAsk(o);
+
+    expect(answer).not.toBe(NOTHING_FOUND);
+    expect(asked[0].system).toContain('NOTE A: "Weekly team call"');
+  });
+
+  test('no embedding key at all is the same as before prompt 16', async () => {
+    const { o, asked } = options({ findChunks: undefined, found: [CALL_NOTE] });
+    await runAsk(o);
+    expect(asked[0].system).toContain('NOTE A: "Weekly team call"');
+  });
+
+  test('nothing found either way still says so rather than guessing', async () => {
+    const { o } = options({ findChunks: async () => ({ chunks: [], tokens: 4 }), found: [] });
+    const { answer, sources } = await runAsk(o);
+    expect(answer).toBe(NOTHING_FOUND);
+    expect(sources).toEqual([]);
+  });
+
+  test('what embedding the question cost rides into the same cost row', async () => {
+    // One question stays one row in ai_usage, rather than two the admin page has to add up.
+    const { admin, calls } = fakeAdmin();
+    const { o } = options({
+      admin,
+      findChunks: async () => ({ chunks: [chunk()], tokens: 11 }),
+      call: async () => ({ ...REPLY, text: 'Yes [1].', tokensIn: 1000, cachedTokensIn: 0, tokensOut: 100 }),
+    });
+
+    await runAsk(o);
+
+    const saved = calls.filter((c) => c.name === 'finish_ask_message');
+    expect(saved).toHaveLength(1);
+    // 1000 in + 100 out + 11 for the question's own numbers.
+    expect(saved[0].args).toMatchObject({ p_tokens: 1111 });
+  });
+
+  test('too much to send drops the WORST passage, not a whole note', async () => {
+    // Before prompt 16 the only thing it could drop was a whole note, which cost a whole
+    // meeting to save a few hundred words.
+    const many = Array.from({ length: 6 }, (_, i) =>
+      chunk({ chunk_id: `c${i}`, meeting_id: `n${i % 2}`, start_ms: i * 1000, text: `Passage ${i}`, score: 1 - i / 10 }),
+    );
+    let counted = 0;
+    const seen: Ask[] = [];
+    const { o } = options({
+      findChunks: async () => ({ chunks: many, tokens: 3 }),
+      // Too big until the worst passages have gone.
+      countTokens: async (ask) => {
+        counted += 1;
+        return ask.system.includes('Passage 3') ? 200 : 10;
+      },
+      maxInputTokens: 100,
+      call: async (ask) => {
+        seen.push(ask);
+        return { ...REPLY, text: 'Yes [1].' };
+      },
+    });
+
+    await runAsk(o);
+
+    expect(counted).toBeGreaterThan(1);
+    const system = seen[0].system;
+    // The best passages are kept and the worst are gone, whole.
+    expect(system).toContain('Passage 0');
+    expect(system).not.toContain('Passage 5');
+    expect(system).not.toContain('Passage 4');
+  });
+
+  test('a note is never half a passage: trimming leaves whole passages or none', async () => {
+    const many = Array.from({ length: 4 }, (_, i) =>
+      chunk({ chunk_id: `c${i}`, start_ms: i * 1000, text: `A passage about thing ${i}`, score: 1 - i / 10 }),
+    );
+    const seen: Ask[] = [];
+    const { o } = options({
+      findChunks: async () => ({ chunks: many, tokens: 3 }),
+      countTokens: async (ask) => (ask.system.includes('thing 1') ? 200 : 10),
+      maxInputTokens: 100,
+      call: async (ask) => {
+        seen.push(ask);
+        return { ...REPLY, text: 'Yes [1].' };
+      },
+    });
+
+    await runAsk(o);
+
+    expect(seen[0].system).toContain('A passage about thing 0');
+    expect(seen[0].system).not.toContain('thing 1');
   });
 });

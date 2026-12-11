@@ -152,19 +152,38 @@ export const HELP: Record<string, HelpEntry> = {
     id: 'search',
     title: 'Search',
     sentences: [
-      'Search looks through every line of every note you can see.',
-      'Each result is one line somebody said, with the moment it was said.',
-      'Tapping a result opens that note and jumps to that line.',
-      'Home searches whole notes. This searches the lines inside them.',
+      'Search looks through every note you can see, in one of two ways.',
+      'Words finds the lines that hold the words you type.',
+      'Meaning finds the parts of your notes that are about what you type, even in different words.',
+      'Tapping any result opens that note at that moment.',
     ],
     lists: [
       {
-        heading: 'What it can and cannot do',
+        heading: 'Which one to use',
         items: [
-          'It finds the words that were actually said or typed.',
-          'It does not yet find a topic worded differently. Asking for "cost" will not find "pricing" unless somebody said "cost".',
-          'A note still being transcribed has no words to find yet.',
-          'You only ever see lines from your own account.',
+          'Words, when you remember something that was said. It finds that phrase and nothing else.',
+          'Meaning, when you remember what a conversation was about but not how anybody put it.',
+          'Searching for "cost" by meaning reaches a meeting that only ever said "pricing".',
+          'Meaning also finds exact words, so a name or a number is never missed.',
+          'Each result shows the note, the date, the moment, and the words themselves.',
+        ],
+      },
+      {
+        heading: 'Narrowing it down',
+        items: [
+          'Filters works on both: when it happened, what state the note is in, where it came from, and whether it still has something to do.',
+          'Each filter you turn on gets a chip. Tap the chip to take that one off.',
+          'Clear filters puts everything back, including the words in the box.',
+          'The web address keeps your search, your filters and which of the two you were using, so a link opens the same thing.',
+        ],
+      },
+      {
+        heading: 'What it cannot do',
+        items: [
+          'Searching by meaning only reaches notes Gyan has read through and indexed.',
+          'A note made in the last few minutes may not be ready yet. Words still finds it straight away.',
+          'A note still being transcribed has no words to find at all, either way.',
+          'You only ever see parts of your own account\u2019s notes.',
         ],
       },
     ],
@@ -172,12 +191,22 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-390.png'),
-        alt: 'The Search screen on a phone, headed Search, with sign up typed in the box and a line saying 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
+        alt: 'The Search screen on a phone, headed Search, with Words and Meaning as two tabs and Words underlined in blue. Sign up is typed in the box and a line says 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/search-meaning-390.png'),
+        alt: 'The same screen on a phone with Meaning underlined instead, and the question what did we agree about cost typed in the box. A line says 1 passage in 1 note, and the result is from Weekly team call on Nov 18, reading Speaker 2: It still feels slow on my phone when I tap Sign up \u2014 a passage holding none of the words that were typed.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-1280.png'),
         alt: 'The same Search screen on a wide web window, with the sidebar down the left and the results laid out wider.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/search-meaning-1280.png'),
+        alt: 'Searching by meaning on a wide web window, with the Filters button and a Clear filters link under the box and the matching passage below them.',
       },
     ],
   },
@@ -202,13 +231,13 @@ export const HELP: Record<string, HelpEntry> = {
         ],
       },
       {
-        heading: 'How Gyan chooses which notes to read',
+        heading: 'How Gyan chooses what to read',
         items: [
-          'It looks for the words of your question in your notes, and reads the few that match best.',
-          'At most 4 notes go into one answer, so a question stays quick and cheap.',
-          'It finds notes where somebody SAID a word. It does not yet find a note about the same thing worded differently.',
-          'Asking about "cost" will not find a meeting that only ever said "pricing".',
-          'That is the same limit the Search screen has, and it needs a different kind of search to fix.',
+          'It finds the parts of your notes that are about your question, and the parts that hold its words, and uses both.',
+          'So asking about "cost" does reach a meeting that only ever said "pricing".',
+          'It reads passages from wherever they are, rather than whole notes, so one answer can draw on more of your notes at once.',
+          'A note Gyan has not read through yet is found by its words only, which still works.',
+          'A note needs its words first, so a note still being written is not read at all.',
         ],
       },
       {
@@ -225,7 +254,7 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Gyan says "I could not find that in your notes" when no note has the answer.',
           'That is on purpose. It would rather say nothing than make something up.',
-          'Try a word somebody would have said out loud, like a person\'s name or the name of a project.',
+          'Try asking about it another way, or name the person or project you have in mind.',
           'A note needs its words before it can be asked about, so a note still being written is not read.',
         ],
       },
@@ -739,6 +768,97 @@ export const HELP: Record<string, HelpEntry> = {
       },
     ],
   },
+  noteMindMap: {
+    id: 'noteMindMap',
+    title: 'The mind map',
+    sentences: [
+      'The Mind map tab shows what a note was about, as topics you can open up.',
+      'Gyan draws one when you ask for it, so nothing is spent on notes you never map.',
+      'Tap any topic to read the words behind it, and to jump to that moment in the transcript.',
+    ],
+    lists: [
+      {
+        heading: 'Drawing one',
+        items: [
+          'Open the Mind map tab and press Draw the map.',
+          'It takes a few seconds. You can leave the page; the map will be there when you come back.',
+          'The map is saved, so opening the tab again is instant and costs nothing.',
+          'A note needs its words first. Until it has them the tab says there is nothing to map.',
+        ],
+      },
+      {
+        heading: 'Finding your way around it',
+        items: [
+          'The main topic is on the left. Its branches run to the right.',
+          'Top to bottom is the order things came up in the meeting.',
+          'A small circle on a topic means it has more inside. The number in it is how many.',
+          'Tap the circle to open a topic up, and tap it again to fold it away.',
+          'Drag the map to move it. Use the minus and plus buttons to zoom, or Reset to fit it back on screen.',
+          'A map opens showing the main topic and its branches. The detail is one tap away.',
+        ],
+      },
+      {
+        heading: 'Getting from a topic to what was said',
+        items: [
+          'Tap a topic. A panel shows when it first came up and the lines that were said about it.',
+          'Press Open in the transcript to go there, with that line outlined in blue.',
+          'It is the same jump the small numbers in a chat answer make.',
+          'If no line starts at that exact moment, the panel says so and shows what was said next.',
+        ],
+      },
+      {
+        heading: 'Drawing it again',
+        items: [
+          'Draw it again reads the note once more and replaces the map.',
+          'It costs money, so Gyan asks first.',
+          'Your note, its summary, its to-dos and its chat are not touched.',
+          'Worth doing if you have had the note transcribed again in a different language.',
+        ],
+      },
+      {
+        heading: 'Languages',
+        items: [
+          'The map is written in the language you read Gyan in, not translated into it.',
+          'That is why there is no Translate for this tab.',
+          'Change your language in More, then Your language, and draw the map again.',
+          'Someone else on your account reading another language gets their own map in theirs.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-390.png'),
+        alt: 'The Mind map tab of a note on a phone. The tabs read Summary, Transcript, Mind map and Chat, with Mind map underlined in blue. Inside a bordered panel, a box reading Weekly team call sits on the left, joined by thin right-angled lines to two boxes on the right: Sign up screen, which has a small circle with a 2 in it, and Testing this week. A pill along the bottom of the panel reads minus, 83%, plus, Reset.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-topic-390.png'),
+        alt: 'The same map on a phone after tapping the topic Testing this week, which is now outlined in light blue. A panel has slid up from the bottom headed Testing this week, saying First came up at 1:05, then Speaker 1 at 1:05 saying Priya will send the test plan on Friday, then we ship, above a blue Open in the transcript button.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-empty-390.png'),
+        alt: 'The Mind map tab of a note that has never been mapped, on a phone. It is headed No mind map yet and explains that a mind map groups the note into topics you can open up, that it takes you from any topic to the words that were said, and that Gyan draws one when you ask for it. A blue Draw the map button sits underneath.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-1280.png'),
+        alt: 'The same mind map on a wide web window, with the navigation as a sidebar down the left and the map laid out wider inside its panel.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-topic-1280.png'),
+        alt: 'The same map on a wide web window after tapping a topic. The panel of words behind it comes in from the right-hand side instead of up from the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-mind-map-empty-1280.png'),
+        alt: 'A note with no mind map yet on a wide web window, with the same No mind map yet panel and Draw the map button.',
+      },
+    ],
+  },
+
   noteChat: {
     id: 'noteChat',
     title: 'Asking about your note',

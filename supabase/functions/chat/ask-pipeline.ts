@@ -26,6 +26,68 @@ export type AskCandidate = {
 /** Finds the handful of notes a question might be about. Runs as the PERSON, never as the server. */
 export type FindAskNotes = (question: string, limit: number) => Promise<AskCandidate[]>;
 
+/** One passage of a note, found by what it is ABOUT as well as by the words in it. */
+export type AskChunk = {
+  chunk_id: string;
+  meeting_id: string;
+  note_title: string | null;
+  note_created_at: string | null;
+  start_ms: number;
+  speaker_label: string | null;
+  /** The transcript line this passage starts at, which is what a citation opens. */
+  first_segment_id: string | null;
+  text: string;
+  token_count: number | null;
+  /** How well it matched. Highest first; used to decide what to drop when trimming. */
+  score: number;
+};
+
+/**
+ * Finds the best passages across every note, by meaning blended with words.
+ *
+ * It embeds the question itself, which is why it hands back what that cost: the key that does
+ * the embedding lives in the server function, not here. Runs as the PERSON, never as the
+ * server, exactly as FindAskNotes does.
+ */
+export type FindAskChunks = (question: string, limit: number) => Promise<{ chunks: AskChunk[]; tokens: number }>;
+
+/**
+ * Groups ranked passages into notes, ready for the prompt.
+ *
+ * NOTES KEEP THE ORDER THEY WERE FIRST MATCHED IN -- the note holding the best passage comes
+ * first -- but PASSAGES INSIDE A NOTE ARE PUT BACK INTO THE ORDER THEY WERE SAID. A note whose
+ * passages were listed by how well each one matched would read as a meeting that jumped about
+ * in time, and the model is being asked to reason about what happened when.
+ */
+export function notesFromChunks(chunks: AskChunk[]): AskNote[] {
+  const byNote = new Map<string, AskChunk[]>();
+  for (const chunk of chunks) {
+    const found = byNote.get(chunk.meeting_id);
+    if (found) found.push(chunk);
+    else byNote.set(chunk.meeting_id, [chunk]);
+  }
+
+  return [...byNote.entries()].map(([id, own]) => {
+    const inOrder = [...own].sort((a, b) => a.start_ms - b.start_ms);
+    return {
+      id,
+      title: own[0].note_title?.trim() || 'Untitled note',
+      date: own[0].note_created_at,
+      // A pasted-text note has no times at all, which is the whole note sharing one moment.
+      hasTimes: inOrder.some((c) => c.start_ms > 0),
+      segments: inOrder.map((c) => ({
+        // The line this passage starts at, so a citation opens the note where the passage
+        // begins. A pasted note's paragraph ids come through here too, which is why the
+        // column behind this is text and not a uuid.
+        id: c.first_segment_id ?? c.chunk_id,
+        speaker_label: c.speaker_label,
+        start_ms: c.start_ms,
+        text: c.text,
+      })),
+    };
+  });
+}
+
 /**
  * The answer we write ourselves when no note has any of the question's words in it.
  *
@@ -46,14 +108,21 @@ export type AskOptions = {
   question: string;
   /** The language code the person prefers, for example 'en'. */
   language: string;
-  /** How many notes at most go into one answer. */
+  /** How many notes at most go into one answer, when falling back to the keyword search. */
   maxNotes: number;
+  /** How many passages at most go into one answer, when searching by meaning. */
+  maxPassages: number;
   maxInputTokens: number;
   maxHistoryMessages: number;
   usdPerMtokIn: number;
   usdPerMtokOut: number;
   usdPerMtokCacheRead: number;
   findNotes: FindAskNotes;
+  /**
+   * Finds passages by meaning. Left out when Gyan has no embedding key, in which case Ask
+   * works exactly as it did before prompt 16.
+   */
+  findChunks?: FindAskChunks;
   call: CallClaude;
   countTokens?: CountTokens;
 };
@@ -138,25 +207,45 @@ async function save(
 /**
  * Answers one question from several notes at once, saves the answer, and logs the cost.
  *
- * WHICH NOTES. The keyword search picks them, ranked, best first. That is the honest limit of
- * this feature and the help text says it out loud: it finds notes where somebody SAID a word,
- * not notes about the same topic worded differently. No embeddings, no chunks table.
+ * WHICH WORDS GO IN. Passages found by MEANING, blended with passages holding the question's
+ * own words (prompt 16). That replaces picking four whole notes by keyword, which was the
+ * honest limit this feature shipped with on 2026-11-24: it found notes where somebody SAID a
+ * word, never notes about the same thing worded differently.
  *
- * HOW MANY. At most `maxNotes`, and then as many of those as fit inside the token budget. The
- * lowest-ranked note is dropped first, so trimming always costs the least relevant words.
- * Nothing is ever cut off in the middle: a note is either whole or absent.
+ * IT FALLS BACK rather than failing. An account with nothing indexed yet -- which is every
+ * account between deploying this and running the backfill, and any note made in the last few
+ * minutes -- gets exactly the behaviour it had before: the best four notes by keyword, whole.
+ * Ask must never get WORSE because something new was added behind it.
+ *
+ * HOW MUCH. As many passages as fit inside the token budget. The lowest-ranked passage is
+ * dropped first, so trimming always costs the least relevant words, and nothing is ever cut
+ * off in the middle: a passage is either whole or absent. Before prompt 16 the same rule
+ * applied to whole notes, which meant losing a whole meeting to save a few hundred words.
  */
 export async function runAsk(o: AskOptions): Promise<AskReply> {
-  const candidates = await o.findNotes(o.question, o.maxNotes);
+  let notes: AskNote[] = [];
+  let ranked: AskChunk[] = [];
+  let embedTokens = 0;
 
-  const notes: AskNote[] = [];
-  for (const candidate of candidates) {
-    const read = await readWords(o, candidate);
-    if (read) notes.push(read);
+  if (o.findChunks) {
+    const found = await o.findChunks(o.question, o.maxPassages);
+    ranked = found.chunks;
+    embedTokens = found.tokens;
+    notes = notesFromChunks(ranked);
+  }
+
+  // Nothing indexed yet, or no embedding key at all. Ask the way it always did.
+  if (notes.length === 0) {
+    const candidates = await o.findNotes(o.question, o.maxNotes);
+    for (const candidate of candidates) {
+      const read = await readWords(o, candidate);
+      if (read) notes.push(read);
+    }
+    ranked = [];
   }
 
   if (notes.length === 0) {
-    await save(o, NOTHING_FOUND, [], 0, 0);
+    await save(o, NOTHING_FOUND, [], embedTokens, 0);
     return { answer: NOTHING_FOUND, sources: [] };
   }
 
@@ -175,15 +264,29 @@ export async function runAsk(o: AskOptions): Promise<AskReply> {
   let used = notes;
   let { ask, passages } = askFor(used);
 
-  // Never cut the words off quietly. Drop whole notes from the least relevant end until the
-  // request fits, and if even the single best note is too big, say so in plain words.
+  // Never cut the words off quietly.
   if (o.countTokens) {
     let tokens = await o.countTokens(ask);
-    while (tokens > o.maxInputTokens && used.length > 1) {
-      used = used.slice(0, -1);
-      ({ ask, passages } = askFor(used));
-      tokens = await o.countTokens(ask);
+
+    if (ranked.length > 0) {
+      // Drop the lowest-ranked PASSAGE, whole, and build the set again. Finer than dropping a
+      // whole note, which used to cost a whole meeting to save a few hundred words.
+      let kept = ranked;
+      while (tokens > o.maxInputTokens && kept.length > 1) {
+        kept = kept.slice(0, -1);
+        used = notesFromChunks(kept);
+        ({ ask, passages } = askFor(used));
+        tokens = await o.countTokens(ask);
+      }
+    } else {
+      // The keyword fallback has whole notes and nothing finer to drop.
+      while (tokens > o.maxInputTokens && used.length > 1) {
+        used = used.slice(0, -1);
+        ({ ask, passages } = askFor(used));
+        tokens = await o.countTokens(ask);
+      }
     }
+
     if (tokens > o.maxInputTokens) throw new ChatError(ASK_MESSAGES.tooLong);
   }
 
@@ -199,7 +302,9 @@ export async function runAsk(o: AskOptions): Promise<AskReply> {
     o,
     answer,
     sources,
-    reply.tokensIn + reply.cachedTokensIn + reply.tokensOut,
+    // The embedding of the question rides into the same row, so one question is still one row
+    // in ai_usage rather than two the admin page would have to add up.
+    reply.tokensIn + reply.cachedTokensIn + reply.tokensOut + embedTokens,
     costFor(
       reply.tokensIn,
       reply.cachedTokensIn,

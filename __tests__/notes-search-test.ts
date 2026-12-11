@@ -13,6 +13,7 @@ import {
   MAX_PAGE,
   plainSnippet,
   splitHighlight,
+  VIEW_KEYS,
   viewFromParams,
   viewToParams,
   type ViewState,
@@ -98,6 +99,7 @@ describe('splitting a snippet into plain and matched words', () => {
 describe('the web address keeps the search and the filters', () => {
   const full: ViewState = {
     query: 'pricing',
+    mode: 'meaning',
     preset: 'custom',
     custom: { from: '2026-11-01', to: '2026-11-03' },
     statuses: ['Ready', 'Failed'],
@@ -209,5 +211,47 @@ describe('the page size', () => {
       'utf8',
     );
     expect(migration).toContain('least(greatest(coalesce(p_limit, 10), 1), 30)');
+  });
+});
+
+describe('which kind of search the address remembers (prompt 16)', () => {
+  test('searching by words is the default, so it is left out of the address', () => {
+    // The same rule every other key follows: the address carries only what somebody chose, so
+    // an untouched Search screen stays "/search" rather than "/search?mode=words".
+    expect(viewToParams({ ...EMPTY_VIEW, query: 'pricing' })).toEqual({ q: 'pricing' });
+    expect(viewToParams({ ...EMPTY_VIEW, query: 'pricing', mode: 'words' })).toEqual({ q: 'pricing' });
+  });
+
+  test('searching by meaning is written down, because it changes what comes back', () => {
+    expect(viewToParams({ ...EMPTY_VIEW, query: 'pricing', mode: 'meaning' })).toEqual({
+      q: 'pricing',
+      mode: 'meaning',
+    });
+  });
+
+  test('the mode survives the round trip, with or without filters beside it', () => {
+    for (const mode of ['words', 'meaning'] as const) {
+      const view = { ...EMPTY_VIEW, query: 'what did we decide', mode };
+      expect(viewFromParams(viewToParams(view))).toEqual(view);
+    }
+  });
+
+  test('a mode nobody recognises falls back to words rather than arguing', () => {
+    // A hand-typed or half-copied address should still open a working Search screen.
+    expect(viewFromParams({ q: 'x', mode: 'telepathy' }).mode).toBe('words');
+    expect(viewFromParams({ q: 'x', mode: '' }).mode).toBe('words');
+    expect(viewFromParams({ q: 'x' }).mode).toBe('words');
+  });
+
+  test('the mode is a key setParams can clear, like every other one', () => {
+    // Keys that have gone are sent empty rather than left behind, or switching back to words
+    // would leave "mode=meaning" in the address after a refresh.
+    expect(VIEW_KEYS).toContain('mode');
+  });
+
+  test('switching mode on its own has narrowed nothing', () => {
+    // So "Clear filters" does not appear offering to undo something that is not a filter.
+    expect(isEmptyView({ ...EMPTY_VIEW, mode: 'meaning' })).toBe(true);
+    expect(isEmptyView({ ...EMPTY_VIEW, mode: 'meaning', query: 'pricing' })).toBe(false);
   });
 });

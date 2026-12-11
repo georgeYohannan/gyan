@@ -12,12 +12,14 @@ import {
   FAKE_CALENDAR,
   gotoApp,
   installFakes,
+  MIND_MAP_TREE,
   noteRow,
   openNote,
   PLAN_PRO,
   signIn,
   type FakeData,
 } from './fixtures/fake-api';
+import { goTo } from './fixtures/nav';
 
 const IMAGES = 'docs/help/images';
 // Each picture gets a tall enough window to show the whole thing, with no empty space below.
@@ -98,6 +100,67 @@ async function shootChat(
   await page.waitForTimeout(700); // let the panel finish sliding and the fonts settle
   await page.screenshot({ path: `${IMAGES}/${file}`, fullPage: true });
   await context.clearCookies();
+}
+
+/**
+ * One screenshot of the Mind map tab at one width.
+ *
+ * `open` opens a branch first, and `topic` taps one so the panel of words behind it is in the
+ * picture -- which is the half of the feature a picture has to show, because a tree of boxes
+ * on its own does not explain what tapping one does.
+ */
+async function shootMindMap(
+  { page, context }: { page: import('@playwright/test').Page; context: import('@playwright/test').BrowserContext },
+  file: string,
+  size: { width: number; height: number },
+  data: Partial<FakeData>,
+  options: { open?: string; topic?: string } = {},
+) {
+  await page.setViewportSize(size);
+  await installFakes(page, data);
+  await signIn(page);
+  await openNote(page);
+
+  await page.getByTestId('note-tab-mind-map').click();
+  if (options.open) {
+    await page.getByTestId(`mind-map-node-${options.open}-toggle`).click();
+  }
+  if (options.topic) {
+    await page.getByTestId(`mind-map-node-${options.topic}`).click();
+    await expect(page.getByTestId('mind-map-open-transcript')).toBeVisible();
+  } else if (data.mindMap) {
+    await expect(page.getByTestId('mind-map-node-0')).toBeVisible();
+  } else {
+    await expect(page.getByTestId('mind-map-draw')).toBeVisible();
+  }
+
+  await page.waitForTimeout(700); // let the panel finish sliding and the fonts settle
+  await page.screenshot({ path: `${IMAGES}/${file}`, fullPage: true });
+  await context.clearCookies();
+}
+
+const SAVED_MAP = { language: 'en', tree: MIND_MAP_TREE };
+
+for (const w of WIDTHS) {
+  test(`the mind map at ${w.name} pixels`, async ({ page, context }) => {
+    await shootMindMap({ page, context }, `note-mind-map-${w.name}.png`, { width: w.width, height: w.full }, {
+      mindMap: SAVED_MAP,
+    }, { open: '0.0' });
+  });
+
+  // A topic that is on screen in the map's OPENING state, deliberately. Reaching for one
+  // further in made the browser scroll the map's own window to get at it, so the picture
+  // showed the map already dragged half out of view -- true of that moment, and a confusing
+  // thing to put in the help.
+  test(`a mind map topic opened at ${w.name} pixels`, async ({ page, context }) => {
+    await shootMindMap({ page, context }, `note-mind-map-topic-${w.name}.png`, { width: w.width, height: w.full }, {
+      mindMap: SAVED_MAP,
+    }, { topic: '0.1' });
+  });
+
+  test(`a note with no mind map yet at ${w.name} pixels`, async ({ page, context }) => {
+    await shootMindMap({ page, context }, `note-mind-map-empty-${w.name}.png`, { width: w.width, height: w.short }, {});
+  });
 }
 
 for (const w of WIDTHS) {
@@ -1001,6 +1064,22 @@ for (const w of WIDTHS) {
         await page.getByText('Pricing review').click();
         await page.getByRole('button', { name: 'Delete selected notes' }).click();
         await expect(page.getByRole('heading', { name: 'Delete 2 notes?' })).toBeVisible();
+      },
+    );
+  });
+
+  // Searching by MEANING (prompt 16). The passages it finds hold none of the words typed,
+  // which is the feature, so the picture has to show that rather than a keyword match.
+  test(`searching by meaning at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `search-meaning-${w.name}.png`,
+      { width: w.width, height: w.short },
+      async (p) => {
+        await goTo(p, 'search');
+        await p.getByTestId('search-mode-meaning').click();
+        await p.getByTestId('search-field').fill('what did we agree about cost');
+        await expect(p.getByText(/It still feels slow on my phone/)).toBeVisible();
       },
     );
   });

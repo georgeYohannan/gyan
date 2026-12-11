@@ -49,8 +49,6 @@ const EXACT = [
   'nav-log-out',
   // Home.
   'home-new-note',
-  'home-filters',
-  'home-clear-filters',
   'home-see-lines',
   'home-select',
   'home-note-action-share',
@@ -174,7 +172,12 @@ const BUILT = [
   ['a name per row menu button', 'home-note-more-${note.id}'],
   ['a name per swipe Share', 'home-note-share-${note.id}'],
   ['a name per swipe Delete', 'home-note-delete-${note.id}'],
-  ['a name per filter chip', 'home-filter-chip-${label}'],
+  // Prompt 16: the filters row is shared between Home and Search, so its three names are
+  // built from a prefix now. "home" still gives home-filters, home-clear-filters and
+  // home-filter-chip-Ready, which is what every browser script written before today asks for.
+  ['the filters button', '${testIDPrefix}-filters'],
+  ['the clear filters link', '${testIDPrefix}-clear-filters'],
+  ['a name per filter chip', '${testIDPrefix}-filter-chip-${label}'],
   ['a name per help button', 'help-button-${helpId}'],
   ['a name per note tab', '${testIDPrefix}-${tab.toLowerCase()'],
   ['a name per search box', '${testIDPrefix}-field'],

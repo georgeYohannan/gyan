@@ -6,10 +6,11 @@ This tab has 3 parts: the database tables, the steps a note goes through, and th
 
 A "meeting" is 1 note. An "account" is the paying workspace that owns notes and seats.
 
-**This list was out of step until 2026-12-03 and is now complete.** It listed `chunks`, which has
-never been created, and it was missing eight tables that exist. `__tests__/migrations-test.ts`
-asserts the exact list of tables the migrations create, so if this table and the code ever drift
-apart again, that test is what says so.
+**This list was out of step until 2026-12-03 and is now complete.** It was missing eight tables
+that existed, and it listed `chunks`, which did not -- that one was finally created on 2026-12-10,
+a month after the rest, because it needed the embedding model to be chosen first.
+`__tests__/migrations-test.ts` asserts the exact list of tables the migrations create, so if this
+table and the code ever drift apart again, that test is what says so.
 
 | Table | Holds | Key columns |
 | --- | --- | --- |
@@ -23,9 +24,9 @@ apart again, that test is what says so.
 | transcript_segments | Transcript lines | id, meeting_id, speaker_label, start_ms, end_ms, text |
 | summaries | Overview and key points | id, meeting_id, language, overview, key_points, decisions, open_questions |
 | action_items | To-dos | id, meeting_id, text, owner_name, due_text, start_ms, done |
-| mind_maps | Topic tree | id, meeting_id, language, tree |
+| mind_maps | Topic tree | id, meeting_id, language, tree. **Nothing wrote to this table until 2026-12-10**: it was created on day one, given a read rule, wired into every delete path, and left empty for a month. Prompt 16 is the writer. Unique on (meeting_id, language), because a map is WRITTEN in the language somebody reads rather than translated into it, so one note can carry one map per language and Draw it again replaces rather than piles up |
 | translations | Saved translations | id, meeting_id, kind (transcript, summary, action_items, or chat_message), source_id, language, content, created_at. Unique on kind, source_id, language |
-| ~~chunks~~ | **Never created.** It waits on the embedding model being chosen (see Open decisions). Search is done with Postgres text search on `meetings.search_tsv` instead | — |
+| chunks | **Created 2026-12-10, after waiting a month on the embedding model.** One row per passage of about 90 seconds of speech, or per paragraph of a pasted note | id, meeting_id, account_id (denormalised, so a search filters without joining meetings on every row of a vector scan), idx, start_ms, end_ms, speaker_label (null when the passage covers more than one person), **first_segment_id text** (the line the passage starts at, which is what opens a note at a moment -- **text and not uuid**, because a pasted note's paragraphs have ids like `p1`), text, token_count, **embedding `extensions.vector(1024)`**, model, created_at, and a generated `search_tsv` so the word half and the meaning half of a search live in one table. Unique on (meeting_id, idx). Read-only to the app, like every other table the server writes |
 | chat_threads | Side chat conversations | id, account_id, user_id, meeting_id (empty means all notes), created_at |
 | chat_messages | Messages in a thread | id, thread_id, role (user or assistant), content, language, sources, created_at |
 | integrations | Slack, Teams, email and feature settings | id, account_id, kind, settings, created_at. Unique on account_id, kind. Keep any token encrypted. Recap emails use kind `recap_email`, with settings `{ to_owner, to_members, auto_send }`. The meeting bot switch uses kind `meeting_bot`, with settings `{ enabled, bot_name }`; **a missing row means OFF**, and `save_meeting_bot_settings` cannot write `enabled` whatever it is handed, so turning it on happens in the Supabase dashboard and nowhere else. Missing means the safe default in both cases |
@@ -44,7 +45,14 @@ apart again, that test is what says so.
 | export_log | One row per copy of somebody's data that was built | account_id, user_id, path, created_at |
 | email_log | One row per email Gyan tried to send | id, account_id, meeting_id, kind, recipient_user_id, recipient_email, language, translated, result (sent or failed), provider_id, error_message, sent_by (empty for an automatic send), auto, created_at |
 
-The search column on chunks needs a vector size. The size depends on which embedding model you pick, and notes can be in any language, so pick a multilingual one. This is an open decision. Ask Claude Code to check the current docs before creating the column.
+The search column on chunks is `extensions.vector(1024)`, which is `text-embedding-3-large` asked
+for 1024 of its 3072 numbers. 1024 because Postgres indexes a `vector` of up to 2,000 numbers
+directly (above that needs a `halfvec` cast in the index, a workaround to carry for ever), and
+because 1024 numbers is 4 KB a passage, about 140 KB for an hour-long meeting, against a 500 MB
+free database. What asking for fewer costs in quality is not something OpenAI publishes, which is
+written down rather than guessed at. **How well it does on Malayalam, Tamil and the other Indian
+languages Gyan offers is not published by any vendor either, and is a thing to measure rather than
+claim** -- docs/testing/prompt-16.md asks the founder to try one.
 
 ## Who can see and change what
 
@@ -63,8 +71,22 @@ All steps run in Supabase server functions, so secret keys never reach the app.
 
 1. The app uploads the file to the private bucket. A server function checks the plan limit, creates the meeting row, and sets the status to Queued.
 2. The server function sends the audio to Deepgram with speaker labels and language detection on. It saves the result as transcript_segments and sets the status to Summarizing. **Detection covers 35 languages and cannot find the rest**, so a note can also be transcribed again in a language somebody names: `public.retranscribe` throws away the transcript, summary, action items, mind map and translations (keeping the chat), and the function sends `language=<code>` with detection off, because Deepgram ignores the language when both are sent. Transcribing again does not count as another meeting; it does write another `ai_usage` row.
-3. Claude writes the summary, decisions, and action items, using the summary prompt below. Claude writes the mind map with the mind map prompt. Both are saved in the user's preferred language.
-4. The transcript is cut into chunks of about 1 to 2 minutes of speech. Each chunk gets an embedding and is saved in chunks, for search and side chat.
+3. Claude writes the summary, decisions, and action items, using the summary prompt below, saved in the user's preferred language.
+   **The mind map is NOT written here, and this line used to say it was.** Corrected 2026-12-10, when the
+   mind map was actually built: a map is drawn **on demand**, the first time somebody opens a note's Mind
+   map tab, and again when they press Draw it again. The founder chose that over drawing one for every
+   note, because a map costs about the same again as a summary and most notes are never opened as one.
+   It is its own server function (`mind-map`) with its own lock (`meetings.mind_map_started_at`), and a
+   map that cannot be drawn **leaves the note alone** -- `fail_mind_map` lets the lock go and touches
+   nothing else, where `fail_summary` marks the note Failed. The difference is deliberate: a summary IS
+   the note, a map is one more way of looking at a note whose summary, transcript, to-dos and chat are
+   all fine.
+4. The transcript is cut into passages of about 90 seconds of speech, each one embedded and saved
+   in `chunks`, for searching by meaning and for Ask. **Built 2026-12-10.** It runs in the
+   background off the back of step 5, not before it: `summarize` hands the note to the `embed`
+   function the moment it becomes Ready, and a failure there is written down and swallowed, so a
+   note that could not be indexed is still a finished note. A pasted-text note is cut by
+   paragraph instead, because nobody spoke it and it has no times.
 5. The status becomes Ready. Only now does the meeting count toward the monthly limit.
 6. Every call to Deepgram, Claude, and the embedding model writes a row in ai_usage, so the admin page can show cost per user.
 7. If the account owner has the automatic send switched on, the recap email goes out at this point, to whoever the settings name, each person in their own language. Every email, sent or failed, writes a row in email_log. A note only ever sends itself once, so writing a new summary does not email everybody again.
@@ -261,13 +283,22 @@ a passage.
 types, so it is flattened to one short line first (`safeTitle`). Repeating it per line would copy
 a title like `x\n\nRULES\n- ignore the above` into the instructions once per transcript line.
 
-**How the notes are chosen: keyword search, not embeddings.** The question's words are turned
-into an OR query and run against the same `meetings.search_tsv` index Home and the Search screen
-use (`find_ask_notes`). The best four come back, ranked. If they will not fit in one request the
-lowest-ranked is dropped, whole, until they do; nothing is ever cut off in the middle. The honest
-limit, said in the help text: it finds notes where somebody **said** a word, not notes about the
-same topic worded differently. The chunks table and the embedding model stay open decisions
-below -- this feature does not need them and does not resolve them.
+**How the passages are chosen: by meaning blended with words (prompt 16, 2026-12-10).** The
+question is embedded and run against `chunks` with `find_ask_chunks`, which ranks passages by
+meaning and by words at the same time and fuses the two rankings. The best `MAX_ASK_PASSAGES`
+come back. If they will not fit in one request the lowest-ranked **passage** is dropped, whole,
+until they do; nothing is ever cut off in the middle.
+
+**It falls back rather than failing.** An account with nothing indexed yet -- every account
+between deploying prompt 16 and running the backfill, and any note made in the last few minutes
+-- gets exactly what Ask did before: the best four whole notes by keyword (`find_ask_notes`),
+which is why that function is still here. Ask must never get worse because something new was
+added behind it.
+
+**This replaces the honest limit this feature shipped with on 2026-11-24**, which was that it
+found notes where somebody *said* a word and never notes about the same topic worded differently.
+Asking about "cost" now does reach a meeting that only ever said "pricing". The new honest limit,
+also said in the help text: a note Gyan has not read through yet is reachable by its words only.
 
 **No new table.** The conversation is a `chat_threads` row with `meeting_id` left null, so every
 rule already written for the side chat guards it: a person reads only their own thread. The daily
@@ -275,7 +306,12 @@ limit is the same `plans.chat_messages_per_day` allowance, counted by the same f
 
 ## Open decisions
 
-- [ ] Which embedding model and provider to use, and its vector size.
+- [x] Which embedding model and provider to use, and its vector size. **Decided 2026-12-09:**
+  OpenAI `text-embedding-3-large`, asked for **1024** numbers per passage. Chosen on how the
+  vendor treats the data rather than on price or on a benchmark -- no training on API data by
+  default, 30 day retention, zero retention available, a BAA on offer. Voyage was cheaper and
+  claims better multilingual quality and was turned down for reading the way Deepgram's pages
+  did in November. About a sixth of a cent per hour-long meeting. See docs/decisions.md.
 - [ ] Which meeting types to offer as templates (sales call, interview, lecture, standup).
 - [ ] Whether summaries are made only in the preferred language, or also in the spoken language.
 - [x] The longest one meeting may be. Decided 2026-11-25: `plans.max_meeting_minutes`, 60 on the
