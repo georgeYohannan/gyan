@@ -415,6 +415,41 @@ describe('when something is wrong', () => {
 });
 
 // -----------------------------------------------------------------------------------------------
+describe('how long the recording was', () => {
+  /**
+   * THE NUMBER IS READ AGAIN AFTER THE RECORDER HAS STOPPED -- the uploader asks for it when it
+   * tells the database how long the recording was -- and a stopped recorder is free to report a
+   * duration of nothing. Taking that at face value would overwrite a real figure with 0 and save
+   * the note as zero seconds long, with nothing anywhere throwing and nothing on screen looking
+   * wrong until somebody opened the note a week later.
+   */
+  test('a recorder that reports nothing after stopping does not erase the length', async () => {
+    await render(<RecordScreen />);
+    await fireEvent.press(await screen.findByTestId('record-start'));
+    await screen.findByTestId('record-recording');
+
+    // Twelve and a half minutes recorded...
+    audio.__recorder.durationMillis = 754_000;
+    const deps = mockUploaderMade.mock.calls[0][3] as { secondsFor: () => number };
+    expect(deps.secondsFor()).toBe(754);
+
+    // ...and then the recorder stops and says nothing.
+    audio.__recorder.durationMillis = 0;
+    expect(deps.secondsFor()).toBe(754);
+  });
+
+  test('and it rounds down to whole seconds rather than carrying a fraction', async () => {
+    await render(<RecordScreen />);
+    await fireEvent.press(await screen.findByTestId('record-start'));
+    await screen.findByTestId('record-recording');
+    const deps = mockUploaderMade.mock.calls[0][3] as { secondsFor: () => number };
+
+    audio.__recorder.durationMillis = 9_999;
+    expect(deps.secondsFor()).toBe(9);
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
 describe('stopping', () => {
   test('Stop cuts the recording up, sends it, and opens the note', async () => {
     await render(<RecordScreen />);

@@ -205,7 +205,13 @@ export function useMicRecorder(): MicRecorder {
 
   const seconds = useCallback(() => {
     const millis = status()?.durationMillis;
-    if (typeof millis === 'number' && Number.isFinite(millis) && millis >= 0) {
+    // GREATER THAN ZERO, NOT "AT LEAST ZERO", and the difference is the whole length of the
+    // recording. This is read again AFTER the recorder has stopped -- the uploader asks for it
+    // when it tells the database how long the recording was -- and a stopped recorder is free to
+    // report a duration of nothing. Accepting that would overwrite a real figure with 0, and the
+    // note would be saved as zero seconds long with nothing anywhere throwing. A recording of
+    // genuinely no length is not worth distinguishing from one that has not started.
+    if (typeof millis === 'number' && Number.isFinite(millis) && millis > 0) {
       lastSeconds.current = Math.floor(millis / 1000);
     }
     // The last number it said, if it has stopped answering. A clock that jumps back to zero
