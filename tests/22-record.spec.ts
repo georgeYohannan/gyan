@@ -31,7 +31,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoApp, installFakes, signIn } from './fixtures/fake-api';
+import { gotoApp, installFakes, PLAN_FREE, signIn } from './fixtures/fake-api';
 import { byId, DESKTOP, expectNoSideScroll, PHONE } from './fixtures/nav';
 
 const STARTED = 25000;
@@ -281,6 +281,36 @@ test.describe('the confirmation comes first', () => {
     await expect(byId(page, 'record-reminder')).toBeVisible();
     await expect(page.getByText('Tell everyone in the room that you are recording, before you start.')).toBeVisible();
   });
+
+  /**
+   * Said BEFORE they start, not only five minutes before the end. Somebody about to record a
+   * ninety-minute meeting on a plan that allows sixty should find that out now.
+   */
+  test('the screen says how long a recording may be, up front, using the plan’s own number', async ({
+    page,
+  }) => {
+    await installFakes(page, { phoneConsentGiven: true });
+    await signIn(page);
+    await openRecord(page);
+    await expect(byId(page, 'record-length-note')).toBeVisible();
+    // 60 is the Free plan's real number, from the migration, not one this test invented.
+    await expect(page.getByText('Your plan allows up to 60 minutes in one note.')).toBeVisible();
+  });
+
+  /**
+   * A plan that does not limit length says NOTHING. A sentence about the three-and-a-quarter-hour
+   * ceiling would be true, useless, and about the size of a file rather than about them.
+   */
+  test('a plan with no length limit is told nothing about one', async ({ page }) => {
+    await installFakes(page, {
+      phoneConsentGiven: true,
+      planAndUsage: { ...PLAN_FREE, max_meeting_minutes: null },
+    });
+    await signIn(page);
+    await openRecord(page);
+    await expect(byId(page, 'record-start')).toBeVisible();
+    await expect(byId(page, 'record-length-note')).toHaveCount(0);
+  });
 });
 
 // ===============================================================================================
@@ -419,6 +449,53 @@ test.describe('one that was left behind', () => {
     const names = recorder.functionCalls.map((c) => c.name);
     expect(names).toContain('finish_browser_recording');
     expect(names).toContain('join-recording');
+  });
+
+  /**
+   * THE ONE WHO MOST NEEDS THIS CARD HAS UPLOADED NOTHING. A phone does not upload until Stop,
+   * so somebody who recorded with no signal has zero pieces in the bucket by definition -- and
+   * the filter that decides which recordings to offer used to require at least one. The whole
+   * file is on the phone, untouched.
+   */
+  test('a phone recording with NOTHING uploaded is still offered, because the file is on the phone', async ({
+    page,
+  }) => {
+    await installFakes(page, {
+      unfinishedRecordings: [
+        {
+          meeting_id: '99999999-0000-4000-8000-00000000bb02',
+          parts_uploaded: 0,
+          seconds_recorded: 3600,
+          title: 'An hour with no signal',
+          kind: 'phone',
+        },
+      ],
+    });
+    await signIn(page);
+    await gotoApp(page, '/');
+
+    await expect(byId(page, 'home-unfinished-recordings')).toBeVisible();
+    await expect(page.getByText('An hour with no signal')).toBeVisible();
+    await expect(byId(page, 'home-finish-recording')).toBeVisible();
+  });
+
+  /** A browser recording with nothing uploaded really is nothing, and is still not offered. */
+  test('a browser recording with nothing uploaded is NOT offered, because there is nothing there', async ({
+    page,
+  }) => {
+    await installFakes(page, {
+      unfinishedRecordings: [
+        {
+          meeting_id: '99999999-0000-4000-8000-00000000aa03',
+          parts_uploaded: 0,
+          seconds_recorded: 0,
+          title: 'A tab that never got going',
+        },
+      ],
+    });
+    await signIn(page);
+    await gotoApp(page, '/');
+    await expect(byId(page, 'home-unfinished-recordings')).toHaveCount(0);
   });
 
   test('a browser recording left behind keeps its own, more careful wording', async ({ page }) => {

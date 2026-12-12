@@ -369,7 +369,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'How long can a recording be?',
         items: [
-          'As long as your plan allows for one note. The Free plan allows 60 minutes.',
+          'As long as your plan allows for one note. The Free plan allows 60 minutes, and the Record screen says your own number before you start.',
           'Gyan warns you five minutes before the limit, then stops and writes up what it has.',
           'A recording that reaches the limit is not a failure. You keep everything up to that point.',
         ],
@@ -413,7 +413,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-390.png'),
-        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), and then a wide burnt-orange pill button reading Record. Nothing else is on the screen.',
+        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), then a wide burnt-orange pill button reading Record, and under that one quiet line: Your plan allows up to 60 minutes in one note. Nothing else is on the screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -433,7 +433,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-1280.png'),
-        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, and a burnt-orange Record button that is only as wide as its own word rather than stretching across the window.',
+        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, a burnt-orange Record button that is only as wide as its own word rather than stretching across the window, and under it the quiet line saying the plan allows up to 60 minutes in one note.',
       },
     ],
   },

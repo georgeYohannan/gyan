@@ -250,8 +250,9 @@ Both go on the launch list.
 
 ---
 
-**2,600 unit tests, 241 live database checks and the browser scripts pass**, and 22 of those
-browser scripts are new and drive the real microphone, the real recorder and the real uploads.
+**2,615 unit tests, 241 live database checks and 509 browser scripts pass** — all of them, in one
+run — and 25 of those browser scripts are new and drive the real microphone, the real recorder
+and the real uploads.
 **What none of them can do is lock a phone**, which is why section B is the whole point of this
 page.
 

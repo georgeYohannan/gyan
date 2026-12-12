@@ -15,6 +15,7 @@ import {
   HEARD_DB,
   heardAt,
   KIND_UPLOAD,
+  lengthNote,
   levelFromMetering,
   MAX_RECORDING_FITS,
   MAX_RECORDING_MINUTES,
@@ -333,5 +334,27 @@ describe('how the recording is made', () => {
 
   test('the sample rate is high enough for speech recognition', () => {
     expect(PHONE_RECORDING_OPTIONS.sampleRate).toBeGreaterThanOrEqual(16000);
+  });
+});
+
+describe('what the person is told up front about length', () => {
+  test('it names the plan’s own number', () => {
+    expect(lengthNote(60)).toBe('Your plan allows up to 60 minutes in one note.');
+    expect(lengthNote(180)).toBe('Your plan allows up to 180 minutes in one note.');
+  });
+
+  test('a plan with no limit is not told about the size of a file', () => {
+    // True, useless, and about Gyan's storage rather than about them.
+    expect(lengthNote(undefined)).toBeUndefined();
+    expect(lengthNote(0)).toBeUndefined();
+    expect(lengthNote(Number.NaN)).toBeUndefined();
+  });
+
+  test('a plan more generous than the file can be is told the truth, not the promise', () => {
+    expect(lengthNote(10000)).toBe(`Your plan allows up to ${MAX_RECORDING_MINUTES} minutes in one note.`);
+  });
+
+  test('one minute is a minute', () => {
+    expect(lengthNote(1)).toBe('Your plan allows up to 1 minute in one note.');
   });
 });

@@ -50,6 +50,7 @@ import { getUsage, isLimitReached, type Usage } from '@/lib/notes';
 import {
   effectiveMaxMinutes,
   estimatedBytes,
+  lengthNote,
   MESSAGES,
   QUIET_AFTER_MS,
   sentSoFar,
@@ -124,6 +125,15 @@ type Stage =
   | { name: 'before' }
   | { name: 'recording'; paused: boolean }
   | { name: 'sending'; message: string }
+  /**
+   * Nothing could be sent, and nothing is wrong.
+   *
+   * Its own stage rather than `failed`, because a phone recording that could not be uploaded is
+   * NOT a failure: the whole file is sitting on the device, untouched, and Home will send it.
+   * Showing it under a red border over the word "failed" would tell somebody their meeting was
+   * lost at the exact moment it was completely safe.
+   */
+  | { name: 'later'; message: string }
   | { name: 'failed'; message: string };
 
 export default function RecordScreen() {
@@ -242,6 +252,23 @@ export default function RecordScreen() {
       uploader.current?.stop();
 
       if ((uploader.current?.state().uploaded ?? 0) === 0) {
+        // ----------------------------------------------------------------------------------
+        // NOTHING WAS SENT, AND WHAT THAT MEANS DEPENDS ON THE MACHINE.
+        //
+        // In a BROWSER it means the audio never left the tab, so there is genuinely nothing to
+        // write up and the note is failed -- which is what has happened since prompt 14.6.
+        //
+        // On a PHONE it means the opposite. A phone does not upload until Stop, so somebody who
+        // recorded an hour with no signal has uploaded nothing BY DEFINITION, and the entire
+        // recording is on the device. Failing the note there would be wrong twice: it would tell
+        // them their meeting was lost at the moment it was completely safe, and a failed note is
+        // not offered by Finish it on Home, so it would also take away the way to send it.
+        // The note is left exactly as it is, at Recording, which is what Home looks for.
+        // ----------------------------------------------------------------------------------
+        if (recorder.kind === 'file') {
+          setStage({ name: 'later', message: MESSAGES.savedForLater });
+          return;
+        }
         await failRecording(id, SHARED.nothingRecorded);
         setStage({ name: 'failed', message: SHARED.nothingRecorded });
         return;
@@ -547,6 +574,15 @@ export default function RecordScreen() {
                   onPress={start}
                 />
               </View>
+              {/* One quiet line, under the button rather than over it: a fact worth knowing once,
+                  on a screen whose job is a single orange button. The five-minute warning and
+                  the clean stop at the limit are still there; this is so nobody finds out at
+                  minute fifty-five of a meeting they cannot hold again. */}
+              {lengthNote(planMinutes) ? (
+                <Body small color="textSecondary" testID="record-length-note">
+                  {lengthNote(planMinutes)}
+                </Body>
+              ) : null}
             </View>
           ) : (
             <Body small color="textSecondary" testID="record-not-ticked">
@@ -648,6 +684,17 @@ export default function RecordScreen() {
                 borderRadius: Radius.pill,
               }}
             />
+          </View>
+        </GlassPanel>
+      ) : null}
+
+      {stage.name === 'later' ? (
+        <GlassPanel style={{ gap: Spacing.three, borderLeftWidth: 3, borderLeftColor: Colors.record }}>
+          <Body accessibilityRole="alert" testID="record-later">
+            {stage.message}
+          </Body>
+          <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
+            <Button label="Go to Home" variant="secondary" onPress={() => router.replace('/')} />
           </View>
         </GlassPanel>
       ) : null}

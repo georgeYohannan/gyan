@@ -596,7 +596,12 @@ export const PLAN_FREE: Row = {
   meetings_per_month: 5,
   chat_messages_per_day: 20,
   seats_included: 1,
-  max_meeting_minutes: null,
+  // 60, because that is what the DATABASE says. `20261125120000_meeting_bot.sql` sets the Free
+  // plan to 60 minutes, and this fixture said null -- which quietly meant "no limit" in every
+  // browser script and in every help picture. It went unnoticed until prompt 17 put the plan's
+  // own number on the Record screen and the picture came back without it. A fake that is more
+  // generous than the real thing is a fake that hides a message somebody will really see.
+  max_meeting_minutes: 60,
   meetings_used: 2,
   chat_messages_used: 4,
   chat_messages_left: 16,

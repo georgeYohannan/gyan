@@ -66,11 +66,13 @@ jest.mock('@/lib/consent', () => ({
 }));
 
 const mockStartRecording = jest.fn();
+const mockFinishRecording = jest.fn(async () => undefined);
+const mockFailRecording = jest.fn(async () => undefined);
 jest.mock('@/lib/browser-recording', () => ({
   ...jest.requireActual('@/lib/browser-recording'),
   startRecording: (...a: unknown[]) => mockStartRecording(...a),
-  finishRecording: jest.fn(async () => undefined),
-  failRecording: jest.fn(async () => undefined),
+  finishRecording: (...a: unknown[]) => mockFinishRecording(...(a as [])),
+  failRecording: (...a: unknown[]) => mockFailRecording(...(a as [])),
   joinRecording: jest.fn(async () => ({ ok: true })),
 }));
 
@@ -81,16 +83,18 @@ jest.mock('@/lib/mic-capture', () => ({
 }));
 
 const mockAdd = jest.fn();
+/** How many pieces the stand-in uploader says reached the bucket. 0 is "no connection". */
+let mockUploadedCount = 1;
 jest.mock('@/lib/recording-upload', () => ({
   makeUploader: (...a: unknown[]) => {
     mockUploaderMade(...a);
     return {
       add: mockAdd,
       resume: async () => undefined,
-      drain: async () => true,
+      drain: async () => mockUploadedCount > 0,
       stop: () => undefined,
-      state: () => ({ uploaded: 1, waiting: 0, struggling: false }),
-      secondsUploaded: () => 5,
+      state: () => ({ uploaded: mockUploadedCount, waiting: 0, struggling: false }),
+      secondsUploaded: () => mockUploadedCount * 5,
     };
   },
 }));
@@ -104,6 +108,7 @@ const usage = (used = 0, limit = 5) => ({
 });
 
 beforeEach(() => {
+  mockUploadedCount = 1;
   audio.__reset();
   [
     mockReplace,
@@ -116,7 +121,15 @@ beforeEach(() => {
     mockFreeSpace,
     mockAdd,
     mockUploaderMade,
+    mockFinishRecording,
+    mockFailRecording,
   ].forEach((m) => m.mockReset());
+  // RE-SET, NOT JUST CLEARED. `mockReset` strips the implementation as well as the calls, so
+  // without this these two come back returning `undefined` rather than a promise -- and the
+  // screen's `failRecording(...).catch(...)` then throws on undefined. The same shape of trap as
+  // the Supabase builder on 2026-11-20: a stand-in that is subtly not what the real thing is.
+  mockFinishRecording.mockResolvedValue(undefined);
+  mockFailRecording.mockResolvedValue(undefined);
   mockGetUsage.mockResolvedValue(usage());
   mockMinutes.mockResolvedValue(60);
   mockHasAgreed.mockResolvedValue(true);
@@ -465,6 +478,42 @@ describe('stopping', () => {
     fireEvent.press(await screen.findByTestId('record-start'));
     fireEvent.press(await screen.findByTestId('record-stop'));
     expect(await screen.findByTestId('record-sending')).toBeTruthy();
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
+describe('when the phone has no connection at all', () => {
+  /**
+   * A PHONE DOES NOT UPLOAD UNTIL STOP, so somebody who recorded an hour with no signal has
+   * uploaded nothing BY DEFINITION. Failing the note there would be wrong twice over: it would
+   * tell them their meeting was lost at the moment it was completely safe, and a failed note is
+   * not offered by Finish it on Home -- so it would also take away the only way to send it.
+   */
+  test('nothing sent is NOT a failure, and the note is left alone', async () => {
+    mockUploadedCount = 0;
+    await render(<RecordScreen />);
+    await fireEvent.press(await screen.findByTestId('record-start'));
+    await fireEvent.press(await screen.findByTestId('record-stop'));
+
+    expect(await screen.findByTestId('record-later')).toBeTruthy();
+    expect(screen.getByText(MESSAGES.savedForLater)).toBeTruthy();
+
+    // Not failed, not finished, and not navigated away from.
+    expect(screen.queryByTestId('record-failed')).toBeNull();
+    expect(mockFailRecording).not.toHaveBeenCalled();
+    expect(mockFinishRecording).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalledWith(expect.stringContaining('/note/'));
+  });
+
+  test('and it says where to go to finish it', async () => {
+    mockUploadedCount = 0;
+    await render(<RecordScreen />);
+    await fireEvent.press(await screen.findByTestId('record-start'));
+    await fireEvent.press(await screen.findByTestId('record-stop'));
+    await screen.findByTestId('record-later');
+    expect(screen.getByText(MESSAGES.savedForLater)).toBeTruthy();
+    expect(MESSAGES.savedForLater).toMatch(/Finish it/);
+    expect(MESSAGES.savedForLater.toLowerCase()).not.toMatch(/failed|lost|error|sorry/);
   });
 });
 

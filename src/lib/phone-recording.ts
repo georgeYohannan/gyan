@@ -149,6 +149,10 @@ export const MESSAGES = {
     'You can close Gyan. The recording is on your phone, and you can finish the note from Home.',
   stopped: 'Recording stopped. Sending it to Gyan…',
 
+  // --- nothing could be sent ---
+  savedForLater:
+    'Gyan could not reach the internet, so nothing has been sent yet. The whole recording is safe on this phone. Open Home and press Finish it when you are back online.',
+
   // --- finishing one that was left behind ---
   interruptedOnPhone:
     'This recording stopped before you pressed Stop. The whole thing is still on this phone.',
@@ -229,6 +233,30 @@ export function sentSoFar(sent: number, total: number): string {
   if (all === 0) return 'Getting the recording ready to send…';
   if (all === 1) return done === 1 ? 'Sent.' : 'Sending the recording…';
   return `Sent ${done} of ${all} pieces.`;
+}
+
+/**
+ * What to say up front about how long a recording may be, or nothing when there is no limit.
+ *
+ * WHY UP FRONT AND NOT ONLY AT THE END. The screen already warns five minutes before the limit
+ * and stops cleanly at it, keeping everything recorded so far -- so nothing is ever lost. But
+ * somebody about to record a ninety-minute meeting on the Free plan should find that out before
+ * they start it, not at minute fifty-five, and the brief asks for the person to be warned about
+ * the longest recording Gyan supports rather than merely handled at it.
+ *
+ * It is one quiet line under the button, not a banner. A plan limit is a fact worth knowing once
+ * and not worth shouting on a screen whose job is a single orange button.
+ *
+ * Nothing is said when the plan does not limit length: a sentence about the 195-minute ceiling
+ * would be true, useless, and about the size of a file rather than about them.
+ */
+export function lengthNote(planMinutes?: number): string | undefined {
+  if (typeof planMinutes !== 'number' || !Number.isFinite(planMinutes) || planMinutes <= 0) {
+    return undefined;
+  }
+  const capped = effectiveMaxMinutes(planMinutes);
+  const unit = capped === 1 ? 'minute' : 'minutes';
+  return `Your plan allows up to ${capped} ${unit} in one note.`;
 }
 
 /**

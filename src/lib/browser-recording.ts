@@ -394,10 +394,21 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
         kind: (r.kind === 'phone' ? 'phone' : 'browser') as RecordingKind,
       };
     })
-    // Only the ones with something worth joining, and only the ones still at Recording. A row
-    // with no pieces is a recording that never got going, and offering to finish it would be
-    // offering somebody an empty note.
-    .filter((row) => row.meetingId !== '' && row.partsUploaded > 0 && row.status === 'recording')
+    // Only the ones with something worth joining, and only the ones still at Recording.
+    //
+    // "SOMETHING WORTH JOINING" MEANS DIFFERENT THINGS ON THE TWO MACHINES, and reading it the
+    // browser's way on a phone was a real hole. For a BROWSER recording, no pieces uploaded
+    // means the audio never left the tab, so offering to finish it would be offering somebody an
+    // empty note. For a PHONE recording it means the opposite: the whole file is still sitting
+    // on the device, untouched, because a phone does not upload until you press Stop. Somebody
+    // who recorded an hour with no signal had nothing uploaded by definition -- and was the one
+    // person who most needed this card.
+    .filter(
+      (row) =>
+        row.meetingId !== '' &&
+        row.status === 'recording' &&
+        (row.partsUploaded > 0 || row.kind === 'phone'),
+    )
     .map((row) => ({
       meetingId: row.meetingId,
       title: row.title,
