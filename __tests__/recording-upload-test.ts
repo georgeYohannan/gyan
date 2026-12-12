@@ -5,6 +5,7 @@
  * wrong -- a failing upload, a connection that comes back, a tab that closed mid-recording --
  * rather than by reading the code and agreeing with it.
  */
+import type { Piece, Sendable } from '@/lib/recording-piece';
 import { makeUploader, type UploadState } from '@/lib/recording-upload';
 
 const ACCOUNT = '22222222-0000-4000-8000-000000000002';
@@ -15,7 +16,7 @@ const piece = (n: number) => new Blob([`piece ${n}`], { type: 'audio/webm' });
 /** A stand-in for the bucket, the computer's own storage and the database, all recording calls. */
 function harness(options: { failUploads?: number; failEvery?: (path: string) => boolean } = {}) {
   const uploadedPaths: string[] = [];
-  const kept = new Map<number, Blob>();
+  const kept = new Map<number, Piece>();
   const forgotten: number[] = [];
   const told: { parts: number; seconds: number }[] = [];
   let forgotAll = false;
@@ -41,8 +42,8 @@ function harness(options: { failUploads?: number; failEvery?: (path: string) => 
         order.push(`upload ${path}`);
         uploadedPaths.push(path);
       },
-      keep: async (_m: string, index: number, part: Blob) => {
-        order.push(`keep ${index}`);
+      keep: async (_m: string, index: number, part: Piece, ext: string = '.webm') => {
+        order.push(`keep ${index}${ext === '.webm' ? '' : ` as ${ext}`}`);
         kept.set(index, part);
       },
       forget: async (_m: string, index: number) => {
@@ -53,7 +54,7 @@ function harness(options: { failUploads?: number; failEvery?: (path: string) => 
       forgetAll: async () => {
         forgotAll = true;
       },
-      waiting: async () => [] as { index: number; part: Blob }[],
+      waiting: async () => [] as { index: number; part: Sendable }[],
       // The real one answers with the plan's limit in minutes once a recording has passed it,
       // and undefined while it has not -- so the type has to allow both, or a test that returns
       // a verdict cannot be written.

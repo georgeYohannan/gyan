@@ -293,3 +293,86 @@ export function autoJoinConsentFingerprint(
   }
   return `${AUTO_JOIN_CONSENT_VERSION}-${a.toString(16).padStart(8, '0')}-${text.length}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// RECORDING THE PEOPLE IN THE ROOM WITH YOU, ON A PHONE (prompt 17)
+//
+// The fifth and last set. This one is different from all four above in one way that changes the
+// words: the people being recorded are standing next to the person recording them. There is no
+// bot to see, no chat to paste into and no notetaker in a list -- but there is also nothing
+// hidden, because a phone on the table and a person who can simply say it out loud is the most
+// direct notice any of these five have.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What the person confirms ONCE, before their first phone recording.
+ *
+ * ONCE, NOT BEFORE EVERY RECORDING, which is the founder's decision of 2026-12-11 and is a
+ * narrower promise than the browser's. The browser recording asks every time because nothing in
+ * the call reveals it, so each recording is a separate thing somebody could forget they were
+ * doing. Here the phone is on the table in front of everybody and the person is in the room:
+ * asking them to re-read four paragraphs while a conversation is already running is friction that
+ * buys nothing, and in practice it trains people to tap through it. So the full confirmation is
+ * asked once and remembered against the person in `consent_records`, and every Record screen
+ * afterwards carries PHONE_CONSENT_REMINDER, which is the part that is worth saying every time.
+ *
+ * FOUR LINES, AND THE FIRST THREE ARE FACTS RATHER THAN PROMISES, the same structure the browser
+ * and auto-join wording use. The first is what people do not think about: Gyan records the whole
+ * room, not just whoever is talking to them. The second names the legal risk honestly and refuses
+ * to pretend Gyan can resolve it. The third is the thing people most want to know and are least
+ * often told -- where the recording goes and that they can get rid of it. Only the fourth is
+ * something the person undertakes.
+ *
+ * STILL DRAFT. Like the other four, these words have not been read by a lawyer, and
+ * BOT_CONSENT_STATUS is shown on screen beside them.
+ */
+export const PHONE_CONSENT_LINES = [
+  'Gyan records everyone the microphone can hear, not only you. Whoever is in the room is in the recording.',
+  'Some places require everyone’s permission, not just yours. Several US states are like this, and Gyan does not know which law applies where you are sitting.',
+  'The recording and its transcript are kept on your Gyan account, where you and your teammates can read them, and you can delete the note at any time.',
+  'I have the right to record this conversation, and I will tell the people in the room.',
+] as const;
+
+/** The heading above those lines, and the words on the tick box. */
+export const PHONE_CONSENT_TITLE = 'Before Gyan records the room';
+export const PHONE_CONSENT_TICK = 'I understand all four, and I confirm the last one';
+export const PHONE_CONSENT_NOT_TICKED = 'Tick the box above to start recording.';
+
+/**
+ * The one line that shows on EVERY Record screen, confirmation or no confirmation.
+ *
+ * This is what the product spec has asked for since week one -- "show a short reminder to tell
+ * everyone that they are being recorded" -- and it is the half of the promise that survives
+ * asking the long confirmation only once. It is deliberately an instruction rather than a
+ * reassurance: the only thing that tells the other people is this person opening their mouth.
+ */
+export const PHONE_CONSENT_REMINDER =
+  'Tell everyone in the room that you are recording, before you start.';
+
+/** Raise this whenever any of the phone words above change, so a fresh confirmation is asked for. */
+export const PHONE_CONSENT_VERSION = 'p1';
+
+/**
+ * A short fingerprint of the exact phone words confirmed, stored beside the confirmation.
+ *
+ * The fourth separate function rather than one shared one taking a version, for the fourth time
+ * and the same reason: these are different statements about different things, and one function
+ * would let a change to the browser's wording silently invalidate a confirmation somebody gave
+ * about recording a room.
+ *
+ * THE REMINDER IS FOLDED IN on purpose, the way the browser's fingerprint folds in the sentence
+ * it tells people to paste. Line four is a promise to tell the room, and the reminder is the
+ * instruction that makes that promise actionable, so changing it changes what was agreed to.
+ */
+export function phoneConsentFingerprint(
+  lines: readonly string[] = PHONE_CONSENT_LINES,
+  reminder: string = PHONE_CONSENT_REMINDER,
+): string {
+  const text = [...lines, reminder].join('\n');
+  let a = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    a ^= text.charCodeAt(i);
+    a = Math.imul(a, 0x01000193) >>> 0;
+  }
+  return `${PHONE_CONSENT_VERSION}-${a.toString(16).padStart(8, '0')}-${text.length}`;
+}

@@ -35,6 +35,14 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Gyan uses the microphone to record the conversation you are in, so it can write you a transcript and a summary. Recording only ever starts when you press Record.",
+          "enableBackgroundRecording": true,
+          "enableBackgroundPlayback": false
+        }
       ]
     ],
     "experiments": {

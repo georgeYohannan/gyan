@@ -40,7 +40,12 @@ test('a new person with no notes is invited to make one', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
 });
 
-test('New note offers four ways in, and says which are coming later', async ({ page }) => {
+/**
+ * CHANGED IN PROMPT 17. Record used to be the other half of this test: dimmed, labelled Coming
+ * soon, and asserted disabled. It works now, so what is worth holding down is the opposite --
+ * that it is live and goes somewhere. Meeting link is still the one that is switched off.
+ */
+test('New note offers the ways in, and says which are still coming later', async ({ page }) => {
   await installFakes(page);
   await signIn(page);
   await page.getByTestId('home-new-note').click();
@@ -48,8 +53,14 @@ test('New note offers four ways in, and says which are coming later', async ({ p
   await expect(page.getByRole('heading', { name: 'New note' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Upload' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Paste text' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Record, Coming soon' })).toBeDisabled();
+  // `exact` because a name match is a substring match by default, and "Record" also finds
+  // "Record meeting" -- which is a different card for a different feature.
+  await expect(page.getByRole('button', { name: 'Record', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Meeting link, Coming soon' })).toBeDisabled();
+
+  // And it really is a door, not just an undimmed card.
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await expect(page).toHaveURL(/\/record$/);
 });
 
 test('pasted text is sent, and asks for a summary with no transcript step', async ({ page }) => {
