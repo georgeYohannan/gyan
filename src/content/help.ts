@@ -336,12 +336,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-390.png'),
-        alt: 'The New note screen on a phone. Under the title, a heading asks How do you want to add it? with a line under it, then 5 choices. Record is dimmed with a Coming soon label and says it records the people in the room with you, on your phone. Record meeting says it records a call in this browser and that no bot joins. Upload, Paste text and Meeting link are ready to tap. Below them: a quiet line saying Meeting bot: not included on this plan, then Meetings used this month, 2 of 5, a meter of five blocks with two filled, the second one burnt orange, and the words Free plan.',
+        alt: 'The New note screen on a phone. Under the title, a heading asks How do you want to add it? with a line under it, then 5 choices, all of them ready to tap. Record comes first and says it records the people in the room with you, on this device. Record meeting says it records a call in this browser and that no bot joins. Then Upload, Paste text and Meeting link. Below them: a quiet line saying Meeting bot: not included on this plan, then Meetings used this month, 2 of 5, a meter of five blocks with two filled, the second one burnt orange, and the words Free plan.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-1280.png'),
-        alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 5 choices, a line saying Meeting bot: not included on this plan, and the same meter.',
+        alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 5 choices with Record first, a line saying Meeting bot: not included on this plan, and the same meter.',
       },
     ],
   },
@@ -413,17 +413,27 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-390.png'),
-        alt: 'PLACEHOLDER',
+        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), and then a wide burnt-orange pill button reading Record. Nothing else is on the screen.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-consent-390.png'),
+        alt: 'The confirmation Gyan asks for once, before a first recording, on a phone. Under a heading reading Before Gyan records the room are four paragraphs: that Gyan records everyone the microphone can hear and not only you; that some places require everyone\u2019s permission and Gyan does not know which law applies where you are sitting; that the recording and its transcript are kept on your Gyan account where teammates can read them and you can delete the note; and that I have the right to record this conversation, and I will tell the people in the room. Under them an empty tick box labelled I understand all four, and I confirm the last one, then a quiet line saying DRAFT wording: a lawyer has not checked these words yet, and under that, Tick the box above to start recording. There is no Record button anywhere on the screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-recording-390.png'),
-        alt: 'PLACEHOLDER',
+        alt: 'The Record screen on a phone while it is recording. A glass panel holds a small burnt-orange dot beside a large white 0:04, then a row labelled You and the room with sixteen small blocks of which ten are lit bright blue, and the word Heard in green at the right. Under it a quiet line reads Saved so far: 0:00 of 0:04. At the bottom of the panel, a burnt-orange Stop recording button and a quiet Pause button side by side.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-sending-390.png'),
+        alt: 'The Record screen on a phone after Stop, while it sends. A glass panel says The recording is on your phone. Gyan is sending it now, with a thin progress bar under it that is about a fifth filled in brand blue.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-1280.png'),
-        alt: 'PLACEHOLDER',
+        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, and a burnt-orange Record button that is only as wide as its own word rather than stretching across the window.',
       },
     ],
   },

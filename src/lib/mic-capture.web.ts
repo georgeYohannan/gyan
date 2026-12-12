@@ -63,26 +63,50 @@ export type MicRecorder = {
   seconds(): number;
   running(): boolean;
   interrupted(): boolean;
-  start(limitSeconds: number | undefined, name: string): Promise<void>;
+  start(
+    limitSeconds: number | undefined,
+    name: string,
+    onPart?: (part: Piece, index: number) => void,
+  ): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<{ seconds: number }>;
   pieces(name?: string): Promise<{ count: number; read(index: number): Promise<Piece> }>;
   discard(name?: string): Promise<void>;
   release(): void;
-  /** Set by the screen before start, so live pieces have somewhere to go. */
-  onPart?: (part: Piece, index: number) => void;
 };
 
 /**
- * There is nothing to ask for ahead of time in a browser.
+ * Really asks for the microphone, by opening it and letting it go again.
  *
- * `getUserMedia` is both the request and the start, so asking separately would put the browser's
- * permission box up twice. The real answer comes back from `start`, which is why the refusal
- * messages live there.
+ * THE BUG THIS REPLACED, which a browser script found. This used to return 'granted' without
+ * asking anything, on the reasoning that `getUserMedia` is both the request and the start so
+ * asking twice would show the browser's box twice. That reasoning was wrong twice over. The box
+ * is shown once per site and remembered, so a second call does not ask again -- and far worse,
+ * returning 'granted' without knowing meant the Record screen made the NOTE first and discovered
+ * the refusal afterwards. Somebody who pressed "Don't allow" was left with a note sitting at
+ * Recording for ever, on Home, with nothing in it and no way to get rid of it except deleting it.
+ *
+ * So the question is actually asked. The track is stopped the instant the answer comes back --
+ * nothing is recorded here and the microphone light goes straight out again.
  */
 export async function askForMicrophone(): Promise<MicPermission> {
-  return 'granted';
+  try {
+    const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+    probe.getTracks().forEach((t) => t.stop());
+    return 'granted';
+  } catch (e) {
+    const name = (e as { name?: string })?.name ?? '';
+    if (name !== 'NotAllowedError' && name !== 'SecurityError') return 'denied';
+    // A refusal and a block look the same to a page. Permissions can tell them apart where it
+    // exists, and where it does not the gentler message is the right guess.
+    try {
+      const asked = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+      return asked?.state === 'denied' ? 'blocked' : 'denied';
+    } catch {
+      return 'denied';
+    }
+  }
 }
 
 /** A browser does not say, and does not need to: the pieces go up as they are made. */
@@ -136,6 +160,7 @@ export function useMicRecorder(): MicRecorder {
   let runningSince: number | undefined;
   let peak = 0;
   let released = false;
+  let onParts: ((part: Piece, index: number) => void) | undefined;
 
   const handle: MicRecorder = {
     kind: 'live',
@@ -174,16 +199,16 @@ export function useMicRecorder(): MicRecorder {
      */
     interrupted: () => stream !== undefined && stream.getAudioTracks().every((t) => t.readyState === 'ended'),
 
-    /**
-     * `limitSeconds` is accepted and not used here, on purpose.
-     *
-     * On a phone it becomes `record({ forDuration })` and the OS enforces it, which matters
-     * because a phone throttles timers when the screen is off. A browser tab in the foreground
-     * has a clock the screen can trust, so the limit is enforced by the screen's own tick and by
-     * the database's verdict on every piece that lands -- the two guards the browser recording
-     * has used since 2026-11-30. One signature for both platforms is worth an unused argument.
-     */
-    async start(_limitSeconds) {
+    async start(limitSeconds, name, onPart) {
+      // `limitSeconds` and `name` are accepted and not used here, on purpose. On a phone they
+      // become `record({ forDuration })` and the file the recording is kept under, and the OS
+      // enforces the limit -- which matters because a phone throttles timers when the screen is
+      // off. A browser tab in the foreground has a clock the screen can trust, so the limit is
+      // enforced by the screen's own tick and by the database's verdict on every piece that
+      // lands. One signature for both platforms is worth two unused arguments.
+      void limitSeconds;
+      void name;
+      onParts = onPart;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           // Left as the browser's own capture. Echo cancellation and automatic gain are tuned
@@ -223,7 +248,7 @@ export function useMicRecorder(): MicRecorder {
       recorder.addEventListener('dataavailable', (event) => {
         // A zero-length piece happens when nothing was captured in the window. Counting it would
         // put a hole in the sequence the server joins by, so it is dropped.
-        if (event.data && event.data.size > 0) handle.onPart?.(event.data, index++);
+        if (event.data && event.data.size > 0) onParts?.(event.data, index++);
       });
       index = 0;
       recordedMs = 0;

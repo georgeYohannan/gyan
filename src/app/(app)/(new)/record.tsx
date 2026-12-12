@@ -30,6 +30,7 @@ import {
   limitStopped,
   limitWarning,
   MESSAGES as SHARED,
+  PART_SECONDS,
   savedSoFar,
   startRecording,
 } from '@/lib/browser-recording';
@@ -89,6 +90,36 @@ import { formatTime } from '@/lib/transcripts';
  * those three seconds are real words nobody gets back, so recording starts at once and the meter
  * is live. If nothing is heard for ten seconds the screen says so, quietly, and never blocks.
  */
+/**
+ * Turns whatever went wrong into a sentence a person can act on.
+ *
+ * THE BUG THIS EXISTS FOR. A browser's microphone failure arrives as a `MicError`, whose
+ * `message` is its CODE -- 'denied', 'blocked', 'failed' -- because the code is what the screen
+ * is meant to branch on. The first version of this screen printed `error.message` straight into
+ * the warning, so somebody who tapped "Don't allow" was shown the single word **denied**. It
+ * looked like a sentence was missing rather than like a mistake, and a browser script is what
+ * found it.
+ *
+ * The code is read off the error rather than by instanceof, because `MicError` only exists in
+ * the web half of `mic-capture` -- on a phone the refusal comes back through
+ * `askForMicrophone()` instead, and this screen must not need to know which half it is talking
+ * to.
+ */
+function whyItDidNotStart(e: unknown): string {
+  const code = (e as { code?: string } | undefined)?.code;
+  if (code === 'blocked') return Platform.OS === 'web' ? MESSAGES.micBlockedWeb : MESSAGES.micBlocked;
+  if (code === 'denied') return MESSAGES.micRefused;
+  if (code === 'failed') return MESSAGES.startProblem;
+
+  const said = (e as Error | undefined)?.message ?? '';
+  if (said === 'consent_not_saved') {
+    return 'Gyan could not save your confirmation, so it has not started recording. Check your connection and try again.';
+  }
+  // A message the database wrote for a person -- the monthly limit, mostly. Those are already
+  // plain sentences; anything else falls back rather than being shown raw.
+  return said.includes(' ') ? said : MESSAGES.startProblem;
+}
+
 type Stage =
   | { name: 'before' }
   | { name: 'recording'; paused: boolean }
@@ -166,7 +197,7 @@ export default function RecordScreen() {
       wrappingUp.current = true;
       setStage({ name: 'sending', message });
 
-      const { seconds } = await recorder.stop().catch(() => ({ seconds: elapsed }));
+      await recorder.stop().catch(() => undefined);
 
       // ------------------------------------------------------------------------------------
       // THE ONE BRANCH ON WHICH MACHINE THIS IS.
@@ -179,8 +210,15 @@ export default function RecordScreen() {
       // phone's own storage before it is uploaded, so the rule holds -- a piece is never only in
       // a variable -- and a dropped connection costs a retry rather than the recording.
       // ------------------------------------------------------------------------------------
+      // WHAT IS TRUE AT THIS MOMENT IS DIFFERENT ON THE TWO MACHINES, so the sentence is too.
+      // On a phone not a byte has left yet and the whole recording is sitting on the device; in
+      // a browser the pieces have been going up for the whole conversation and only the last few
+      // are left. "The recording is on your phone" was shown for both, and in a browser it was
+      // simply not true.
+      const sending = recorder.kind === 'file' ? MESSAGES.keptOnPhone : SHARED.stillUploading;
+
       if (recorder.kind === 'file') {
-        setStage({ name: 'sending', message: MESSAGES.keptOnPhone });
+        setStage({ name: 'sending', message: sending });
         try {
           const cut = await recorder.pieces();
           setPieceCount(cut.count);
@@ -199,7 +237,7 @@ export default function RecordScreen() {
       // bigger than a browser's and there may be a dozen of them, so this waits longer than the
       // browser screen's thirty seconds -- and if it is still not done, the pieces and the
       // recording both stay where they are and Home offers to finish it.
-      setStage({ name: 'sending', message: MESSAGES.keptOnPhone });
+      setStage({ name: 'sending', message: sending });
       await uploader.current?.drain(recorder.kind === 'file' ? 120000 : 30000);
       uploader.current?.stop();
 
@@ -226,7 +264,7 @@ export default function RecordScreen() {
       await recorder.discard().catch(() => undefined);
       router.replace(`/note/${id}`);
     },
-    [elapsed, recorder, router],
+    [recorder, router],
   );
 
   /** The timer, the meter, the quiet warning and the limit, all on one beat. */
@@ -357,8 +395,12 @@ export default function RecordScreen() {
       // 5. Record. On a phone the plan's limit goes to the OS, which keeps counting when the
       //    screen is off; in a browser the screen's own clock does it.
       const limitSeconds = effectiveMaxMinutes(made.maxMinutes) * 60;
-      recorder.onPart = (part, index) => uploader.current?.add(part as never, index);
-      await recorder.start(limitSeconds, made.meetingId);
+      // PASSED IN, NOT ASSIGNED ONTO THE RECORDER. The recorder is a memoised value and this
+      // project builds with the React Compiler, which may freeze one -- writing a property onto
+      // it is undefined behaviour that the linter catches and a device would not.
+      await recorder.start(limitSeconds, made.meetingId, (part, index) =>
+        uploader.current?.add(part as never, index),
+      );
 
       pausedOnPurpose.current = false;
       wrappingUp.current = false;
@@ -368,12 +410,22 @@ export default function RecordScreen() {
     } catch (e) {
       setStarting(false);
       recorder.release();
-      const said = (e as Error)?.message ?? '';
-      setWarning(
-        said === 'consent_not_saved'
-          ? 'Gyan could not save your confirmation, so it has not started recording. Check your connection and try again.'
-          : said || MESSAGES.startProblem,
-      );
+
+      // A NOTE THAT WAS MADE AND THEN NEVER RECORDED MUST NOT SIT AT RECORDING FOR EVER.
+      //
+      // Everything that can refuse before the note exists does so above -- the confirmation, the
+      // microphone, the room on the phone, the monthly limit. What is left is the recorder itself
+      // failing to open after the note has been made, and until this was added that note stayed
+      // on Home saying Recording, with nothing in it, and Home would never offer to finish it
+      // because it has no pieces. Failing it says what happened and keeps it out of the way; a
+      // failed note has never counted towards the month.
+      const made = meetingId.current;
+      if (made) {
+        meetingId.current = undefined;
+        await failRecording(made, MESSAGES.startProblem).catch(() => undefined);
+      }
+
+      setWarning(whyItDidNotStart(e));
       setStage({ name: 'before' });
     }
   }
@@ -412,11 +464,16 @@ export default function RecordScreen() {
   return (
     <Screen testID="record-screen">
       <BackLink label="New note" href="/new-note" helpId="record" />
+      {/* THE LEAD IS THE INSTRUCTION, NOT A DESCRIPTION, and the first version had it the other
+          way round. Under the title it said "Gyan records the people in the room with you and
+          writes up what was said" -- which the card they just tapped had already told them -- and
+          the one sentence that asks something of them sat four elements lower in the same grey
+          as everything else. Telling the room is the only thing that tells the other people
+          anything, so it goes where the eye lands and nothing competes with it. It is also the
+          half of the consent promise that survives asking the long confirmation once. */}
       <View style={{ gap: Spacing.two }}>
         <Heading level={1}>Record</Heading>
-        <Body color="textSecondary">
-          Gyan records the people in the room with you and writes up what was said.
-        </Body>
+        <Body testID="record-reminder">{PHONE_CONSENT_REMINDER}</Body>
       </View>
 
       {limitReached ? (
@@ -469,7 +526,10 @@ export default function RecordScreen() {
           ) : null}
 
           {mayRecord ? (
-            <Section title="This note">
+            /* NO "This note" HEADING OVER THIS. It labelled a single optional field, which is a
+               label that earns nothing -- and a heading above a lone input is one of the
+               commonest tells of a screen assembled rather than designed. */
+            <View style={{ gap: Spacing.three }}>
               <TextField
                 testID="record-title"
                 label="Title (optional)"
@@ -477,11 +537,6 @@ export default function RecordScreen() {
                 onChangeText={setTitle}
                 editable={!starting}
               />
-              {/* THE REMINDER, EVERY TIME. This is the half of the spec's consent promise that
-                  survives asking the long confirmation only once, and it is an instruction
-                  rather than a reassurance: the only thing that tells the other people is this
-                  person opening their mouth. */}
-              <Body testID="record-reminder">{PHONE_CONSENT_REMINDER}</Body>
               <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
                 <Button
                   testID="record-start"
@@ -492,7 +547,7 @@ export default function RecordScreen() {
                   onPress={start}
                 />
               </View>
-            </Section>
+            </View>
           ) : (
             <Body small color="textSecondary" testID="record-not-ticked">
               {MESSAGES.notTicked}
@@ -523,7 +578,11 @@ export default function RecordScreen() {
                   ? SHARED.uploadRetrying
                   : upload.waiting > 0
                     ? SHARED.savedHere
-                    : savedSoFar(uploader.current?.secondsUploaded() ?? 0, elapsed)}
+                    : // From the STATE, not from the uploader. Reading a ref while rendering is
+                      // a React rule this broke, and the number is already here: in a browser one
+                      // piece IS five seconds of audio, which is the whole reason this branch is
+                      // the browser's and not the phone's.
+                      savedSoFar(upload.uploaded * PART_SECONDS, elapsed)}
             </Body>
             {quiet ? (
               <Body small color="danger" accessibilityRole="alert" testID="record-quiet">

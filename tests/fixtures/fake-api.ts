@@ -268,7 +268,25 @@ export type FakeData = {
    * Recordings left behind by a tab that closed, as browser_recordings hands them back. Drives
    * the "Finish it" offer on Home.
    */
-  unfinishedRecordings?: { meeting_id: string; parts_uploaded: number; seconds_recorded: number; title: string }[];
+  unfinishedRecordings?: {
+    meeting_id: string;
+    parts_uploaded: number;
+    seconds_recorded: number;
+    title: string;
+    /** 'browser' (the default) or 'phone'. Decides which words the Finish it card uses. */
+    kind?: 'browser' | 'phone';
+  }[];
+  /**
+   * Whether this person has already confirmed the phone-recording wording (prompt 17).
+   *
+   * Drives whether the Record screen shows the four-line confirmation or the one-line reminder.
+   * Defaults to FALSE, which is what somebody's first ever recording looks like -- the state the
+   * rule "nothing records before the confirmation" is about, and so the one worth being the
+   * default in tests.
+   */
+  phoneConsentGiven?: boolean;
+  /** Makes record_consent fail, so the test can prove nothing records without a confirmation. */
+  consentSaveError?: boolean;
 
   /**
    * The words INSIDE a note, keyed by note id, for searching (prompt 12). A note that is not in
@@ -790,6 +808,7 @@ export const DEFAULTS: FakeData = {
   // every upload working. A script turns each of those around one at a time.
   recordMaxMinutes: 60,
   unfinishedRecordings: [],
+  phoneConsentGiven: false,
   // Keep notes for ever, summaries allowed in email, and the 30 minutes the founder chose.
   privacy: { retention_days: null, email_summaries: true, inactivity_minutes: 30 },
   // A believable few days of activity, all made up. Newest first, as the database returns it.
@@ -1390,9 +1409,19 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         parts_uploaded: row.parts_uploaded,
         seconds_recorded: row.seconds_recorded,
         created_at: '2026-11-30T09:00:00Z',
+        kind: row.kind ?? 'browser',
         meetings: { title: row.title, status: 'recording' },
       }));
       recorder.searches.push({ name: table, body: url.search });
+      return json(route, wantsOne ? (rows[0] ?? null) : rows);
+    }
+
+    // Which wordings this person has already confirmed (prompt 17). The real table has a
+    // "Read own consent records" rule, so a read only ever sees your own rows -- which is why
+    // the app can ask this question with an ordinary read and no new function.
+    if (table === 'consent_records') {
+      recorder.searches.push({ name: table, body: url.search });
+      const rows = data.phoneConsentGiven ? [{ id: 1 }] : [];
       return json(route, wantsOne ? (rows[0] ?? null) : rows);
     }
 
@@ -1424,6 +1453,17 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
 
       if (fn === 'finish_browser_recording' || fn === 'fail_browser_recording') {
         recorder.functionCalls.push({ name: fn, body });
+        return json(route, null);
+      }
+
+      // Writing down that somebody confirmed a wording (prompt 17). Recorded rather than
+      // swallowed, because the order -- confirmation first, microphone second -- is the rule the
+      // Record screen exists to keep, and a test can only check an order it can see.
+      if (fn === 'record_consent') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.consentSaveError) {
+          return json(route, { message: 'could not write', code: 'P0001' }, 400);
+        }
         return json(route, null);
       }
 

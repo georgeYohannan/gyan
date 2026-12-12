@@ -63,7 +63,16 @@ export type MicRecorder = {
   running(): boolean;
   /** Whether the system took the microphone away -- a phone call, usually. */
   interrupted(): boolean;
-  start(limitSeconds: number | undefined, name: string): Promise<void>;
+  start(
+    limitSeconds: number | undefined,
+    name: string,
+    /**
+     * Where live pieces go. ACCEPTED AND NEVER CALLED HERE, which is the honest shape rather
+     * than two types: a phone has no live pieces to hand over, so only the browser half ever
+     * fires it. The screen passes it on both platforms and does not have to know which it is on.
+     */
+    onPart?: (part: Piece, index: number) => void,
+  ): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<{ seconds: number }>;
@@ -72,16 +81,6 @@ export type MicRecorder = {
   /** Throws the recording away once every piece is safely in the bucket. */
   discard(name?: string): Promise<void>;
   release(): void;
-  /**
-   * Where live pieces go, set by the screen before start.
-   *
-   * ACCEPTED AND NEVER CALLED HERE, which is the honest shape rather than two types. A phone has
-   * no live pieces to hand over -- see the note at the top of this file -- so the screen sets
-   * this on both platforms and only the browser one ever fires it. Leaving it off the phone's
-   * type would mean the screen had to know which platform it was on twice: once for `kind`, and
-   * again to decide whether it was allowed to set this.
-   */
-  onPart?: (part: Piece, index: number) => void;
 };
 
 /** Where Gyan keeps a finished recording until it is fully uploaded. */

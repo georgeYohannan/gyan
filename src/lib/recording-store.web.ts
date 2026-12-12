@@ -85,7 +85,8 @@ export async function keepPart(
   // Accepted and ignored. A browser piece carries its own container in its bytes, and the path
   // it goes to is decided by the uploader, not here. The argument exists so this file and
   // recording-store.ts (where it matters) have the one signature the uploader calls.
-  _ext: string = '.webm',
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  ext: string = '.webm',
 ): Promise<void> {
   if (!(part instanceof Blob)) return;
   await withStore(

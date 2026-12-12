@@ -488,6 +488,80 @@ for (const w of WIDTHS) {
     );
   });
 
+  // ---------------------------------------------------------------------------------------
+  // RECORD: the people in the room with you (prompt 17).
+  // ---------------------------------------------------------------------------------------
+  test(`the Record screen at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `record-${w.name}.png`,
+      { width: w.width, height: w.name === 390 ? 760 : 640 },
+      async (p) => {
+        await gotoApp(p, '/record');
+        await expect(p.getByTestId('record-screen')).toBeVisible();
+        await expect(p.getByTestId('record-start')).toBeVisible();
+      },
+      // Somebody who has recorded before: the one-line reminder, not the four-line confirmation.
+      // This is the screen almost every recording starts from, so it is the one in the help.
+      { data: { phoneConsentGiven: true } },
+    );
+  });
+
+  test(`the Record confirmation at ${w.name} pixels`, async ({ page, context }) => {
+    if (w.name !== 390) return;
+    await shootScreen(
+      { page, context },
+      'record-consent-390.png',
+      { width: 390, height: 900 },
+      async (p) => {
+        await gotoApp(p, '/record');
+        await expect(p.getByTestId('record-consent')).toBeVisible();
+        // Untickied on purpose: the picture is of the moment before anybody has agreed, which is
+        // the moment the Record button does not exist.
+        await expect(p.getByTestId('record-start')).toHaveCount(0);
+      },
+      { data: { phoneConsentGiven: false } },
+    );
+  });
+
+  test(`Record while recording at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `record-recording-${w.name}.png`,
+      { width: w.width, height: w.name === 390 ? 700 : 600 },
+      async (p) => {
+        await requireWorkingAudio(p);
+        await gotoApp(p, '/record');
+        await p.getByTestId('record-start').click();
+        await expect(p.getByTestId('record-recording')).toBeVisible({ timeout: 25000 });
+        // A few seconds in, so the timer reads something and the meter has a level on it.
+        await p.waitForTimeout(3500);
+      },
+      { data: { phoneConsentGiven: true } },
+    );
+  });
+
+  test(`Record while sending at ${w.name} pixels`, async ({ page, context }) => {
+    if (w.name !== 390) return;
+    await shootScreen(
+      { page, context },
+      'record-sending-390.png',
+      { width: 390, height: 600 },
+      async (p) => {
+        await requireWorkingAudio(p);
+        await gotoApp(p, '/record');
+        await p.getByTestId('record-start').click();
+        await expect(p.getByTestId('record-recording')).toBeVisible({ timeout: 25000 });
+        await p.waitForTimeout(2000);
+        await p.getByTestId('record-stop').click();
+        await expect(p.getByTestId('record-sending')).toBeVisible();
+      },
+      // The pieces cannot reach the bucket, which is what holds this screen still long enough to
+      // photograph -- and is also the state the picture is for: a recording being sent.
+      { data: { phoneConsentGiven: true, recordUploadFailures: 99 } },
+    );
+  });
+
   test(`Record meeting listening at ${w.name} pixels`, async ({ page, context }) => {
     if (w.name !== 390) return;
     await shootScreen(

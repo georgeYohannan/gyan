@@ -15,6 +15,7 @@ import {
 } from '@/lib/browser-recording';
 import { discardRecording, piecesOf } from '@/lib/mic-capture';
 import { KIND_UPLOAD, MESSAGES as PHONE } from '@/lib/phone-recording';
+
 import { makeUploader } from '@/lib/recording-upload';
 import { formatTime } from '@/lib/transcripts';
 
@@ -100,11 +101,18 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
         await uploader.drain(phone ? 120000 : 30000);
         uploader.stop();
 
-        if (uploader.state().uploaded === 0) {
-          setBusy(undefined);
-          setProblem(phone ? PHONE.nothingLeft : MESSAGES.joinProblem);
-          return;
-        }
+        // DELIBERATELY NO "nothing was uploaded" GUARD HERE, and the first version had one.
+        //
+        // It read `uploader.state().uploaded === 0` and refused to go on -- but that counts the
+        // pieces sent in THIS sitting, not the pieces already in the bucket. A phone recording
+        // being finished from another device, or after Gyan was reinstalled, sends nothing new
+        // and has everything that already arrived waiting on the server. The guard told those
+        // people "nothing had reached Gyan yet" over a recording that was almost all there, and
+        // then refused to make the note. A browser script caught it.
+        //
+        // The server is the only thing that knows what is really in the bucket, and
+        // `joinRecording` already answers plainly when there is nothing to join. So the answer
+        // comes from there.
 
         await finishRecording(row.meetingId, 'interrupted');
         const joined = await joinRecording(row.meetingId);

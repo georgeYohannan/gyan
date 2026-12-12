@@ -152,8 +152,6 @@ export const MESSAGES = {
   // --- finishing one that was left behind ---
   interruptedOnPhone:
     'This recording stopped before you pressed Stop. The whole thing is still on this phone.',
-  nothingLeft:
-    'Gyan cannot find that recording on this phone any more, and nothing had reached Gyan yet. It may have been made on another device, or Gyan’s data may have been cleared.',
 
   // --- consent ---
   notTicked: 'Tick the box above to start recording.',
