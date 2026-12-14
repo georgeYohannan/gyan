@@ -1,0 +1,58 @@
+Design seven phone screens for Gyan, an AI note-taker for meetings and conversations. These are the account
+and setup screens. Four of them (Settings, Plan and billing, Team, and Search) were drawn in this project in
+November - if those drawings still stand, say so rather than redrawing them. This is a fresh visual pass on
+the rest. Keep the family resemblance to the screens already in this project.
+
+1. SETTINGS - the list people land on
+Grouped rows, quiet and ordinary, in this order: Your account (Profile, Plan and usage, Team), then
+Integrations, Recaps, Data and privacy, Security, and "How Gyan works". Each row is a name, an optional
+one-line value, and a chevron. Calm, not promotional. The person's name and email sit at the top.
+
+2. PROFILE
+Name, email, and preferred language - the language row opens a picker and is the one people actually come
+here for, because it decides what language their summaries and chat answers come back in. A clearly separated
+destructive section at the bottom: "Delete account", with a warning that it removes every note.
+
+3. PLAN AND BILLING
+Current plan name, a usage meter for meetings used this month out of the plan's limit, what the plan
+includes, and ONE clear upgrade call-to-action with the paid plan's price and what it adds. A row for payment
+method and a link to past invoices. The usage meter is the hero - make it the thing the eye lands on. Show
+the state where the month's meetings are nearly used up, because that is when this screen matters.
+
+4. TEAM - seats
+A list of team members, each with name, email and role (owner or member), and a remove action. An invite-by-
+email field at the top with a Send invite button. A seats-used indicator. Show one invite that has been sent
+but not yet accepted, with a "Take back" action. Only the paying owner sees this screen.
+
+5. INTEGRATIONS
+The calendar and meeting platforms Gyan can connect to, each a row with a logo, its name, whether it is
+connected, and a connect or disconnect action. Show one connected and the rest not.
+
+6. RECAP EMAILS
+A setting for whether a summary email is sent after each note, who it goes to, and a preview of what that
+email looks like. Show the preview as a small panel, not a full-width card.
+
+7. SIGN UP and LOG IN (two frames)
+Email and password, and "Continue with Google". The Gyan name set confidently, one sentence saying what it
+does, and on first sign-in a short, plain notice about recording consent - that Gyan records people, that
+the person is responsible for telling them, and that nothing is recorded in secret. This notice must read as
+a promise, not as small print.
+
+THE LOOK, which is fixed and must not be reinterpreted
+- Phone first. Dark only; there is no light mode.
+- Background #0B1220. Panels #0F172A. Glass panels are white at 6% to 14% opacity with a 14% white border.
+- Brand blue #0066FF is for glows, button fills and borders ONLY. Never use #0066FF as text on the navy background - it fails contrast. Blue text and links are #99CBFF.
+- Headings are #FFFFFF in Schibsted Grotesk Bold. Body text is #E2E8F0 in IBM Plex Sans.
+- The record button and highlights are #C2410C, as a fill only, never as text.
+- Buttons are pills, 999px radius. Panels are about 16px radius.
+- The single main button on a screen carries a soft blue glow beneath it. Only one button per screen gets this.
+- Body text needs at least 4.5:1 contrast against what is behind it. Touch targets are at least 44 by 44 points.
+- Speaker names in a transcript are set small, letter-spaced and in capitals, with a hairline rule between lines, so a transcript reads like a script.
+
+THE BOTTOM TAB BAR, on every screen that has one
+Five tabs, in this order: Home, Search, New note, Ask, Settings. New note is the centre tab and is the
+prominent one. Use these five exactly - do not invent or rename tabs. Screens reached from a tab (a note,
+Settings sub-pages, the record flow) keep the tab bar unless the brief says otherwise.
+
+Quiet and confident, not promotional. This is a tool people open during and after real meetings, often in
+a hurry.

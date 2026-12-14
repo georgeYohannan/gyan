@@ -1,0 +1,74 @@
+Design six phone screens for Gyan, an AI note-taker for meetings and conversations. These screens exist in
+the product already; this is a fresh visual pass. Keep the family resemblance to the screens already in this
+project.
+
+Gyan: people record a conversation in the room, upload audio, video or text, or send a notetaker bot to
+Zoom, Google Meet, Teams, Webex or GoTo. Each note gets a transcript with speakers, a summary, action
+items, a mind map, and a chat that answers questions about that note.
+
+1. HOME - "Your notes"
+Every note, newest first, grouped under day headings: Today, Yesterday, This week, then month names. Each
+row shows the title, the time, how long it ran, and a status badge. Down the left of each row is a thin
+coloured edge, three pixels wide, sitting in the list's left gutter so every title still starts in the same
+place and only the colours stick out:
+- burnt orange when the note needs something from the person (nobody has let the notetaker into the call
+  yet, or action items are still unticked)
+- blue while Gyan is still working on it (Transcribing, Summarizing)
+- no edge at all when the note is Ready and there is nothing to do
+Above the list: a search field, a row of filter pills, and a quiet line showing meetings used this month out
+of the plan's limit. Day headings line up with the titles, not with the coloured edges. Show these statuses
+in the list: Ready, Transcribing, Summarizing, In waiting room, Failed.
+
+2. NOTE DETAIL - Summary tab
+Header with a back arrow, the note's title, the date, length and speaker count, and ONE "more" menu on the
+right holding Language, Translate and Send recap - do not spread those across the screen as buttons. Four
+tabs under it: Summary, Transcript, Mind map, Chat. Summary selected.
+The Summary tab holds, in order: a short overview paragraph, then Key points, Decisions, and Open questions
+as headed groups, then Action items as a checklist with real tick boxes and who each is for. Two quiet
+actions at the bottom: Copy and Regenerate. Action items are the part people come back for - make sure they
+are visible without scrolling far.
+Show a small "Translated by AI" label with a "Show original" toggle beside it. Every piece of AI-translated
+text in this app carries that pair, and it should look settled, not like a warning.
+
+3. NOTE DETAIL - Transcript tab
+The same header and tabs, Transcript selected. The transcript is set like a script: the speaker's name small,
+letter-spaced and in capitals above their words, a hairline rule between lines, and the timestamp sitting
+quietly at the end of each line. Not a list of identical cards. Include a search-within-transcript control
+and show one line highlighted as a match.
+
+4. NOTE DETAIL - Chat tab
+The same header and tabs, Chat selected. A conversation about THIS note: the person's questions, Gyan's
+answers, and each answer carrying small numbered citations that point at transcript passages. A question box
+pinned at the bottom. Show one answer that says it could not find something, because that is a real and
+important state - Gyan must never invent an answer. Also show the daily question allowance left.
+
+5. SEARCH
+Two tabs: "Words" and "Meaning". Words finds the exact words someone said; Meaning finds the part of a
+conversation that is about something even when the words differ. Show the Words tab populated: a search
+field at the top, then results as a list - note title, date, the matching transcript line with the searched
+words emphasised, the speaker, and the moment inside the recording. Tapping a result opens that note at that
+moment. Design the field so an empty state (recent searches) would sit naturally underneath.
+
+6. ASK
+One chat that reads across ALL of a person's notes, not just one. A question box, three suggested questions
+to start, and answers that name which notes they drew on with numbered citations - tapping a citation opens
+that note at that line. Show both the empty state with the three suggestions and a populated answer.
+
+THE LOOK, which is fixed and must not be reinterpreted
+- Phone first. Dark only; there is no light mode.
+- Background #0B1220. Panels #0F172A. Glass panels are white at 6% to 14% opacity with a 14% white border.
+- Brand blue #0066FF is for glows, button fills and borders ONLY. Never use #0066FF as text on the navy background - it fails contrast. Blue text and links are #99CBFF.
+- Headings are #FFFFFF in Schibsted Grotesk Bold. Body text is #E2E8F0 in IBM Plex Sans.
+- The record button and highlights are #C2410C, as a fill only, never as text.
+- Buttons are pills, 999px radius. Panels are about 16px radius.
+- The single main button on a screen carries a soft blue glow beneath it. Only one button per screen gets this.
+- Body text needs at least 4.5:1 contrast against what is behind it. Touch targets are at least 44 by 44 points.
+- Speaker names in a transcript are set small, letter-spaced and in capitals, with a hairline rule between lines, so a transcript reads like a script.
+
+THE BOTTOM TAB BAR, on every screen that has one
+Five tabs, in this order: Home, Search, New note, Ask, Settings. New note is the centre tab and is the
+prominent one. Use these five exactly - do not invent or rename tabs. Screens reached from a tab (a note,
+Settings sub-pages, the record flow) keep the tab bar unless the brief says otherwise.
+
+Quiet and confident, not promotional. This is a tool people open during and after real meetings, often in
+a hurry.
