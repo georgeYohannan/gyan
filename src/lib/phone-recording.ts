@@ -267,14 +267,10 @@ export function lengthNote(planMinutes?: number): string | undefined {
  */
 export const MAX_RECORDING_FITS = estimatedBytes(MAX_RECORDING_MINUTES) < MAX_FILE_BYTES;
 
-/**
- * What differs between the two kinds of recording, on the app's side.
- *
- * The server has its own copy of this in `supabase/functions/join-recording/settings.ts`, because
- * a Deno function cannot import from the app -- the same arrangement the consent wording and the
- * bot's settings already use, and `__tests__/phone-recording-test.ts` holds the two in step.
+/*
+ * KIND_UPLOAD used to live here, mapping each KIND of recording to a container. It was deleted
+ * on 2026-12-14 because the mapping itself was the bug: the Record screen makes one kind of
+ * recording on two machines that write different containers. `CONTAINERS` and `containerFor`
+ * in `src/lib/browser-recording.ts` answer the question from the recorder's own mime type
+ * instead, which is the only thing that actually knows.
  */
-export const KIND_UPLOAD = {
-  browser: { contentType: 'audio/webm', partExtension: '.webm' },
-  phone: { contentType: PHONE_MIME, partExtension: PHONE_PART_EXTENSION },
-} as const;

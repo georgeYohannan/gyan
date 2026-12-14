@@ -16,11 +16,11 @@ import {
 import { isPathInsideAccount } from '../_shared/paths.ts';
 import { runJoin } from './pipeline.ts';
 import {
+  CONTAINERS,
+  containerFor,
   isRecordingKind,
   KINDS,
   MAX_JOINED_BYTES,
-  MAX_PARTS,
-  MAX_PHONE_PARTS,
 } from './settings.ts';
 
 declare const Deno: { env: { get(name: string): string | undefined }; serve(handler: (req: Request) => Response | Promise<Response>): void };
@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
   // wording never becomes a note.
   const { data: recordingRow } = await admin
     .from('browser_recordings')
-    .select('consent_version, consent_text_hash, recorded_by, seconds_recorded')
+    .select('consent_version, consent_text_hash, recorded_by, seconds_recorded, mime_type')
     .eq('meeting_id', meetingId)
     .maybeSingle();
   const recording = recordingRow as
@@ -102,6 +102,7 @@ Deno.serve(async (req) => {
         consent_text_hash?: string;
         recorded_by?: string | null;
         seconds_recorded?: number | null;
+        mime_type?: string | null;
       }
     | null;
   if (!recording) return reply({ error: 'not_allowed' }, 403);
@@ -124,7 +125,11 @@ Deno.serve(async (req) => {
 
   // The same path check the transcript and summary steps do, for the same reason: everything
   // below reads with the service key, which skips every storage rule.
-  if (!isPathInsideAccount(`${note.account_id}/${meetingId}/${kind.fileName}`, note.account_id)) {
+  // WHAT IT WAS RECORDED IN, asked of the recording rather than guessed from its source. The
+  // Record screen makes a 'phone' recording in a browser too, and a browser writes WebM.
+  const container = containerFor(recording.mime_type);
+
+  if (!isPathInsideAccount(`${note.account_id}/${meetingId}/${container.fileName}`, note.account_id)) {
     return reply({ error: 'not_allowed' }, 403);
   }
 
@@ -133,17 +138,20 @@ Deno.serve(async (req) => {
     meetingId,
     accountId: note.account_id,
     bucket: BUCKET,
-    maxParts: note.source === 'phone' ? MAX_PHONE_PARTS : MAX_PARTS,
+    maxParts: container.maxParts,
     maxBytes: MAX_JOINED_BYTES,
-    fileName: kind.fileName,
-    contentType: kind.contentType,
-    partExtension: kind.partExtension,
-    secondsPerPart: kind.secondsPerPart,
+    fileName: container.fileName,
+    contentType: container.contentType,
+    partExtension: container.partExtension,
+    secondsPerPart: container.secondsPerPart,
     // THE REAL LENGTH, for a phone. Its pieces are measured in bytes, so the piece arithmetic
     // would be meaningless; the recording's own row already holds the seconds the app counted
     // while it was being made. A browser leaves this off and the pieces say how long it is.
+    // Asked of the CONTAINER, for the same reason: an MPEG-4 piece is two megabytes and says
+    // nothing about time, so the length the app counted while recording is the only real
+    // figure. A WebM piece is five seconds of audio and the pieces can say it themselves.
     knownSeconds:
-      note.source === 'phone' && typeof recording.seconds_recorded === 'number'
+      container === CONTAINERS.mp4 && typeof recording.seconds_recorded === 'number'
         ? recording.seconds_recorded
         : undefined,
     recordedBy: recording.recorded_by ?? note.created_by ?? userId,

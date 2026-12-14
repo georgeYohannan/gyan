@@ -6,15 +6,22 @@
  * recorder start, does it keep going when the screen locks, does the file transcribe -- cannot be
  * tested here and are the hand checklist in docs/testing/prompt-17.md.
  */
-import { KINDS } from '../supabase/functions/join-recording/settings';
+import {
+  CONTAINERS as SERVER_CONTAINERS,
+  containerFor as serverContainerFor,
+  KINDS,
+} from '../supabase/functions/join-recording/settings';
 import { MAX_FILE_BYTES } from '@/lib/notes';
+import { CONTAINERS, containerFor } from '@/lib/browser-recording';
+// The real constant the web recorder uses, not a copy of it: Jest resolves '@/lib/mic-capture'
+// to the NATIVE file, so the web one is named outright.
+import { WEB_MIME as MIME_WEB } from '@/lib/mic-capture.web';
 import {
   BYTES_PER_SECOND,
   effectiveMaxMinutes,
   estimatedBytes,
   HEARD_DB,
   heardAt,
-  KIND_UPLOAD,
   lengthNote,
   levelFromMetering,
   MAX_RECORDING_FITS,
@@ -279,31 +286,80 @@ describe('what the person is told when something is wrong', () => {
  * THE APP'S COPY AND THE SERVER'S COPY HAVE TO AGREE.
  *
  * A Deno function cannot import from the app, so what a piece is called and what it is are
- * written down twice -- once in `src/lib/phone-recording.ts` for the uploader and once in
+ * written down twice -- once in `src/lib/browser-recording.ts` for the uploader and once in
  * `supabase/functions/join-recording/settings.ts` for the joiner. If they ever drifted, the app
  * would upload `000000.m4a` and the server would look for `000000.webm`, find nothing, and
- * report "Gyan did not get any sound" over a recording that was sitting right there. This is the
- * same arrangement, and the same test, that the consent wording and the bot's settings use.
+ * report "Gyan did not get any sound" over a recording that was sitting right there.
+ *
+ * THAT IS NOT A HYPOTHETICAL. It happened on 2026-12-14, on the first real recording the
+ * founder ever made, and the old version of this file could not catch it -- because both sides
+ * agreed perfectly about what a PHONE's pieces are called, and the bug was that recording the
+ * room in a BROWSER was being called a phone recording. The question is not "do the two tables
+ * match", it is "do both sides reach the same answer from the same recording". So these tests
+ * go through `containerFor` with real mime types rather than comparing the tables directly.
  */
 describe('the app and the server agree about what a piece is', () => {
-  test('the phone container, extension and file name match on both sides', () => {
-    expect(KIND_UPLOAD.phone.contentType).toBe(KINDS.phone.contentType);
-    expect(KIND_UPLOAD.phone.partExtension).toBe(KINDS.phone.partExtension);
-    expect(PHONE_MIME).toBe(KINDS.phone.contentType);
-    expect(PHONE_PART_EXTENSION).toBe(KINDS.phone.partExtension);
-    expect(PHONE_FILE_NAME).toBe(KINDS.phone.fileName);
+  const MIMES = [
+    'audio/mp4',
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4;codecs=mp4a.40.2',
+    '',
+  ];
+
+  test.each(MIMES)('a recording in %p is the same container on both sides', (mime) => {
+    const app = containerFor(mime);
+    const server = serverContainerFor(mime);
+    expect(app.fileName).toBe(server.fileName);
+    expect(app.contentType).toBe(server.contentType);
+    expect(app.partExtension).toBe(server.partExtension);
   });
 
-  test('and so do the browser’s, which this round must not have moved', () => {
-    expect(KIND_UPLOAD.browser.contentType).toBe(KINDS.browser.contentType);
-    expect(KIND_UPLOAD.browser.partExtension).toBe(KINDS.browser.partExtension);
-    expect(KINDS.browser.fileName).toBe('meeting.webm');
-    expect(KINDS.browser.secondsPerPart).toBe(5);
+  /**
+   * THE BUG ITSELF. The Record screen records the room on a phone AND in a browser, and files
+   * it as one kind under one confirmation -- but a browser cannot write an MPEG-4 that is safe
+   * to cut, so it writes WebM. If either side decided from the kind instead of from this, the
+   * laptop would upload `.webm` and the server would hunt for `.m4a`.
+   */
+  test('recording the room in a BROWSER is WebM, not the phone container', () => {
+    expect(containerFor(MIME_WEB).partExtension).toBe('.webm');
+    expect(serverContainerFor(MIME_WEB).partExtension).toBe('.webm');
+    expect(containerFor(MIME_WEB).fileName).toBe('meeting.webm');
   });
 
-  test('the two kinds use different extensions, which is what keeps them apart', () => {
-    expect(KINDS.phone.partExtension).not.toBe(KINDS.browser.partExtension);
-    expect(KINDS.phone.fileName).not.toBe(KINDS.browser.fileName);
+  test('recording the room on a PHONE is still MPEG-4', () => {
+    expect(containerFor(PHONE_MIME).partExtension).toBe(PHONE_PART_EXTENSION);
+    expect(serverContainerFor(PHONE_MIME).partExtension).toBe(PHONE_PART_EXTENSION);
+    expect(containerFor(PHONE_MIME).fileName).toBe(PHONE_FILE_NAME);
+  });
+
+  test('an unknown or missing mime reads as WebM, which every old recording was', () => {
+    for (const odd of ['', undefined, 'audio/ogg', 'nonsense']) {
+      expect(containerFor(odd as string).partExtension).toBe('.webm');
+      expect(serverContainerFor(odd as string).partExtension).toBe('.webm');
+    }
+  });
+
+  test('the two containers never share an extension, which is what keeps them apart', () => {
+    expect(CONTAINERS.mp4.partExtension).not.toBe(CONTAINERS.webm.partExtension);
+    expect(CONTAINERS.mp4.fileName).not.toBe(CONTAINERS.webm.fileName);
+  });
+
+  /**
+   * The cap counts different things in the two containers, and reading it off the KIND was the
+   * quiet half of the same bug: a WebM piece is five seconds, so a room recording in a browser
+   * capped at the phone's 32 pieces would have been cut off after 2 minutes 40 and written up
+   * as though that were the whole conversation.
+   */
+  test('a browser recording is allowed far more pieces than a phone one', () => {
+    expect(SERVER_CONTAINERS.webm.maxParts).toBeGreaterThan(1000);
+    expect(SERVER_CONTAINERS.mp4.maxParts).toBeLessThanOrEqual(32);
+    expect(serverContainerFor(MIME_WEB).maxParts).toBe(SERVER_CONTAINERS.webm.maxParts);
+  });
+
+  test('the consent wording is still chosen by kind, which is the one thing that is', () => {
+    expect(KINDS.phone.consentVersion).not.toBe(KINDS.browser.consentVersion);
+    expect(KINDS.phone.consentHash).not.toBe(KINDS.browser.consentHash);
   });
 });
 

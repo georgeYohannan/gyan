@@ -24,7 +24,7 @@ import {
   PHONE_CONSENT_VERSION,
   phoneConsentFingerprint,
 } from '@/content/bot-consent';
-import { PHONE_FILE_NAME, PHONE_PART_EXTENSION } from '@/lib/phone-recording';
+import { PHONE_FILE_NAME, PHONE_MIME, PHONE_PART_EXTENSION } from '@/lib/phone-recording';
 import { getSupabase } from '@/lib/supabase';
 
 /**
@@ -33,13 +33,52 @@ import { getSupabase } from '@/lib/supabase';
  */
 export type RecordingKind = 'browser' | 'phone';
 
-/** The container each kind's pieces and finished file use. */
-export function partExtensionFor(kind: RecordingKind): string {
-  return kind === 'phone' ? PHONE_PART_EXTENSION : '.webm';
+/**
+ * What a recording is IN, decided by what the recorder actually produced.
+ *
+ * THE BUG THIS REPLACED, found by the founder on 2026-12-14 on the first real recording ever
+ * made. These two used to be chosen by the KIND of recording, and the kind is not the same
+ * question as the container. The Record screen records the room on a phone AND in a browser --
+ * one kind, because it asks for one confirmation and makes one sort of note -- but a phone
+ * writes MPEG-4 and a browser writes WebM, because a browser cannot produce an MPEG-4 that is
+ * safe to cut into pieces. So recording the room on a laptop uploaded `000000.webm` while the
+ * server, reading the note's source, went looking for `000000.m4a`, found nothing, and said
+ * "Gyan did not get any sound from that recording" over a recording that was sitting right
+ * there. Both halves of the same question now read the mime type the recorder itself reported,
+ * which the app sends at the start and the database has stored in `mime_type` all along.
+ *
+ * `supabase/functions/join-recording/settings.ts` holds the same table, because a server
+ * function cannot import from the app, and `__tests__/phone-recording-test.ts` fails if the two
+ * ever drift -- the same arrangement the consent wording uses.
+ */
+export type Container = {
+  /** What the joined recording is called. */
+  fileName: string;
+  /** What the pieces and the joined file are uploaded as. */
+  contentType: string;
+  /** What each piece is called: `000000` and this. */
+  partExtension: string;
+};
+
+export const CONTAINERS: Record<'webm' | 'mp4', Container> = {
+  webm: { fileName: 'meeting.webm', contentType: 'audio/webm', partExtension: '.webm' },
+  mp4: { fileName: PHONE_FILE_NAME, contentType: PHONE_MIME, partExtension: PHONE_PART_EXTENSION },
+};
+
+/**
+ * Which container a mime type means. Anything unrecognised is WebM, because that is what every
+ * browser produces and what every recording before prompt 17 was.
+ */
+export function containerFor(mime: string | undefined): Container {
+  return /^audio\/(mp4|m4a|x-m4a|aac)/i.test(mime ?? '') ? CONTAINERS.mp4 : CONTAINERS.webm;
 }
 
-export function fileNameFor(kind: RecordingKind): string {
-  return kind === 'phone' ? PHONE_FILE_NAME : 'meeting.webm';
+export function partExtensionFor(mime: string | undefined): string {
+  return containerFor(mime).partExtension;
+}
+
+export function fileNameFor(mime: string | undefined): string {
+  return containerFor(mime).fileName;
 }
 
 /**
@@ -263,6 +302,12 @@ export type Unfinished = {
    * are read out of the one file still sitting on the phone.
    */
   kind: RecordingKind;
+  /**
+   * What the recorder produced, which is NOT decided by `kind`: the Record screen makes a
+   * 'phone' recording in a browser too, and a browser writes WebM. Finishing one has to send
+   * its pieces under the extension they were made with, or the server will not find them.
+   */
+  mime: string;
 };
 
 /**
@@ -290,7 +335,10 @@ export async function startRecording(
   const { data, error } = await getSupabase().rpc('start_browser_recording', {
     p_meeting_id: meetingId,
     p_account_id: accountId,
-    p_file_path: recordingPath(accountId, meetingId, fileNameFor(kind)),
+    // Named after what the recorder PRODUCES, not after the kind of recording this is. The
+    // server works the same name out from the same mime type, and the two must agree or the
+    // joined file lands somewhere the transcript step never looks.
+    p_file_path: recordingPath(accountId, meetingId, fileNameFor(mimeType)),
     p_title: title,
     p_consent_version: consent.version,
     p_consent_hash: consent.hash,
@@ -370,7 +418,7 @@ export async function joinRecording(meetingId: string): Promise<{ ok: boolean; m
 export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
   const { data, error } = await getSupabase()
     .from('browser_recordings')
-    .select('meeting_id, kind, parts_uploaded, seconds_recorded, created_at, meetings(title, status)')
+    .select('meeting_id, kind, mime_type, parts_uploaded, seconds_recorded, created_at, meetings(title, status)')
     .eq('account_id', accountId)
     .is('finished_at', null)
     .order('created_at', { ascending: false })
@@ -392,6 +440,9 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
         // A row written before prompt 17 has no kind, and a missing one means browser -- the
         // same default the column itself carries, so an old row reads the same either way.
         kind: (r.kind === 'phone' ? 'phone' : 'browser') as RecordingKind,
+        // What it was actually recorded in. Missing reads as WebM, which every recording made
+        // before prompt 17 was.
+        mime: typeof r.mime_type === 'string' ? r.mime_type : '',
       };
     })
     // Only the ones with something worth joining, and only the ones still at Recording.
@@ -416,6 +467,7 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
       secondsRecorded: row.secondsRecorded,
       startedAt: row.startedAt,
       kind: row.kind,
+      mime: row.mime,
     }));
 }
 

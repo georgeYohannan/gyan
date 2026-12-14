@@ -16,32 +16,76 @@ export const PHONE_CONSENT_VERSION = 'p1';
 export const PHONE_CONSENT_HASH = 'p1-58ca43c2-563';
 
 /**
- * Everything that differs between the two kinds, in one place and keyed by the note's own source.
+ * WHICH CONFIRMATION each kind of recording was made under. Nothing else lives here any more.
  *
- * A PHONE'S PIECES ARE NOT FIVE SECONDS EACH. `secondsPerPart` is only a fallback here, used
- * when the real recorded length was not handed over; for a phone the real figure always is, and
- * is read off the recording's own row. The number is the length of the longest piece a phone can
- * send, in seconds, which is deliberately pessimistic: if it is ever used, a recording comes out
- * too long rather than invisibly short.
+ * It used to carry the file name and the extension too, and that was a real bug: the KIND of a
+ * recording and the CONTAINER it is in are two different questions. The Record screen makes one
+ * kind -- the room around you, under one confirmation -- on a phone AND in a browser, and a
+ * phone writes MPEG-4 while a browser writes WebM, because a browser cannot produce an MPEG-4
+ * that is safe to cut into pieces. Deciding the extension from the source meant this function
+ * looked for `000000.m4a` while a laptop had uploaded `000000.webm`, found nothing, and told
+ * the founder "Gyan did not get any sound from that recording" over a recording that was
+ * sitting in the bucket. Found on 2026-12-14, on the first real recording ever made.
  */
 export const KINDS = {
   browser: {
-    fileName: 'meeting.webm',
-    contentType: 'audio/webm',
-    partExtension: '.webm',
-    secondsPerPart: 5,
     consentVersion: BROWSER_CONSENT_VERSION,
     consentHash: BROWSER_CONSENT_HASH,
   },
   phone: {
-    fileName: 'recording.m4a',
-    contentType: 'audio/mp4',
-    partExtension: '.m4a',
-    secondsPerPart: 512,
     consentVersion: PHONE_CONSENT_VERSION,
     consentHash: PHONE_CONSENT_HASH,
   },
 } as const;
+
+/**
+ * WHAT A RECORDING IS IN, decided by the mime type the recorder itself reported.
+ *
+ * The app sends it when the recording starts and the database has kept it in
+ * `browser_recordings.mime_type` since prompt 14.6, so this needed no migration -- the answer
+ * was already stored, it was simply not being asked. `src/lib/browser-recording.ts` holds the
+ * same table, because a server function cannot import from the app, and
+ * `__tests__/phone-recording-test.ts` fails if the two ever drift.
+ *
+ * `secondsPerPart` IS A FALLBACK and nothing more. A WebM piece really is five seconds of
+ * audio; an MPEG-4 piece is two megabytes and says nothing about time, so the real recorded
+ * length is read off the row and this is only reached when that is missing. The number is
+ * deliberately pessimistic, so an unknown recording comes out too long rather than invisibly
+ * short.
+ *
+ * `maxParts` counts completely different things in the two rows, which is why it is here rather
+ * than one number doing both jobs. 1,500 WebM pieces is a little over two hours. 32 MPEG-4
+ * pieces is 64 MB, already past the size the store will accept.
+ */
+export const CONTAINERS = {
+  webm: {
+    fileName: 'meeting.webm',
+    contentType: 'audio/webm',
+    partExtension: '.webm',
+    secondsPerPart: 5,
+    maxParts: 1500,
+  },
+  mp4: {
+    fileName: 'recording.m4a',
+    contentType: 'audio/mp4',
+    partExtension: '.m4a',
+    secondsPerPart: 512,
+    maxParts: 32,
+  },
+} as const;
+
+export type Container = (typeof CONTAINERS)[keyof typeof CONTAINERS];
+
+/**
+ * Which container a mime type means.
+ *
+ * Anything unrecognised is WebM, because that is what every browser produces and what every
+ * recording made before prompt 17 was -- so an old row with a mime nobody thought to list reads
+ * exactly as it always did.
+ */
+export function containerFor(mime: string | null | undefined): Container {
+  return /^audio\/(mp4|m4a|x-m4a|aac)/i.test(mime ?? '') ? CONTAINERS.mp4 : CONTAINERS.webm;
+}
 
 export type RecordingKind = keyof typeof KINDS;
 
@@ -49,29 +93,24 @@ export function isRecordingKind(source: string): source is RecordingKind {
   return source === 'browser' || source === 'phone';
 }
 
-/** Kept for the browser's own callers and tests that named it before prompt 17. */
-export const RECORDING_FILE_NAME = KINDS.browser.fileName;
-export const RECORDING_CONTENT_TYPE = KINDS.browser.contentType;
+/** Kept for the browser's own callers and tests that named these before prompt 17. */
+export const RECORDING_FILE_NAME = CONTAINERS.webm.fileName;
+export const RECORDING_CONTENT_TYPE = CONTAINERS.webm.contentType;
 
 /**
- * The most pieces one recording may have.
+ * The most pieces one recording may have, by container rather than by kind.
  *
- * At five seconds each, 1,500 pieces is a little over two hours -- comfortably past the 60
- * minutes the Free plan allows, and a ceiling on how much work one call can ask for. A recording
- * that somehow has more is joined up to here rather than refused, because a long recording is
- * still worth having.
- */
-export const MAX_PARTS = 1500;
-
-/**
- * The most pieces one PHONE recording may have.
+ * A recording with more is joined up to the limit rather than refused, because a long recording
+ * is still worth having. These are the same two numbers `CONTAINERS` carries; they are named
+ * here because callers and tests from before prompt 17 use them.
  *
- * A phone sends two megabytes at a time, and the store refuses a file over 50 MB, so 32 pieces
- * is already past the point where the join would fail anyway. Kept as its own number rather than
- * sharing the browser's 1,500, because the two count completely different things and one number
- * doing both jobs is how a limit stops meaning anything.
+ * Reading these off the KIND was the second half of the 2026-12-14 bug and would have been the
+ * worse half, because it fails quietly rather than loudly: recording the room on a laptop makes
+ * a WebM piece every five seconds, so a 'phone' recording capped at 32 pieces would have been
+ * silently cut off after 2 minutes 40 and written up as if that were the whole conversation.
  */
-export const MAX_PHONE_PARTS = 32;
+export const MAX_PARTS = CONTAINERS.webm.maxParts;
+export const MAX_PHONE_PARTS = CONTAINERS.mp4.maxParts;
 
 /**
  * The most a joined recording may come to, in bytes.

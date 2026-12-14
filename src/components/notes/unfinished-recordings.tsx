@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Colors, Spacing } from '@/constants/theme';
 import {
+  CONTAINERS,
+  containerFor,
   finishRecording,
   joinRecording,
   listUnfinished,
@@ -14,7 +16,7 @@ import {
   type Unfinished,
 } from '@/lib/browser-recording';
 import { discardRecording, piecesOf } from '@/lib/mic-capture';
-import { KIND_UPLOAD, MESSAGES as PHONE } from '@/lib/phone-recording';
+import { MESSAGES as PHONE } from '@/lib/phone-recording';
 
 import { makeUploader } from '@/lib/recording-upload';
 import { formatTime } from '@/lib/transcripts';
@@ -71,14 +73,20 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
       setProblem(undefined);
       try {
         const phone = row.kind === 'phone';
+        // WHAT IT WAS RECORDED IN, NOT WHAT KIND IT IS. These were the same thing until
+        // 2026-12-14, and they are not: the Record screen makes a 'phone' recording in a
+        // browser too, and a browser writes WebM. Sending those pieces as `.m4a` because the
+        // row says 'phone' puts them where the server never looks.
+        const container = containerFor(row.mime);
+        const byBytes = container === CONTAINERS.mp4;
         const uploader = makeUploader(
           accountId,
           row.meetingId,
           undefined,
-          phone
+          byBytes
             ? {
-                contentType: KIND_UPLOAD.phone.contentType,
-                partExtension: KIND_UPLOAD.phone.partExtension,
+                contentType: container.contentType,
+                partExtension: container.partExtension,
                 // The length was counted while it was being recorded and is already on the row.
                 // A phone's pieces are bytes, so counting them would say nothing about it.
                 secondsFor: () => row.secondsRecorded,

@@ -26,7 +26,8 @@ import type { Piece } from '@/lib/recording-piece';
 
 /** The one container that is safe to cut into pieces, and the rate the browser path has used
  * since 2026-11-30. */
-const MIME = 'audio/webm;codecs=opus';
+export const WEB_MIME = 'audio/webm;codecs=opus';
+const MIME = WEB_MIME;
 const BITS_PER_SECOND = 32000;
 
 /**
