@@ -9,6 +9,7 @@ import { UsagePanel } from '@/components/notes/usage-panel';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
+import { NavRow } from '@/components/ui/nav-row';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { Section } from '@/components/ui/section';
@@ -284,19 +285,28 @@ export default function NewNoteScreen() {
           disabledLabel={!botEnabled ? 'Coming soon' : undefined}
           onPress={botEnabled ? () => router.push('/meeting-link') : undefined}
         />
-        {/* Only once a calendar is connected (prompt 15). It is not dimmed when there is no
-            calendar, it is absent: a card that leads to an empty screen tells somebody to do
-            something and then does not help them do it. Connecting one is on Settings >
-            Integrations, which is where the explanation already lives. */}
-        {botEnabled && hasCalendar ? (
-          <ChoiceCard
-            testID="new-note-upcoming"
-            title="Upcoming meetings"
-            description="Choose which meetings in your calendar Gyan joins."
-            onPress={() => router.push('/upcoming')}
-          />
-        ) : null}
       </Section>
+
+      {/* NOT ONE OF THE FIVE WAYS IN, which is why it is no longer drawn as one.
+          `docs/product-spec.md` asks for five choices here and this screen drew six identical
+          cards, so the sixth borrowed the weight of a thing you can do right now. Upcoming
+          meetings does nothing to this note: it is where you say which meetings in the weeks
+          ahead Gyan should join. A door, so it is drawn as the door component the rest of the
+          app uses.
+
+          Only once a calendar is connected (prompt 15). It is not dimmed when there is no
+          calendar, it is absent: a row that leads to an empty screen tells somebody to do
+          something and then does not help them do it. Connecting one is on Settings >
+          Integrations, which is where the explanation already lives. */}
+      {botEnabled && hasCalendar ? (
+        <NavRow
+          testID="new-note-upcoming"
+          title="Upcoming meetings"
+          summary="Choose which meetings in your calendar Gyan joins."
+          href="/upcoming"
+          divider={false}
+        />
+      ) : null}
 
       {mode === 'upload' && !limitReached ? (
         <GlassPanel style={{ gap: Spacing.three }}>

@@ -564,11 +564,14 @@ export default function RecordScreen() {
                 onChangeText={setTitle}
                 editable={!starting}
               />
-              <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
+              {/* Centred on a phone, where it is the only thing on the screen and both thumbs
+                  can reach it. Left on a wide window, with everything else on that edge. */}
+              <View style={wide ? { alignSelf: 'flex-start' } : { alignItems: 'center' }}>
                 <Button
                   testID="record-start"
                   label="Record"
                   variant="record"
+                  round
                   loading={starting}
                   disabled={!usage || starting || agreed === undefined}
                   onPress={start}

@@ -15,6 +15,17 @@ type ButtonProps = Omit<PressableProps, 'children' | 'style'> & {
   forcePressed?: boolean;
   /** Primary buttons glow by default. Turn off when a screen already has its one glowing focal point. */
   glow?: boolean;
+  /**
+   * A disc rather than a pill, for the one control on a screen that IS the screen.
+   *
+   * Only Record uses it. A record control has been a circle since tape, and the Record screen
+   * exists to press one thing; drawn as a pill it was a button among buttons on a screen with
+   * no other buttons. The vernacular of the thing being built is where the shape came from --
+   * the same argument `level-meter.tsx` makes for drawing a meter as a ladder and not a bar.
+   *
+   * It is still a pill in the sense the design rules mean: 999px radius, with equal sides.
+   */
+  round?: boolean;
 };
 
 const look = {
@@ -32,14 +43,19 @@ const look = {
  */
 const OFF = { bg: Colors.glass, border: Colors.glassBorder, text: Colors.textSecondary } as const;
 
+/** How wide the disc is, which is also how tall. Comfortably past the 44pt floor. */
+const ROUND_SIZE = 128;
+
 /** Pill button. Primary glows blue, secondary is glass, record is orange. */
-export function Button({ label, variant = 'primary', loading, disabled, forcePressed, glow: glowProp = true, onPress, ...rest }: ButtonProps) {
+export function Button({ label, variant = 'primary', loading, disabled, forcePressed, glow: glowProp = true, round, onPress, ...rest }: ButtonProps) {
   const { ui } = useMotion();
   const [pressedIn, setPressedIn] = useState(false);
   const pressed = forcePressed || pressedIn;
   const off = disabled || loading;
   const v = off ? OFF : look[variant];
-  const glow = variant === 'primary' && glowProp && !off;
+  // The round one glows too: it is always the one thing its screen is for, which is the test
+  // the rules set for a glow -- not the colour of the button underneath it.
+  const glow = (variant === 'primary' || !!round) && glowProp && !off;
 
   const scale = useSharedValue(1);
   const shrink = pressed && !off;
@@ -63,7 +79,8 @@ export function Button({ label, variant = 'primary', loading, disabled, forcePre
           {
             minHeight: MinTouchTarget,
             minWidth: MinTouchTarget,
-            paddingHorizontal: Spacing.four,
+            paddingHorizontal: round ? 0 : Spacing.four,
+            ...(round ? { width: ROUND_SIZE, height: ROUND_SIZE } : null),
             borderRadius: Radius.pill,
             borderWidth: 1,
             borderColor: v.border,
@@ -80,7 +97,9 @@ export function Button({ label, variant = 'primary', loading, disabled, forcePre
           animated,
         ]}>
         {loading ? <ActivityIndicator color={v.text} /> : null}
-        <Text style={{ color: v.text, fontFamily: FontFamily.bodySemiBold, fontSize: 16 }}>{label}</Text>
+        <Text style={{ color: v.text, fontFamily: FontFamily.bodySemiBold, fontSize: round ? 18 : 16 }}>
+          {label}
+        </Text>
       </Animated.View>
     </Pressable>
   );

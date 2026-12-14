@@ -37,6 +37,9 @@ export default function DesignScreen() {
         <Button label="Primary" />
         <Button label="Secondary" variant="secondary" />
         <Button label="Record" variant="record" />
+        <Body small color="textSecondary">Round (the Record screen's one control)</Body>
+        <Button label="Record" variant="record" round />
+        <Button label="Record" variant="record" round disabled />
         <Body small color="textSecondary">Pressed</Body>
         <Button label="Primary pressed" glow={false} forcePressed />
         <Button label="Secondary pressed" variant="secondary" forcePressed />
