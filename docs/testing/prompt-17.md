@@ -89,6 +89,20 @@ When it finishes it prints a link and a QR code. **Open that link on your Androi
 install what it gives you. (You will have to allow installing from the browser once — Android
 asks.)
 
+**If it ends with `adb executable doesn't seem to work` and `spawn adb ENOENT`, the build worked.**
+Read the line above it: `✔ Successfully downloaded app`. What failed is the very last, optional
+step — EAS offering to push the app onto a phone plugged into your Mac with a cable. That needs
+Android Studio's tools, which you do not have and do not need. Install from the link instead.
+
+If the link has scrolled off the screen, get it again:
+
+```bash
+npx eas-cli@latest build:list --platform android --limit 1
+```
+
+Or open **https://expo.dev/accounts/kygeorge/projects/gyan/builds** on the phone itself, tap the
+newest Android build, and tap **Install**.
+
 ## Step 4 — Build for iPhone
 
 This is the half that needs the **$99-a-year Apple Developer account**.
@@ -108,6 +122,15 @@ This is the half that needs the **$99-a-year Apple Developer account**.
    It will ask for your Apple ID and offer to make the signing certificates for you. Say yes to
    all of it.
 4. Open the link it prints **on the iPhone** and install.
+5. **Turn Developer Mode on.** The first time, the app will not open — the iPhone says
+   *"'gyan' requires developer mode to run. Until developer mode has been enabled this app will
+   not be available for use."* That is Apple's lock on unreleased apps, not a problem with the
+   build. On the iPhone:
+   - **Settings → Privacy & Security**, scroll to the bottom, **Developer Mode**, turn it on.
+   - It asks to restart the phone. Restart it.
+   - When it comes back it asks once more. Tap **Turn On** and enter your passcode.
+
+   Gyan then opens normally. **You do this once, ever** — not once per build.
 
 **If you would rather not buy the Apple account today**, skip this step. Do the whole of section
 B on Android, and on the iPhone use Expo Go for everything except the screen-lock test:
@@ -217,6 +240,8 @@ in numbers, and only your test can give me those numbers.
 
 | What you see | What it means | What to do |
 |---|---|---|
+| **`adb executable doesn't seem to work`, `spawn adb ENOENT`** | The build worked; only the optional "install over a cable" step failed | Nothing. Install from the build link on the phone, as step 3 says |
+| **"'gyan' requires developer mode to run"** | Apple's lock on unreleased apps | iPhone **Settings → Privacy & Security → Developer Mode**, turn on, restart, confirm |
 | **The timer stops when you lock the screen** | The app on the phone is Expo Go, or the build was made before this round | Check you scanned the QR with the **Gyan** app, not Expo Go. If you did, run the build in step 3 or 4 again |
 | **The note sits at Queued saying "waiting for its turn"** | Step 1 did not reach the real project | Run `npx supabase db push --remote` again and watch for the `--remote` |
 | **"Gyan saved your recording but could not put it together just now"** | Step 2 was not done | Run `npx supabase functions deploy join-recording` |
