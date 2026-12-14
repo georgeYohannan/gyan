@@ -25,6 +25,7 @@ import {
   phoneConsentFingerprint,
 } from '@/content/bot-consent';
 import { PHONE_FILE_NAME, PHONE_MIME, PHONE_PART_EXTENSION } from '@/lib/phone-recording';
+import { newId } from '@/lib/new-id';
 import { getSupabase } from '@/lib/supabase';
 
 /**
@@ -471,7 +472,3 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
     }));
 }
 
-/** A new note id. crypto.randomUUID is in every browser and on both phone platforms. */
-function newId(): string {
-  return globalThis.crypto.randomUUID();
-}

@@ -3,6 +3,7 @@
  * the list, and adding a note. The limit always comes from the plans table.
  */
 import type { Status } from '@/components/ui/status-badge';
+import { newId } from '@/lib/new-id';
 import { startSummary } from '@/lib/summaries';
 import { getSupabase } from '@/lib/supabase';
 import { startTranscription } from '@/lib/transcripts';
@@ -192,9 +193,6 @@ export function storedFileName(originalName: string): string {
   return known ? `${newId()}.${ending}` : newId();
 }
 
-function newId(): string {
-  return globalThis.crypto.randomUUID();
-}
 
 /** The reasons adding a note can fail, in words the app can turn into friendly sentences. */
 export type NoteErrorCode = 'limit_reached' | 'too_big' | 'bad_type' | 'network' | 'unknown';
