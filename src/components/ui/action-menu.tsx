@@ -1,7 +1,8 @@
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
 import { Heading } from '@/components/ui/heading';
+import { Pressable } from '@/components/ui/pressable';
 import { SlidePanel } from '@/components/ui/slide-panel';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 

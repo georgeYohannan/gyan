@@ -1,6 +1,6 @@
 import { Tabs, TabList, TabTrigger, TabSlot, type TabTriggerSlotProps } from 'expo-router/ui';
 import { useState } from 'react';
-import { Pressable, type PressableProps, Text, View, useWindowDimensions } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Logo } from '@/components/ui/logo';
@@ -14,6 +14,7 @@ import {
   TabBarHeight,
   WideBreakpoint,
 } from '@/constants/theme';
+import { Pressable, type PressableProps } from '@/components/ui/pressable';
 import { useAuth } from '@/lib/auth';
 
 /**

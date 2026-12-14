@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 import { Body } from '@/components/ui/body';
 import { HighlightedText } from '@/components/ui/highlighted-text';
+import { Pressable } from '@/components/ui/pressable';
 import { isWorking, StatusBadge } from '@/components/ui/status-badge';
 import { TickBox } from '@/components/ui/tick-box';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';

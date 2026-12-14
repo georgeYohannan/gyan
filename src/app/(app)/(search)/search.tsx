@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { FilterBar } from '@/components/notes/filter-bar';
 import { FilterSheet } from '@/components/notes/filter-sheet';
@@ -11,6 +11,7 @@ import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { HighlightedText } from '@/components/ui/highlighted-text';
 import { PageHeader } from '@/components/ui/page-header';
+import { Pressable } from '@/components/ui/pressable';
 import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TabBar } from '@/components/ui/tab-bar';

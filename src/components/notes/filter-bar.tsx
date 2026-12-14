@@ -7,9 +7,10 @@
  * spacing or which filters it offers, and nobody would notice until somebody filtered on one
  * screen and got different results on the other.
  */
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
+import { Pressable } from '@/components/ui/pressable';
 import { WORKING_STATUSES, type Status } from '@/components/ui/status-badge';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 import { describeRange, PRESET_LABEL } from '@/lib/dates';

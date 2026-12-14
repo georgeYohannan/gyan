@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, type PressableProps } from 'react-native';
+import { ActivityIndicator, Text } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { Pressable, type PressableProps } from '@/components/ui/pressable';
 import { Colors, FontFamily, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
 

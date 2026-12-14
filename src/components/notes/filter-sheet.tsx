@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { DateRangeCalendar } from '@/components/notes/date-range-calendar';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
+import { Pressable } from '@/components/ui/pressable';
 import { STATUSES, type Status } from '@/components/ui/status-badge';
 import { Colors, MinTouchTarget, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
