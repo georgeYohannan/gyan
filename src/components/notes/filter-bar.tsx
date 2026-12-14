@@ -10,6 +10,7 @@
 import { Pressable, View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
+import { WORKING_STATUSES, type Status } from '@/components/ui/status-badge';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 import { describeRange, PRESET_LABEL } from '@/lib/dates';
 import { SOURCE_LABEL } from '@/lib/notes';
@@ -42,6 +43,66 @@ function FilterChip({ label, onRemove, testIDPrefix }: { label: string; onRemove
   );
 }
 
+/**
+ * THE FOUR QUICK FILTERS, which are the whole filter sheet's four commonest answers.
+ *
+ * They came from the Sleek drawing of Home (`docs/design/sleek/main-screens/home.png`), which
+ * showed a row of pills where this bar had one "Filters" button. The sheet is still there and
+ * still holds everything; these are the four that were worth a thumb instead of three taps.
+ *
+ * Each one REPLACES the others rather than adding to them, because they answer one question --
+ * what kind of note am I looking for -- and two answers to one question is a filter nobody can
+ * read back. Dates, sources and the search words are untouched, so a quick filter narrows what
+ * is already narrowed.
+ */
+type Quick = 'all' | 'needs' | 'working' | 'ready';
+
+const QUICK_LABEL: Record<Quick, string> = {
+  all: 'All',
+  needs: 'Needs you',
+  working: 'Working',
+  ready: 'Ready',
+};
+
+const QUICK_ORDER: readonly Quick[] = ['all', 'needs', 'working', 'ready'];
+
+/**
+ * What a screen reader says, which is NOT what the pill says.
+ *
+ * "Ready" alone is the name of a status, and the sheet behind this bar has a Ready checkbox and
+ * every row has a Ready badge. Three unrelated things answering to one name is unusable by
+ * voice, so the pills say what pressing them does.
+ */
+const QUICK_SPOKEN: Record<Quick, string> = {
+  all: 'Show every note',
+  needs: 'Show notes that need you',
+  working: 'Show notes being worked on',
+  ready: 'Show notes that are ready',
+};
+
+function sameStatuses(a: readonly Status[], b: readonly Status[]): boolean {
+  return a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
+}
+
+/**
+ * Which pill is lit, if any. Undefined means the filters say something no pill can say -- two
+ * statuses picked by hand, say -- and then no pill is lit and the sheet's chips do the talking.
+ */
+function quickOf(view: ViewState): Quick | undefined {
+  if (view.openActions) return view.statuses.length === 0 ? 'needs' : undefined;
+  if (view.statuses.length === 0) return 'all';
+  if (sameStatuses(view.statuses, WORKING_STATUSES)) return 'working';
+  if (sameStatuses(view.statuses, ['Ready'])) return 'ready';
+  return undefined;
+}
+
+function withQuick(view: ViewState, quick: Quick): ViewState {
+  if (quick === 'needs') return { ...view, statuses: [], openActions: true };
+  if (quick === 'working') return { ...view, statuses: [...WORKING_STATUSES], openActions: false };
+  if (quick === 'ready') return { ...view, statuses: ['Ready'], openActions: false };
+  return { ...view, statuses: [], openActions: false };
+}
+
 type FilterBarProps = {
   view: ViewState;
   onChange: (next: ViewState) => void;
@@ -60,8 +121,37 @@ export function FilterBar({ view, onChange, onOpen, onClear, testIDPrefix }: Fil
   // is wrong, which is the worst combination; a Home test caught it.
   const on = filterCount(filtersFor(view));
 
+  // A lit pill already says what its chips would say, so the chips stand down. Without this,
+  // tapping Working drew seven chips for one tap.
+  const quick = quickOf(view);
+  const quietChips = quick !== undefined && quick !== 'all';
+
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two }}>
+      {QUICK_ORDER.map((name) => {
+        const lit = quick === name;
+        return (
+          <Pressable
+            key={name}
+            testID={`${testIDPrefix}-quick-${name}`}
+            accessibilityRole="button"
+            accessibilityState={{ selected: lit }}
+            accessibilityLabel={QUICK_SPOKEN[name]}
+            onPress={() => onChange(withQuick(view, lit ? 'all' : name))}
+            style={({ pressed }) => ({
+              minHeight: MinTouchTarget,
+              justifyContent: 'center',
+              paddingHorizontal: Spacing.three,
+              borderRadius: Radius.pill,
+              borderWidth: 1,
+              borderColor: lit ? Colors.brand : Colors.glassBorder,
+              backgroundColor: lit || pressed ? Colors.backgroundSelected : Colors.glass,
+            })}>
+            <Body small>{QUICK_LABEL[name]}</Body>
+          </Pressable>
+        );
+      })}
+
       <Pressable
         testID={`${testIDPrefix}-filters`}
         accessibilityRole="button"
@@ -87,7 +177,7 @@ export function FilterBar({ view, onChange, onOpen, onClear, testIDPrefix }: Fil
           onRemove={() => onChange({ ...view, preset: 'any', custom: {} })}
         />
       ) : null}
-      {view.statuses.map((status) => (
+      {(quietChips ? [] : view.statuses).map((status) => (
         <FilterChip
           key={status}
           testIDPrefix={testIDPrefix}
@@ -103,7 +193,7 @@ export function FilterBar({ view, onChange, onOpen, onClear, testIDPrefix }: Fil
           onRemove={() => onChange({ ...view, sources: view.sources.filter((s) => s !== source) })}
         />
       ))}
-      {view.openActions ? (
+      {view.openActions && !quietChips ? (
         <FilterChip
           testIDPrefix={testIDPrefix}
           label="Has something to do"
