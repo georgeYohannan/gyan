@@ -20,7 +20,7 @@ import {
   PHONE_CONSENT_VERSION,
   phoneConsentFingerprint,
 } from '@/content/bot-consent';
-import { MESSAGES } from '@/lib/phone-recording';
+import { MESSAGES, PHONE_RECORDING_OPTIONS } from '@/lib/phone-recording';
 
 const ACCOUNT = '22222222-0000-4000-8000-000000000002';
 const NOTE = '33333333-0000-4000-8000-000000000003';
@@ -290,7 +290,53 @@ describe('starting a recording', () => {
     await render(<RecordScreen />);
     fireEvent.press(await screen.findByTestId('record-start'));
     await waitFor(() => expect(audio.__recorder.preparedWith).toBeDefined());
-    expect(audio.__recorder.preparedWith).toEqual({ fileName: NOTE });
+    expect((audio.__recorder.preparedWith as { fileName?: string }).fileName).toBe(NOTE);
+  });
+
+  /**
+   * THE BUG THIS PINS, and the old version of the test above is what allowed it.
+   *
+   * `prepareToRecordAsync` REPLACES the recorder's options rather than merging with the ones
+   * `useAudioRecorder` was given -- iOS is `options ?? currentOptions`, Android is
+   * `options ?: this.options`. The old test asserted the call was EXACTLY `{ fileName }`,
+   * which pinned the mistake rather than catching it. The founder found all three results on a
+   * real phone on 2026-12-14: metering off, so the level meter never moved and the screen said
+   * "Gyan cannot hear anything" over a conversation it was recording perfectly; the bitrate and
+   * channels back to their defaults; and the file back in the cache directory, which Expo's own
+   * docs say the system may empty when storage runs low.
+   */
+  test('and it is prepared with ALL of the settings, not only the file name', async () => {
+    await render(<RecordScreen />);
+    fireEvent.press(await screen.findByTestId('record-start'));
+    await waitFor(() => expect(audio.__recorder.preparedWith).toBeDefined());
+    expect(audio.__recorder.preparedWith).toEqual({ ...PHONE_RECORDING_OPTIONS, fileName: NOTE });
+  });
+
+  /**
+   * Stopping the recorder does not end the audio session, and the session is what the phone
+   * SHOWS: iOS keeps its orange microphone dot lit and Android keeps "Recording audio" in the
+   * drawer. The founder saw both still on after pressing Stop on 2026-12-14, which tells
+   * somebody Gyan is still listening when it is not.
+   */
+  test('the microphone is handed back when the recording stops', async () => {
+    await render(<RecordScreen />);
+    fireEvent.press(await screen.findByTestId('record-start'));
+    fireEvent.press(await screen.findByTestId('record-stop'));
+    await waitFor(() =>
+      expect((audio.__recorder.lastAudioMode as { allowsRecording?: boolean }).allowsRecording).toBe(
+        false,
+      ),
+    );
+  });
+
+  test('metering is on in what is actually handed over, or the meter is dead and the screen lies', async () => {
+    await render(<RecordScreen />);
+    fireEvent.press(await screen.findByTestId('record-start'));
+    await waitFor(() => expect(audio.__recorder.preparedWith).toBeDefined());
+    const given = audio.__recorder.preparedWith as Record<string, unknown>;
+    expect(given.isMeteringEnabled).toBe(true);
+    // And it keeps the recording somewhere the system will not delete it mid-conversation.
+    expect(given.directory).toBe('document');
   });
 
   /** Screen-lock recording is half a config plugin and half this call. */

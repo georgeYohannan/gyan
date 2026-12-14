@@ -45,6 +45,9 @@ function harness(options: { failUploads?: number; failEvery?: (path: string) => 
       keep: async (_m: string, index: number, part: Piece, ext: string = '.webm') => {
         order.push(`keep ${index}${ext === '.webm' ? '' : ` as ${ext}`}`);
         kept.set(index, part);
+        // Hands back where it wrote it, as the real one does: on a phone that file IS the
+        // thing the uploader sends, because bytes in memory cannot be uploaded there.
+        return { uri: `file:///parts/${index}${ext}` };
       },
       forget: async (_m: string, index: number) => {
         order.push(`forget ${index}`);

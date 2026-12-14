@@ -21,6 +21,10 @@
  * passed to `prepareToRecordAsync` at the moment it starts rather than being part of the options.
  * Putting it in the options would have thrown the recorder away and made a new one every time a
  * recording started, which works by accident and would stop working the first time it did not.
+ *
+ * THAT IS WHY THE FILE NAME IS PASSED AT PREPARE TIME, AND IT IS NOT A LICENCE TO PASS ONLY THE
+ * FILE NAME. `prepareToRecordAsync` replaces the options rather than merging them, so the whole
+ * object goes with it every time. The call below says what that cost when it was got wrong.
  */
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import {
@@ -40,7 +44,8 @@ import {
   PHONE_RECORDING_OPTIONS,
   PIECE_BYTES,
 } from '@/lib/phone-recording';
-import type { Piece } from '@/lib/recording-piece';
+import type { Sendable } from '@/lib/recording-piece';
+import { keepPart } from '@/lib/recording-store';
 
 /** A phone always has a microphone. The browser version is the one that has to check. */
 export const canRecord = true;
@@ -71,13 +76,13 @@ export type MicRecorder = {
      * than two types: a phone has no live pieces to hand over, so only the browser half ever
      * fires it. The screen passes it on both platforms and does not have to know which it is on.
      */
-    onPart?: (part: Piece, index: number) => void,
+    onPart?: (part: Sendable, index: number) => void,
   ): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<{ seconds: number }>;
   /** Only after stop. Cuts the finished file into pieces small enough to upload one at a time. */
-  pieces(name?: string): Promise<{ count: number; read(index: number): Promise<Piece> }>;
+  pieces(name?: string): Promise<{ count: number; read(index: number): Promise<Sendable> }>;
   /** Throws the recording away once every piece is safely in the bucket. */
   discard(name?: string): Promise<void>;
   release(): void;
@@ -116,21 +121,27 @@ export async function recordingFile(fileName: string) {
  */
 export async function piecesOf(
   fileName: string,
-): Promise<{ count: number; read(index: number): Promise<Piece> }> {
+): Promise<{ count: number; read(index: number): Promise<Sendable> }> {
   const file = await recordingFile(fileName);
   const size = file.exists ? (file.size ?? 0) : 0;
-  if (size <= 0) return { count: 0, read: async () => new Uint8Array() };
+  if (size <= 0) return { count: 0, read: async () => new Blob() };
   const count = Math.ceil(size / PIECE_BYTES);
   return {
     count,
+    // Written down and handed over as a FILE, for the reason spelled out in the recorder's own
+    // `pieces` below: a phone cannot upload bytes held in memory.
     async read(index: number) {
       const handle = file.open(FileMode.ReadOnly);
+      let bytes: Uint8Array;
       try {
         handle.offset = index * PIECE_BYTES;
-        return await handle.readBytes(Math.min(PIECE_BYTES, size - index * PIECE_BYTES));
+        bytes = await handle.readBytes(Math.min(PIECE_BYTES, size - index * PIECE_BYTES));
       } finally {
         handle.close();
       }
+      const kept = await keepPart(fileName, index, bytes, PHONE_PART_EXTENSION);
+      if (!kept) throw new Error('piece_not_saved');
+      return kept;
     },
   };
 }
@@ -174,6 +185,8 @@ export function useMicRecorder(): MicRecorder {
   // useAudioRecorderState, which would re-render the whole screen twice a second for a number
   // that is drawn by a component reading it directly.
   const wasRunning = useRef(false);
+  /** The loudest moment of this recording so far, in decibels. Reset when one starts. */
+  const loudest = useRef(Number.NEGATIVE_INFINITY);
   const lastSeconds = useRef(0);
   /**
    * The name this recording's file is kept under, set when it starts.
@@ -235,8 +248,28 @@ export function useMicRecorder(): MicRecorder {
     mimeType: PHONE_MIME,
     partExtension: PHONE_PART_EXTENSION,
 
-    level: () => levelFromMetering(status()?.metering),
-    heard: () => heardAt(status()?.metering),
+    level: () => {
+      const db = status()?.metering;
+      if (typeof db === 'number' && Number.isFinite(db) && db > loudest.current) loudest.current = db;
+      return levelFromMetering(db);
+    },
+
+    /**
+     * Has anything been heard AT ALL since this recording started -- not "is somebody talking
+     * right now".
+     *
+     * It reads the loudest moment so far rather than this instant, which is what the browser
+     * half has always done with its own `peak`. Sampled instant by instant, ten seconds of
+     * quiet is an ordinary pause in a conversation, and the screen would accuse itself of
+     * hearing nothing in the middle of a meeting it was recording perfectly. "Gyan cannot hear
+     * anything" has to mean nothing has arrived since the beginning, or it is just wrong
+     * occasionally -- which is worse than silent, because somebody may stop and start again.
+     */
+    heard: () => {
+      const db = status()?.metering;
+      if (typeof db === 'number' && Number.isFinite(db) && db > loudest.current) loudest.current = db;
+      return heardAt(loudest.current);
+    },
     seconds,
 
     running: () => {
@@ -271,9 +304,26 @@ export function useMicRecorder(): MicRecorder {
         allowsRecording: true,
         allowsBackgroundRecording: true,
       });
-      await recorder.prepareToRecordAsync({ fileName: name });
+      // EVERY OPTION, EVERY TIME, not just the file name.
+      //
+      // `prepareToRecordAsync` REPLACES the recorder's options -- it does not merge with the
+      // ones `useAudioRecorder` was given. Both platforms say so in one line: iOS is
+      // `if let options = options ?? currentOptions` (AudioRecorder.swift) and Android is
+      // `val recordingOptions = options ?: this.options` (AudioRecorder.kt). The type is
+      // `Partial<RecordingOptions>`, which reads exactly like a merge and is not one.
+      //
+      // Passing `{ fileName }` alone therefore threw away all of PHONE_RECORDING_OPTIONS, and
+      // the founder found all three results on a real phone on 2026-12-14: metering was off, so
+      // `getStatus().metering` was undefined, the level meter never moved and the screen said
+      // "Gyan cannot hear anything" over a conversation it was recording perfectly well; the
+      // bitrate and channel count fell back to the defaults; and `directory` went back to
+      // 'cache', which is the one thing this file deliberately chose against, because Expo's
+      // own docs say the system may delete cache files when storage runs low -- which is
+      // exactly when a long recording is most at risk.
+      await recorder.prepareToRecordAsync({ ...PHONE_RECORDING_OPTIONS, fileName: name });
       lastSeconds.current = 0;
       wasRunning.current = false;
+      loudest.current = Number.NEGATIVE_INFINITY;
       // forDuration is the plan's limit, enforced by the OS. A JavaScript timer is the quick
       // path and is also the thing a phone throttles when the screen is off, which is exactly
       // when a long recording is running.
@@ -298,6 +348,25 @@ export function useMicRecorder(): MicRecorder {
     async stop() {
       const recorded = seconds();
       await recorder.stop();
+
+      // THE SESSION IS HANDED BACK, not just the recorder.
+      //
+      // Stopping the recorder does not end the audio session, and the session is what the phone
+      // shows the person: iOS keeps its orange microphone dot lit and Android keeps the
+      // "Recording audio" notice in the drawer, both of which say Gyan is still listening when
+      // it is not. The founder saw exactly that on both phones on 2026-12-14. `allowsRecording`
+      // defaults to false in Expo's own docs, so this puts the session back the way it was.
+      try {
+        await setAudioModeAsync({
+          playsInSilentMode: true,
+          allowsRecording: false,
+          allowsBackgroundRecording: false,
+        });
+      } catch {
+        // The recording is already stopped and safe. A session that stayed in recording mode
+        // costs an indicator that is wrong, not the recording.
+      }
+
       const from = recorder.uri;
       if (from && fileName.current !== '') {
         try {
@@ -317,15 +386,18 @@ export function useMicRecorder(): MicRecorder {
     },
 
     async pieces(name) {
-      let file = await recordingFile(name ?? fileName.current);
+      // The name a recording is kept under IS its meeting id, which is also the folder the
+      // pieces are written into.
+      const meetingId = name ?? fileName.current;
+      let file = await recordingFile(meetingId);
       if (!file.exists) {
         // The move after stop did not happen. Fall back to where the recorder left it.
         const where = recorder.uri;
-        if (!where) return { count: 0, read: async () => new Uint8Array() };
+        if (!where) return { count: 0, read: async () => new Blob() };
         file = new File(where);
       }
       const size = file.size ?? 0;
-      if (size <= 0) return { count: 0, read: async () => new Uint8Array() };
+      if (size <= 0) return { count: 0, read: async () => new Blob() };
       const count = Math.ceil(size / PIECE_BYTES);
       return {
         count,
@@ -334,12 +406,28 @@ export function useMicRecorder(): MicRecorder {
           // would keep a lock on the one file the person cannot afford to lose, for as long as a
           // bad connection takes.
           const handle = file.open(FileMode.ReadOnly);
+          let bytes: Uint8Array;
           try {
             handle.offset = index * PIECE_BYTES;
-            return await handle.readBytes(Math.min(PIECE_BYTES, size - index * PIECE_BYTES));
+            bytes = await handle.readBytes(Math.min(PIECE_BYTES, size - index * PIECE_BYTES));
           } finally {
             handle.close();
           }
+
+          // WRITTEN DOWN, THEN HANDED OVER AS A FILE, which is the only shape that can actually
+          // be uploaded from a phone. This used to hand back the bytes, and the founder found
+          // what that did on 2026-12-14: `uploadFile` takes a Blob or a file, React Native
+          // cannot build a Blob out of bytes at all, so every piece went down the `{ uri }`
+          // branch with `uri` undefined and threw. The uploader retried each one on its backoff
+          // and the screen sat on "Sending the recording" for the full two minutes of `drain`
+          // before giving up. A cast to `never` at the call site is what let it compile.
+          //
+          // It also makes the uploader's own comment true -- "a phone's pieces were cut out of
+          // the recording on the phone and are files already" -- and it is what lets **Finish
+          // it** pick the upload up again after the app has been closed.
+          const kept = await keepPart(meetingId, index, bytes, PHONE_PART_EXTENSION);
+          if (!kept) throw new Error('piece_not_saved');
+          return kept;
         },
       };
     },
@@ -360,6 +448,13 @@ export function useMicRecorder(): MicRecorder {
       } catch {
         // Already stopped.
       }
+      // And hand the session back, for the same reason as `stop`: leaving the screen must not
+      // leave the microphone indicator lit.
+      void setAudioModeAsync({
+        playsInSilentMode: true,
+        allowsRecording: false,
+        allowsBackgroundRecording: false,
+      }).catch(() => undefined);
     },
   }), [recorder, seconds, status]);
 }

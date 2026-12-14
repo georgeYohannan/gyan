@@ -22,7 +22,7 @@
 import { useRef } from 'react';
 
 import { loudness, PART_SECONDS, SILENCE_FLOOR } from '@/lib/browser-recording';
-import type { Piece } from '@/lib/recording-piece';
+import type { Sendable } from '@/lib/recording-piece';
 
 /** The one container that is safe to cut into pieces, and the rate the browser path has used
  * since 2026-11-30. */
@@ -67,12 +67,12 @@ export type MicRecorder = {
   start(
     limitSeconds: number | undefined,
     name: string,
-    onPart?: (part: Piece, index: number) => void,
+    onPart?: (part: Sendable, index: number) => void,
   ): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<{ seconds: number }>;
-  pieces(name?: string): Promise<{ count: number; read(index: number): Promise<Piece> }>;
+  pieces(name?: string): Promise<{ count: number; read(index: number): Promise<Sendable> }>;
   discard(name?: string): Promise<void>;
   release(): void;
 };
@@ -119,7 +119,7 @@ export async function freeSpace(): Promise<number> {
  * A browser keeps no finished recording to cut up: its pieces went out as they were made, and
  * anything that did not is in the browser's own store, which the uploader reads for itself.
  */
-export async function piecesOf(): Promise<{ count: number; read(index: number): Promise<Piece> }> {
+export async function piecesOf(): Promise<{ count: number; read(index: number): Promise<Sendable> }> {
   return { count: 0, read: async () => new Blob() };
 }
 
@@ -161,7 +161,7 @@ export function useMicRecorder(): MicRecorder {
   let runningSince: number | undefined;
   let peak = 0;
   let released = false;
-  let onParts: ((part: Piece, index: number) => void) | undefined;
+  let onParts: ((part: Sendable, index: number) => void) | undefined;
 
   const handle: MicRecorder = {
     kind: 'live',

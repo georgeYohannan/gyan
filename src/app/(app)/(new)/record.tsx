@@ -234,7 +234,7 @@ export default function RecordScreen() {
           const cut = await recorder.pieces();
           setPieceCount(cut.count);
           for (let i = 0; i < cut.count; i++) {
-            uploader.current?.add((await cut.read(i)) as never, i);
+            uploader.current?.add(await cut.read(i), i);
           }
         } catch {
           // The recording is still on the phone and Home offers to finish it, which is a better
@@ -427,7 +427,7 @@ export default function RecordScreen() {
       // project builds with the React Compiler, which may freeze one -- writing a property onto
       // it is undefined behaviour that the linter catches and a device would not.
       await recorder.start(limitSeconds, made.meetingId, (part, index) =>
-        uploader.current?.add(part as never, index),
+        uploader.current?.add(part, index),
       );
 
       pausedOnPurpose.current = false;

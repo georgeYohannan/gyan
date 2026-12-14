@@ -100,7 +100,7 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
         if (phone) {
           const cut = await piecesOf(row.meetingId);
           for (let i = 0; i < cut.count; i++) {
-            uploader.add((await cut.read(i)) as never, i);
+            uploader.add(await cut.read(i), i);
           }
         }
 

@@ -186,3 +186,30 @@ describe('forgetting', () => {
     await expect(forgetRecording('11111111-0000-4000-8000-000000000001')).resolves.toBeUndefined();
   });
 });
+
+/**
+ * THE SHAPE A PIECE ARRIVES IN, which is not a detail.
+ *
+ * `uploadFile` sends a Blob or a file, and React Native cannot build a Blob out of bytes at
+ * all. So a piece handed over as a `Uint8Array` went down the `{ uri }` branch with `uri`
+ * undefined and threw -- every piece, every time. The uploader retried each one on its backoff
+ * and the Record screen sat on "Sending the recording" for the full two minutes of `drain`
+ * before giving up. A cast to `never` at the call site is what let it compile. Found by the
+ * founder on a real phone on 2026-12-14.
+ */
+describe('a kept piece can actually be uploaded', () => {
+  test('keepPart hands back the file it wrote, not the bytes it was given', async () => {
+    const kept = await keepPart(NOTE, 0, bytes(1));
+    expect(kept).toBeDefined();
+    expect(typeof (kept as { uri: string }).uri).toBe('string');
+    expect((kept as { uri: string }).uri).toContain('000000.m4a');
+    // The one thing it must NOT be, because a phone cannot send it.
+    expect(kept).not.toBeInstanceOf(Uint8Array);
+  });
+
+  test('and what waitingParts offers later is the same shape', async () => {
+    await keepPart(NOTE, 0, bytes(1));
+    const [first] = await waitingParts(NOTE);
+    expect(typeof (first.part as { uri: string }).uri).toBe('string');
+  });
+});

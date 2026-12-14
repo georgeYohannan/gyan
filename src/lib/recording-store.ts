@@ -53,7 +53,7 @@ export async function keepPart(
   index: number,
   part: Piece,
   ext: string = '.m4a',
-): Promise<void> {
+): Promise<Sendable | undefined> {
   try {
     const folder = new Directory(Paths.cache, FOLDER, meetingId);
     if (!folder.exists) folder.create({ intermediates: true });
@@ -66,9 +66,16 @@ export async function keepPart(
     if (file.exists) file.delete();
     file.create();
     await file.write(bytes);
+    // HANDED BACK SO THE CALLER CAN SEND IT FROM HERE. On a phone this is the only shape the
+    // uploader can take: `uploadFile` sends a Blob or a file, and React Native's Blob cannot be
+    // built from bytes at all, so bytes in memory have nowhere to go. Writing the piece down and
+    // sending the file is both the only way to upload it and the thing that makes it survive
+    // the app closing.
+    return { uri: file.uri };
   } catch {
     // No second home for this piece. The upload still has it, and the recording is still on the
     // phone in one file, so the piece can be cut again.
+    return undefined;
   }
 }
 
