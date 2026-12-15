@@ -118,19 +118,28 @@ function useInviteLink(session: unknown) {
   }, [url, session, router]);
 }
 
-/** Logged-out people only reach the (auth) screens. Logged-in people only reach (app). */
+/**
+ * Logged-out people only reach the (auth) screens. Logged-in people only reach (app).
+ *
+ * WITH ONE EXCEPTION, and it is a deliberate one. Resetting a forgotten password happens in
+ * two steps: the emailed code buys a session, then that session sets the new password. The
+ * session appears half way through, so without `resettingPassword` this gate would swap the
+ * screens underneath somebody mid-reset and hide whatever the second step had to say. The
+ * flag holds the logged-out screens open until the reset has finished one way or the other.
+ * See the note on `setPasswordWithCode` in src/lib/auth.tsx.
+ */
 function RootNavigator() {
-  const { session, isLoading } = useAuth();
+  const { session, isLoading, resettingPassword } = useAuth();
   useInviteLink(session);
   // Wait until we know if the person is already logged in, so there is no flash of the wrong screen.
   if (isLoading) return null;
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.background } }}>
-      <Stack.Protected guard={!!session}>
+      <Stack.Protected guard={!!session && !resettingPassword}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
-      <Stack.Protected guard={!session}>
+      <Stack.Protected guard={!session || resettingPassword}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
     </Stack>

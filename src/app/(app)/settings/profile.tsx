@@ -92,8 +92,13 @@ export default function ProfileScreen() {
         <Body small color="textSecondary">
           This is what your team sees next to the notes you make.
         </Body>
+        {/* "Your name" is already the heading two lines above, so a label reading "Name" over
+            the box is the same word twice. Hidden rather than removed: a screen reader still
+            announces it. The password boxes below keep theirs, because three boxes that look
+            alike cannot be told apart by anything except their labels. */}
         <TextField
           label="Name"
+          hideLabel
           value={name}
           onChangeText={(next) => {
             setName(next);

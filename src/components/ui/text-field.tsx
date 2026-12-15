@@ -10,18 +10,42 @@ type TextFieldProps = Omit<TextInputProps, 'style'> & {
   /** An error message. Shows under the field and turns the border red. */
   error?: string;
   disabled?: boolean;
+  /**
+   * Keeps the label for a screen reader and takes it off the screen.
+   *
+   * For the one case where a visible label earns nothing: a single field whose placeholder
+   * already says what it is, in a row with its own button. A heading over a lone input is one of
+   * the commonest tells of a screen assembled rather than designed, and `record.tsx` turned one
+   * down for the same reason. The label is still passed to `accessibilityLabel`, so nothing is
+   * lost to anybody who cannot see the placeholder -- and tests that look the field up by its
+   * label keep working, which is deliberate.
+   */
+  hideLabel?: boolean;
+  /** Takes the free width of a row, so the field can share a line with a button. */
+  grow?: boolean;
 };
 
 /** A labeled text box with focus, disabled, and error looks. */
-export function TextField({ label, error, disabled, onFocus, onBlur, ...rest }: TextFieldProps) {
+export function TextField({
+  label,
+  error,
+  disabled,
+  hideLabel,
+  grow,
+  onFocus,
+  onBlur,
+  ...rest
+}: TextFieldProps) {
   const [focused, setFocused] = useState(false);
   const borderColor = error ? Colors.dangerBorder : focused ? Colors.brand : Colors.glassBorder;
 
   return (
-    <View style={{ gap: Spacing.one }}>
-      <Body small color="textSecondary">
-        {label}
-      </Body>
+    <View style={{ gap: Spacing.one, ...(grow ? { flex: 1 } : null) }}>
+      {hideLabel ? null : (
+        <Body small color="textSecondary">
+          {label}
+        </Body>
+      )}
       <TextInput
         accessibilityLabel={label}
         editable={!disabled}

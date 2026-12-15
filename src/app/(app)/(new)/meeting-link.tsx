@@ -274,6 +274,8 @@ export default function MeetingLinkScreen() {
               testID="meeting-link-consent"
               accessibilityRole="checkbox"
               accessibilityState={{ checked: confirmed }}
+              // Phones read accessibilityState; the web reads nothing from it. See record.tsx.
+              aria-checked={confirmed}
               accessibilityLabel={consentTick}
               disabled={sending}
               onPress={() => setConfirmed((was) => !was)}

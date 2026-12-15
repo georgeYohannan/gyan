@@ -10,6 +10,10 @@ export function friendlyAuthError(error: { code?: string; message?: string; stat
       return 'That is not your current password. Check it and try again.';
     case 'session_not_found':
       return 'You are not signed in any more. Sign in again, then change your password.';
+    // A wrong code and an expired code share one sentence. Supabase does not tell them apart
+    // reliably, so naming one of them would sometimes be a lie. This is true either way.
+    case 'bad_reset_code':
+      return 'That code did not work. Check it, or ask for a new one.';
     case 'same_password':
       return 'That is the password you already have. Pick a different one.';
     case 'reauthentication_needed':

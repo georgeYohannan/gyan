@@ -75,6 +75,29 @@ describe('what the team looks like', () => {
     expect(await screen.findByText('1 of 1 seat')).toBeTruthy();
   });
 
+  /**
+   * The same meter Plan and usage uses. Seats are the other countable thing in Gyan, and this
+   * screen used to say "2 of 5 seats" in words alone -- a number somebody has to read and do
+   * the arithmetic on, where five blocks with two filled is a glance.
+   */
+  test('the seats are drawn as well as counted, by the meter Plan and usage uses', async () => {
+    await act(async () => {
+      render(<TeamScreen />);
+    });
+    await screen.findByText('2 of 5 seats');
+    expect(screen.getByLabelText('2 of 5 seats used')).toBeTruthy();
+  });
+
+  test('the invite box keeps its label for a screen reader and not on the screen', async () => {
+    await act(async () => {
+      render(<TeamScreen />);
+    });
+    await screen.findByText('2 of 5 seats');
+    expect(screen.getByLabelText('Email address')).toBeTruthy();
+    // The panel is already headed "Invite somebody" and the box says name@company.com.
+    expect(screen.queryByText('Email address')).toBeNull();
+  });
+
   test('a waiting invite is shown, and says it is holding a seat', async () => {
     mockListTeam.mockResolvedValue(
       team({ invites: [{ id: 'i1', email: 'waiting@example.test', createdAt: '2026-11-19' }] }),

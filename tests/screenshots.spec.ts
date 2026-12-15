@@ -10,6 +10,7 @@ import {
   CHAT_MESSAGES,
   DELETE_CHECK,
   FAKE_CALENDAR,
+  FAKE_RESET_CODE,
   gotoApp,
   installFakes,
   MIND_MAP_TREE,
@@ -406,6 +407,13 @@ for (const w of WIDTHS) {
     }, { signedIn: false });
   });
 
+  test(`the Forgot your password screen at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen({ page, context }, `forgot-password-${w.name}.png`, size, async (p) => {
+      await gotoApp(p, '/forgot-password');
+      await expect(p.getByTestId('forgot-password-screen')).toBeVisible();
+    }, { signedIn: false });
+  });
+
   // Short enough that the picture is the conversation and not a field of empty navy. Ask is
   // a chat that fills the window and scrolls to the newest message, so the window has to be
   // tall enough to hold the WHOLE conversation -- two messages here -- or the question is
@@ -534,8 +542,42 @@ for (const w of WIDTHS) {
         await gotoApp(p, '/record');
         await p.getByTestId('record-start').click();
         await expect(p.getByTestId('record-recording')).toBeVisible({ timeout: 25000 });
-        // A few seconds in, so the timer reads something and the meter has a level on it.
+        // A few seconds in, so the timer reads something other than zero.
         await p.waitForTimeout(3500);
+        // AND WAIT FOR THE METER TO BE LIT, which a timeout alone does not get you. The meter
+        // shows the level AT THAT INSTANT, and ordinary speech has troughs in it -- so a picture
+        // taken on a fixed delay catches a dead-looking row of grey blocks perhaps half the time,
+        // which is what happened on 2026-12-14 and would have shipped a help picture teaching
+        // people that a working recording looks like a flat meter. Waits for a block painted
+        // brand blue rather than for a number, because what the picture has to show is the thing
+        // somebody looks at.
+        const litByNow = async () =>
+          await p.evaluate(() => {
+            const meter = document.querySelector('[data-testid="record-level"]');
+            if (!meter) return 0;
+            return [...meter.querySelectorAll('*')].filter(
+              (el) => getComputedStyle(el).backgroundColor === 'rgb(0, 102, 255)',
+            ).length;
+          });
+
+        let lit = 0;
+        for (let tries = 0; tries < 30 && lit === 0; tries++) {
+          lit = await litByNow();
+          if (lit === 0) await p.waitForTimeout(400);
+        }
+
+        // SKIPPED RATHER THAN FAILED, and rather than shot anyway, for the reason
+        // requireWorkingAudio gives above: Chromium's fake microphone is not dependable, and the
+        // three outcomes here are a true picture, a false one, or no new picture. A false one is
+        // the only unacceptable one, because the help picture is what somebody checks their own
+        // screen against. Skipping keeps the picture that is already in the repo.
+        test.skip(
+          lit === 0,
+          'The level meter never lit a single block, so this browser is hearing nothing or ' +
+            'almost nothing from the fake microphone. The picture would have shown a flat grey ' +
+            'meter during a working recording, which is not what this screen looks like, so the ' +
+            'picture already in docs/help/images has been kept instead.',
+        );
       },
       { data: { phoneConsentGiven: true } },
     );
@@ -1288,5 +1330,31 @@ test('an empty Upcoming meetings list at 390 pixels', async ({ page, context }) 
     { ...CAL_CONNECTED, calendarMeetings: [] },
     undefined,
     '/upcoming',
+  );
+});
+
+/**
+ * The second stage of forgetting a password: the code typed in, and the new password chosen.
+ *
+ * Phone only. It is the same narrow column at both widths, and the help panel already carries
+ * a wide shot of the first stage, so a second one here would be two pictures of one idea.
+ */
+test('setting a new password from an emailed code at 390 pixels', async ({ page, context }) => {
+  await shootScreen(
+    { page, context },
+    'forgot-password-code-390.png',
+    { width: 390, height: 1000 },
+    async (p) => {
+      await gotoApp(p, '/forgot-password');
+      await p.getByLabel('Email').fill('sam@example.com');
+      await p.getByRole('button', { name: 'Send me a code' }).click();
+      await expect(p.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+      // Filled in, because an empty picture of three empty boxes teaches nobody anything. The
+      // code is the fakes' own, and the password is obviously not a real one.
+      await p.getByLabel('The code from your email').fill(FAKE_RESET_CODE);
+      await p.getByLabel('New password', { exact: true }).fill('not-a-real-password');
+      await p.getByLabel('New password again').fill('not-a-real-password');
+    },
+    { signedIn: false },
   );
 });

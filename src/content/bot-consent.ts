@@ -315,6 +315,9 @@ export function autoJoinConsentFingerprint(
  * buys nothing, and in practice it trains people to tap through it. So the full confirmation is
  * asked once and remembered against the person in `consent_records`, and every Record screen
  * afterwards carries PHONE_CONSENT_REMINDER, which is the part that is worth saying every time.
+ * Once a recording is actually running, that instruction has nothing left to ask for, and
+ * PHONE_RECORDING_NOTICE takes its place -- the one line here written for the room to read rather
+ * than for the person holding the phone.
  *
  * FOUR LINES, AND THE FIRST THREE ARE FACTS RATHER THAN PROMISES, the same structure the browser
  * and auto-join wording use. The first is what people do not think about: Gyan records the whole
@@ -348,6 +351,36 @@ export const PHONE_CONSENT_NOT_TICKED = 'Tick the box above to start recording.'
  */
 export const PHONE_CONSENT_REMINDER =
   'Tell everyone in the room that you are recording, before you start.';
+
+/**
+ * The notice on the screen WHILE a phone recording is running.
+ *
+ * A SECOND LINE RATHER THAN REUSING THE REMINDER, because the reminder above is an instruction
+ * about a moment that has passed. "Tell everyone in the room that you are recording, before you
+ * start" was shown in the largest spot on the screen for the whole of a live recording, where it
+ * asks for something nobody can still do. A notice that is stale is worse than no notice: it
+ * occupies the place a real one would go.
+ *
+ * WRITTEN FOR SOMEBODY ELSE TO READ, which no other wording in this file is. Every other set here
+ * is read by the person doing the recording, before anything starts. This one sits on a phone
+ * lying on a table in a room, and the person who most needs it is whoever picks the phone up or
+ * leans over to look at it. So it is in the present tense, it says what is happening rather than
+ * what will happen, and it names the way out in the exact words printed on the button beside it,
+ * because a way out somebody cannot find is not one.
+ *
+ * NOT REUSING TELL_THE_MEETING_SENTENCE, which was the first thing tried. That sentence is first
+ * person and written to be pasted into a meeting chat by the person recording ("I'm using an AI
+ * notetaker"). Read off somebody else's phone screen by a third party it is addressed to nobody.
+ *
+ * DELIBERATELY NOT FOLDED INTO phoneConsentFingerprint. The reminder is folded in because line
+ * four is a promise to tell the room and the reminder is the instruction that makes that promise
+ * actionable -- it is part of what the person agreed to. This is not: it is what Gyan shows to
+ * other people afterwards. Folding it in would mean that rewording a notice on a screen silently
+ * invalidated every confirmation already stored and asked thousands of people to re-read four
+ * paragraphs for a change that did not touch what they agreed to.
+ */
+export const PHONE_RECORDING_NOTICE =
+  'Gyan is recording this conversation. Anyone in the room can ask you to stop, and Stop recording ends it straight away.';
 
 /** Raise this whenever any of the phone words above change, so a fresh confirmation is asked for. */
 export const PHONE_CONSENT_VERSION = 'p1';

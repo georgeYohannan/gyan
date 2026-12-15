@@ -606,3 +606,230 @@
 - 2026-12-14: **A phone cannot upload bytes held in memory, so a piece is written down and sent as a file.** `uploadFile` takes a Blob or a file, and React Native cannot build a Blob out of a `Uint8Array` at all -- its own Blob implementation refuses typed arrays. `pieces().read()` handed back bytes, so every piece went down the `{ uri }` branch with `uri` undefined and threw; the uploader retried each on its backoff and the screen sat on "Sending the recording" for the full two minutes of `drain` before giving up. **A cast to `never` at the call site is what let it compile**, and all three of those casts are now gone. `keepPart` hands back the file it wrote, which also makes the uploader's own comment true ("a phone's pieces are files already") and is what lets **Finish it** resume an upload after the app has been closed.
 - 2026-12-14: **Stopping the recorder does not end the audio session, and the session is what the person sees.** iOS keeps its orange microphone dot lit and Android keeps "Recording audio" in the drawer until `allowsRecording` goes back to false -- so both phones went on saying Gyan was listening after Stop. `stop()` and `release()` now hand the session back.
 - 2026-12-14: **"Gyan cannot hear anything" means nothing has arrived since the start, not nothing right now.** The phone read `metering` at the instant it was asked, so ten seconds of ordinary pause in a conversation was enough to accuse the app of hearing nothing in the middle of a meeting it was recording. It now reads the loudest moment so far, which is what the browser half has always done with its own `peak`. A warning that is occasionally wrong is worse than none, because somebody may stop and start again on the strength of it.
+
+## 2026-12-14 — A control that is on has to say so twice, once for each platform
+
+`accessibilityState={{ selected }}` and `{{ checked }}` are exactly right on a phone and are
+**read by nothing on the web**. react-native-web 0.21 handles `accessibilityState` only inside
+`TouchableWithoutFeedback` and its disabled check, so a `Pressable`'s checked, selected and busy
+are dropped with no warning from the compiler, the linter or any test.
+
+Found by the browser suite on 2026-12-14, on Home and Search's four new filter pills: a screen
+reader could not tell which pill was lit, and the blue border was the only cue there was. Nine
+more controls had the same hole, including **all four of Gyan's consent tick boxes** — Record,
+Record meeting, Meeting link and auto-join — which is the worst place in the app for a control
+whose state cannot be heard, given rule 8.
+
+**Every such control now passes both**, and which ARIA attribute it passes depends on its role:
+`aria-checked` for a checkbox or radio, `aria-pressed` for a button that is on. Not
+`aria-selected`, which ARIA allows only on gridcell, option, row and tab — writing it on a button
+is quieter than leaving it out, because the attribute is there in the page and simply ignored.
+
+`__tests__/accessibility-state-test.ts` enforces both halves by walking `src/`, because the
+mistake is invisible: the code reads correctly, type-checks, and works on both phones.
+
+## 2026-12-14 — A help picture of a meter is skipped rather than taken dead
+
+The Record-while-recording picture is taken on a timer, and the meter shows the level **at that
+instant**, so an ordinary trough in speech photographs as a flat grey row. That shipped once on
+2026-12-14 and would have taught people that a working recording looks like a dead meter.
+
+The screenshot now waits for a lit block and **skips, loudly, if none ever lights**, keeping the
+picture already in the repo. Of the three outcomes — a true picture, a false one, or no new
+picture — only the false one is unacceptable, because a help picture is what somebody checks
+their own screen against. Same reasoning as `requireWorkingAudio`, which skips rather than stub
+the thing being tested.
+
+## 2026-12-14 — While recording, the screen says what is happening rather than what to do
+
+The line under the Record title is `PHONE_CONSENT_REMINDER`: "Tell everyone in the room that you
+are recording, **before you start**." It was rendered in every stage, so for the whole of every
+recording the most prominent words on the screen asked for a moment that had already gone. A
+notice that is stale is worse than no notice, because it occupies the place a true one would go.
+
+`PHONE_RECORDING_NOTICE` now takes over the moment recording starts, at the **bottom** of the
+screen (the founder's choice of 2026-12-14, over the top where the stale one was): "Gyan is
+recording this conversation. Anyone in the room can ask you to stop, and Stop recording ends it
+straight away."
+
+**A new line rather than a reuse of the two that exist.** `TELL_THE_MEETING_SENTENCE` was tried
+first and is written in the first person to be pasted into a meeting chat; read off somebody
+else's phone it is addressed to nobody. This is the only wording in `bot-consent.ts` whose reader
+is not the person who set the recording up, which is why it is in the present tense, says what is
+happening rather than what will, and names the way out in the exact words printed on the button.
+
+**Deliberately NOT folded into `phoneConsentFingerprint`**, which is the opposite of the choice
+made for the reminder directly above it. The reminder is part of what the person agreed to — line
+four promises to tell the room and the reminder is what makes that promise actionable. The notice
+is what Gyan shows other people afterwards. Folding it in would mean rewording a line on a screen
+silently threw away every confirmation already stored.
+
+**Not shown while paused.** It says Gyan is recording this conversation, and while paused that is
+not true. A consent notice may understate and must never overstate. Its empty slot stays, with
+the same auto margin, so the clock does not slide down the screen and back on resume.
+
+**The title stands down with the reminder**, because `display` means the single largest thing on
+a screen: a 26 point "Record" above a 40 point clock makes two large things, and then neither is.
+The clock is centred on a phone and the panel floats about a third of the way down, which shares
+the deliberate emptiness out rather than collecting all of it below the panel.
+
+**Two things in the Sleek drawing were refused.** A decibel scale under the meter (−40, −20, −10,
+−3): that is engineer language for a question the person is not asking, and `level-meter.tsx`
+already answers the real one — "Heard", in green, which is a thing that has happened and does not
+un-happen. And Stop and Pause as two circles: the Record button is a circle because it is the one
+hot element on a cold screen (2026-11-24), and a second disc beside it takes that away.
+
+## 2026-12-14 — The rest of the screens, read against the Sleek drawings
+
+Sleek Pro access arrived, so the twenty drawings in `docs/design/sleek/main-screens/` were read
+against every live screen. Most needed nothing: the live screens say more, in plainer words, than
+the drawings do, and several of the drawings' ideas are things this project has already turned
+down with reasons. What follows is what did change, and what did not.
+
+**The dot beside the clock while recording is hollow when paused.** Orange means one thing on that
+screen -- recording is happening now -- and a filled orange dot over a paused recording says that
+when it is not true. The same overstatement the notice above it was changed to stop making, in the
+one piece of recording vocabulary everybody reads without being taught it. A ring, not a gap: the
+circle stays so the clock does not shuffle sideways on every pause.
+
+**More left the tab row on the note screen.** It shared the line with the tabs, and on a 390 point
+phone four tabs and a pill do not fit -- so it wrapped, and a lone pill under a tab bar reads as a
+fifth tab. Nothing behind it is a way of reading the note; they are things done TO the note, so it
+sits with the back link and the help, which are the other controls about the page rather than in
+it. The tab row is now four tabs and nothing else.
+
+**The box came off the chat, on the note's Chat tab and on Ask.** A bordered panel inside a page
+turned Ask into a small window with the answer scrolling about inside it -- about a third of a
+phone screen. A box earns its border by separating one thing from the things beside it, and there
+is nothing beside this. The hairline above the question box stays, because that divides two things
+that really are different.
+
+**The two sides of a chat stopped being the same shape.** Both were boxes with a small grey name
+above -- "You", "Gyan" -- which is how a chat between two people looks, and only one side of this
+is a person. The answer is what the screen is for, so it is ordinary page text at full width with
+nothing around it to read past; the question is the aside that produced it, so it keeps a box and
+sits on the right. The names are off the screen and still in `accessibilityLabel`, because a screen
+reader cannot see which side a thing is on.
+
+**The question box and Send share one line.** A label, a box and a full-width button stacked three
+rows deep at the bottom of the one screen where a keyboard is about to take half of what is left.
+Send keeps its word rather than becoming the drawing's arrow: this app is read by people who have
+never used it, and an arrow is a thing you have to already know.
+
+**A hidden label is now a thing a `TextField` can have** (`hideLabel`), and three fields use it:
+the chat question, the team invite and the profile name. In each the panel's own heading already
+says what the box is. It is hidden, never removed -- the label still goes to `accessibilityLabel`,
+which is also why every test that looks a field up by its label still passes. The three password
+boxes on Profile keep their labels, because three boxes that look alike cannot be told apart by
+anything else.
+
+**The chat placeholders changed from example questions to names for the box.** "Who is doing what
+this week?" worked while "Your question" sat above it. With the label hidden the placeholder IS the
+label, so it says "Ask across your notes" and "Ask about this note". The examples did not go
+anywhere: they are the pills above, and those can be pressed.
+
+**The switch on Upcoming meetings dropped the word "Record" above it, and kept its On and Off.**
+Stacked two words high, the switch did not fit on the line beside the meeting's title on a 390
+point phone, so it wrapped underneath and stopped looking like the thing the row is for.
+"Record" is the half nobody was asking for: the row has one switch, the screen is called Upcoming
+meetings, the sentence under it begins "Not recording", and a screen reader is told "Record this
+meeting" either way.
+
+**Both words came off first, and the browser suite caught it within the hour.** The reasoning was
+that `rowSentence` under every row already states what will happen in full, so the switch did not
+need to repeat it. `tests/18-calendar.spec.ts` disagrees, in a test written long before this one:
+"every switch says On or Off in words, so colour is never the only signal". It is right. The
+sentence under the row says what will happen; it is not the sentence's job to rescue a switch
+whose own state can only be read as a colour, and somebody who cannot see the colour is exactly
+who that rule exists for. Dropping one word rather than two also turned out to be all the width
+that was needed. Recorded here because the wrong version was reasoned about carefully and was
+still wrong: the gap between "the information is on the screen" and "this control says what it
+is doing" is the whole of that rule.
+
+**Seats are drawn as well as counted.** Team said "3 of 5 seats" in words alone; it now also shows
+`ui/progress-bar.tsx`, the same meter Plan and usage uses, which draws one block per seat up to
+twelve. Seats are the other countable thing in Gyan and this was the last screen counting out loud.
+
+### What the drawings asked for and did not get
+
+- **A decibel scale (−40, −20, −10, −3) under the recording meter.** Engineer language for a
+  question nobody is asking. "Heard", in green, answers the real one.
+- **Stop and Pause as two circles.** The Record button is a circle because it is the one hot
+  element on a cold screen (2026-11-24); a second disc beside it takes that away.
+- **Icons down the left of every Settings row.** Refused on 2026-11-24 for cards and refused again
+  here. The rows already say what they are, and each carries a sentence of real state under it.
+- **Right-aligned values on Settings rows** ("9 of 10", "3 of 5 seats") in place of those
+  sentences. Shorter, and it throws away the half that is worth reading.
+- **A "Tue 14 May · 52 min · 4 speakers" line under a note's title.** Turned down on 2026-11-18 and
+  guarded by a test ever since.
+- **Numbered consent lines, and reworded consent.** The words that ship are the ones in
+  `src/content/bot-consent.ts`, which a lawyer has still to read; `record.tsx` already says why the
+  four lines are not an order of operations.
+- **A "Meeting platforms" list on Integrations,** with a Connect button beside Zoom, Google Meet,
+  Teams and Webex. Gyan does not connect to any of them and does not need to: a bot joins from a
+  link or from the calendar. Four buttons that cannot do anything would be a lie about what the
+  product is, told in the place somebody goes to find out.
+- **"Add an address" on Recap emails,** so a recap could be sent to somebody typed in by hand.
+  This is not a look, it is the opposite of a rule the screen already states out loud: a recap can
+  only ever go to people on this account, and Gyan never emails an address typed in by hand. The
+  drawing also previews the email itself, which is a feature and not a drawing.
+- **Search within a transcript**, with "2 of 6" and next/previous arrows. Not in
+  docs/product-spec.md, so not built: it is a question for the founder, not a decision for here.
+- **"Forgot password?" and "Continue with Google" on the log-in screen.** Gyan has no password
+  reset at all today, which is a real gap rather than a design one, and both are features rather
+  than drawings. Raised with the founder on 2026-12-14.
+
+## 2026-12-15 — Forgetting a password
+
+- **An emailed CODE, not a link to tap.** The founder chose this on 2026-12-15 and it is the
+  decision the rest of the shape hangs off. A link means tapping it in a mail app, landing in a
+  browser, setting the password there, and then finding your way back to Gyan — on a phone that
+  is three places for somebody who is already locked out and already cross. A code keeps the
+  whole thing on one screen in the app they are standing in, and behaves identically on the web,
+  iPhone and Android with no deep links, no allowed-redirect list, and no parsing of addresses.
+  `detectSessionInUrl` stays off and the app still reads nothing out of a URL, which was the
+  point.
+  The price is one thing the founder has to do by hand: the Reset Password email in the Supabase
+  dashboard has to carry `{{ .Token }}`. Until it does, the email arrives with no code in it.
+  docs/testing/prompt-18.md has the exact text and says so plainly.
+
+- **The navigation gate is held shut for the length of the reset, and a failure signs the
+  person back out.** Supabase will not change a password without a session, so the code has to
+  buy one first. That session appears HALF WAY THROUGH: the root navigator watches it, and
+  would swap the logged-out screens for the app and unmount the screen before the second half
+  had run. `resettingPassword` in `src/lib/auth.tsx` holds the gate until the whole thing is
+  over.
+  The first version dropped that flag in a `finally`, which looked tidy and was wrong: on a
+  refused password the flag came down a tick after the session went up, and
+  `tests/01-login.spec.ts` caught somebody landing on the app's consent note having never seen
+  the error — believing their password had changed when it had not. A failure now signs them
+  out first and lowers the flag second, so a reset that did not work leaves them exactly where
+  they were.
+
+- **The screen will not say whether an email has an account.** Supabase answers the same way
+  either way on purpose, and sends nothing when there is no account. "No account with that
+  email" would hand anybody a way to ask Gyan, one address at a time, who its customers are. So
+  the sentence is "If that email has a Gyan account, a code is on its way", for every address,
+  and there is a browser test that proves an address with no account gets the same words as one
+  with. There is deliberately no "forgot which email I used" lookup either, for the same reason.
+
+- **The words never name a number of digits.** How long the code is, is a Supabase dashboard
+  setting (6 to 10). "The 6-digit code" would quietly become a lie the day somebody changes it,
+  so the label is "The code from your email" and the box accepts 6 to 10. A unit test holds the
+  wording to it.
+
+- **A wrong code and an expired code get one sentence between them.** Supabase does not tell
+  them apart reliably — a code that was never right can come back as `otp_expired` — so naming
+  one would sometimes be wrong. "That code did not work. Check it, or ask for a new one" is
+  true either way, and says what to do next regardless.
+
+- **A refused code is cleared, the typed passwords are kept.** A code that did not work is worth
+  nothing and re-reading it off the email is the next thing anybody does. Making somebody retype
+  a twelve-character password they have just chosen, twice, because of one mistyped digit, is a
+  punishment for the server's answer.
+
+- **The reset is written into the security record as a sign in, not as its own line.** `sign_in`
+  is one of only three actions the database lets the app itself write; the allow-list is in
+  `supabase/migrations/20261120100000_security_baseline.sql`. A separate `password_reset` line
+  would read better in Settings → Security and needs a migration to the action list, the
+  `AuditAction` union and `sentenceFor`. Worth doing, not worth smuggling into this change.

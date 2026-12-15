@@ -232,6 +232,9 @@ function Chips({
             key={option.key}
             accessibilityRole={role}
             accessibilityState={{ checked: on, selected: on }}
+            // Phones read accessibilityState; the web reads nothing from it. Both roles this
+            // takes -- checkbox and radio -- are answered by aria-checked.
+            aria-checked={on}
             accessibilityLabel={option.label}
             onPress={() => onPress(option.key)}
             style={({ pressed }) => ({

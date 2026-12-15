@@ -134,7 +134,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/home-notes-390.png'),
-        alt: 'Home on a phone, headed Your notes, with a glowing blue New note button under it, then a search box, a Filters button, and a line saying 6 notes with Select on the right. The notes are grouped under Today, Yesterday and November. Weekly team call has an orange edge down its left and says Still has something to do. Customer call: Northwind has a blue Transcribing label and a thin blue line underneath. Design review sits in a red card saying We could not read this audio file. Every note has three dots on its right. A bar along the bottom holds Home, Search, New note, Ask and Settings.',
+        alt: 'Home on a phone, headed Your notes, with a glowing blue New note button under it, then a search box, then a row of pill buttons reading All, Needs you, Working and Ready with All outlined in blue because nothing is narrowed yet, and a Filters pill below them. Then a line saying 6 notes with Select on the right. The notes are grouped under Today, Yesterday and December. Today’s note gives the time, 6:52 pm, where the older ones give the date. Weekly team call has an orange edge down its left, a green Ready label, and says Still has something to do. Customer call: Northwind has a blue Transcribing label and a thin blue line underneath. Design review sits in a red card saying We could not read this audio file. Hiring catch-up says Recording underneath, which is where it came from. Every note has three dots on its right. A bar along the bottom holds Home, Search, New note, Ask and Settings.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -191,12 +191,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-390.png'),
-        alt: 'The Search screen on a phone, headed Search, with Words and Meaning as two tabs and Words underlined in blue. Sign up is typed in the box and a line says 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
+        alt: 'The Search screen on a phone, headed Search, with Words and Meaning as two tabs and Words underlined in blue. Sign up is typed in the box, then the same row of pill buttons Home has — All, Needs you, Working, Ready, with All outlined — then Filters and a blue Clear filters link, and a line says 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-meaning-390.png'),
-        alt: 'The same screen on a phone with Meaning underlined instead, and the question what did we agree about cost typed in the box. A line says 1 passage in 1 note, and the result is from Weekly team call on Nov 18, reading Speaker 2: It still feels slow on my phone when I tap Sign up \u2014 a passage holding none of the words that were typed.',
+        alt: 'The same screen on a phone with Meaning underlined instead, and the question what did we agree about cost typed in the box, above the same row of pills — All, Needs you, Working, Ready — with Filters and Clear filters under them. A line says 1 passage in 1 note, and the result is from Weekly team call on Nov 18, reading Speaker 2: It still feels slow on my phone when I tap Sign up \u2014 a passage holding none of the words that were typed.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -206,7 +206,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-meaning-1280.png'),
-        alt: 'Searching by meaning on a wide web window, with the Filters button and a Clear filters link under the box and the matching passage below them.',
+        alt: 'Searching by meaning on a wide web window, with the row of pills — All, Needs you, Working, Ready — then Filters and a Clear filters link under the box, and the matching passage below them.',
       },
     ],
   },
@@ -272,7 +272,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/ask-390.png'),
-        alt: 'The Ask screen on a phone, headed Ask with the line One question, answered from your notes. A question from You says "What did I promise to do?" and an answer from Gyan says that in Weekly team call you promised to ship the sign up screen on Friday, with a small round number 2, and that in Pricing chat you agreed to send the new numbers, with a small round number 5. The question box and a Send button are pinned along the bottom, above the navigation bar with Ask underlined in blue.',
+        alt: 'The Ask screen on a phone, headed Ask with the line One question, answered from your notes. The conversation fills the screen with nothing boxed around it. Your question sits in a grey bubble on the right reading "What did I promise to do?", and under it, as plain page text across the full width, Gyan answers that in Weekly team call you promised to ship the sign up screen on Friday, with a small round number 2, and that in Pricing chat you agreed to send the new numbers, with a small round number 5. A hairline runs across the screen above a question box reading Ask across your notes with a Send button beside it on the same line, above the navigation bar with Ask underlined in blue.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -413,7 +413,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-390.png'),
-        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), then a wide burnt-orange pill button reading Record, and under that one quiet line: Your plan allows up to 60 minutes in one note. Nothing else is on the screen.',
+        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), then a large burnt-orange circle in the middle of the screen with the word Record across it and a soft blue glow around its edge, and under that one quiet line: Your plan allows up to 60 minutes in one note. Nothing else is on the screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -423,7 +423,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-recording-390.png'),
-        alt: 'The Record screen on a phone while it is recording. A glass panel holds a small burnt-orange dot beside a large white 0:04, then a row labelled You and the room with sixteen small blocks of which ten are lit bright blue, and the word Heard in green at the right. Under it a quiet line reads Saved so far: 0:00 of 0:04. At the bottom of the panel, a burnt-orange Stop recording button and a quiet Pause button side by side.',
+        alt: 'The Record screen on a phone while it is recording. The heading and the reminder are gone, and a glass panel sits about a third of the way down the screen. In the middle of it, a small burnt-orange dot beside a large white 0:04, then a row labelled You and the room with sixteen small blocks of which seven are lit bright blue, and the word Heard in green at the right. Under it a quiet line reads Saved so far: 0:00 of 0:04. At the bottom of the panel, a burnt-orange Stop recording button and a quiet Pause button side by side. At the very bottom of the screen, outside the panel, two lines of plain text for anybody in the room to read: Gyan is recording this conversation. Anyone in the room can ask you to stop, and Stop recording ends it straight away.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -433,7 +433,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-1280.png'),
-        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, a burnt-orange Record button that is only as wide as its own word rather than stretching across the window, and under it the quiet line saying the plan allows up to 60 minutes in one note.',
+        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, a large burnt-orange Record circle with a soft blue glow around it, sitting at the left of the column rather than stretching across the window, and under it the quiet line saying the plan allows up to 60 minutes in one note.',
       },
     ],
   },
@@ -534,7 +534,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-meeting-recording-390.png'),
-        alt: 'A recording in progress on a phone. A small burnt orange dot sits beside 0:05, set large in the heading typeface. Below it two meters: You, with eight of its sixteen blocks lit blue and the word Heard in green at the right, and The meeting, unlit at this instant but also marked Heard because sound has arrived from it. Then two quiet lines, Saved so far: 0:05 of 0:05, and If this tab closes, Gyan keeps every piece it has already saved, finish the note from Home. Under them an orange Stop recording button with a glass Tell the meeting button beneath it, and a line saying Tell the meeting copies one sentence you can paste into the meeting chat.',
+        alt: 'A recording in progress on a phone. A small burnt orange dot sits beside 0:05, set large in the heading typeface. Below it two meters: You, with six of its sixteen blocks lit blue and the word Heard in green at the right, and The meeting, unlit at this instant but also marked Heard because sound has arrived from it. Then two quiet lines, Saved so far: 0:05 of 0:05, and If this tab closes, Gyan keeps every piece it has already saved, finish the note from Home. Under them an orange Stop recording button with a glass Tell the meeting button beneath it, and a line saying Tell the meeting copies one sentence you can paste into the meeting chat.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -821,7 +821,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-summary-390.png'),
-        alt: 'The Summary tab of a note on a phone. The title Weekly team call is set large with a green Ready label under it, then three underlined tabs — Summary, Transcript and Chat — and a More button. The summary opens with one large paragraph, then Key points, Decisions and Open questions as headings with a hairline under each, then Action items with 1 of 3 done, a thin orange meter, and three to-dos with tick boxes. One is ticked and crossed out. Copy and Regenerate sit at the bottom.',
+        alt: 'The Summary tab of a note on a phone. A back link reading Home sits top left, with a More button and a round question-mark button top right. The title Weekly team call is set large with a green Ready label under it, then four tabs on one line — Summary, Transcript, Mind map and Chat — with Summary underlined in blue. The summary opens with one large paragraph, then Key points, Decisions and Open questions as headings with a hairline under each, then Action items with 1 of 3 done, a thin orange meter, and three to-dos with tick boxes. One is ticked and crossed out. Copy and Regenerate sit at the bottom.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1013,7 +1013,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-chat-390.png'),
-        alt: 'The Chat tab of a note on a phone. The tabs read Summary, Transcript and Chat, with Chat underlined in blue. A question from You says "What were the decisions?" and an answer from Gyan says the sign up screen ships on Friday, with a small round number 3 at the end. The question box and a Send button are pinned along the bottom.',
+        alt: 'The Chat tab of a note on a phone. The tabs read Summary, Transcript, Mind map and Chat, with Chat underlined in blue, and a More button sits at the top of the screen beside the round question mark. Your question sits in a grey bubble on the right reading "What were the decisions?", and under it, as plain page text with no box around it, Gyan answers that the sign up screen ships on Friday, with a small round number 3 at the end. A question box reading Ask about this note and a Send button share one line along the bottom.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1239,7 +1239,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-profile-390.png'),
-        alt: 'The Profile page on a phone, with a name box, an email, the language, and two password boxes.',
+        alt: 'The Profile page on a phone. A panel headed Your name holds one box with no label above it, then panels for the email address, the language Gyan writes in, and the password, whose three boxes each keep their own label because they look alike.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1314,7 +1314,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-team-390.png'),
-        alt: 'The Team page on a phone, showing seats used, a box to invite somebody by email, and a list of made up people.',
+        alt: 'The Team page on a phone. A panel reads 3 of 5 seats with a meter of five blocks under it, three filled and the third of them burnt orange. Below, a panel headed Invite somebody has a box reading name@company.com with no label above it and a Send invite button, then a panel of invites waiting to be accepted, then the list of made up people on the account with their roles.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1447,7 +1447,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/upcoming-390.png'),
-        alt: 'The Upcoming meetings list on a phone, with three meetings and a Record switch on each.',
+        alt: 'The Upcoming meetings list on a phone. Each meeting is a panel giving when it is, its title, the platform and who is in it, with On or Off and a switch on the right-hand end of the same line. Under each one a plain sentence says what will happen, such as Not recording: you have not turned this meeting on.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1586,7 +1586,7 @@ export const HELP: Record<string, HelpEntry> = {
     title: 'Sign up',
     sentences: [
       'Type your email. We use it to log you in and to send you a link to confirm it.',
-      'Pick a password with at least 8 characters. Only you should know it.',
+      'Pick a password with at least 12 characters. Only you should know it.',
       'Tap Sign up. We may email you a link. Open it, then come back and log in.',
       'No email after a few minutes? Look in your spam folder, check the spelling of your email, then try again.',
     ],
@@ -1609,19 +1609,56 @@ export const HELP: Record<string, HelpEntry> = {
     sentences: [
       'Type the email and password you signed up with.',
       'Tap Log in. You will land on your Home screen.',
-      'Forgot your password? A reset button is not ready yet. For now, ask the Gyan team to reset it for you.',
+      'Forgot your password? Tap the link under the Log in button. Gyan emails you a code to get back in.',
       'Did you never get the confirmation email? Check your spam folder. Then sign up again with the same email to get a new one.',
     ],
     images: [
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-390.png'),
-        alt: 'The Log in screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Welcome back is set large under it, then Log in to see your notes, then one panel holding an Email box, a Password box and a glowing blue Log in button. New to Gyan? Sign up sits below.',
+        alt: 'The Log in screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Welcome back is set large under it, then Log in to see your notes, then one panel holding an Email box, a Password box, a glowing blue Log in button and a pale blue Forgot your password? link under it. New to Gyan? Sign up sits below.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-1280.png'),
         alt: 'The same Log in screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
+      },
+    ],
+  },
+  forgotPassword: {
+    id: 'forgotPassword',
+    title: 'Forgot your password',
+    sentences: [
+      'Type the email you signed up with and tap Send me a code.',
+      'Gyan emails you a short code. Type it in, pick a new password, and type it twice.',
+      'That signs you in straight away. The old password stops working.',
+      'No email after a few minutes? Look in your spam folder, check the spelling, then tap Send another code.',
+    ],
+    lists: [
+      {
+        heading: 'If it will not work',
+        items: [
+          'The code only works once, and only for a while. Ask for a new one.',
+          'Gyan never says whether an email has an account. That is on purpose, so nobody can use this screen to find out who uses Gyan.',
+          'Too many tries in a row and Gyan asks you to wait a few minutes.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/forgot-password-390.png'),
+        alt: 'The Forgot your password screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Forgot your password? is set large under it, then Type your email and Gyan will send you a code, then one panel holding an Email box and a glowing blue Send me a code button. Remembered it? Log in sits below.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/forgot-password-code-390.png'),
+        alt: 'The same screen on a phone after the code has been sent, now headed Check your email, with Type the code, then pick a new password under it. The panel holds a box for the code from the email, a New password box, a New password again box, the line At least 12 characters, a green line saying a code is on its way, a glowing blue Set my new password button and a quiet Send another code button. Wrong email? Use a different one sits below.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/forgot-password-1280.png'),
+        alt: 'The same Forgot your password screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
       },
     ],
   },

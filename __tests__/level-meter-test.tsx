@@ -4,6 +4,7 @@
 import { render, screen } from '@testing-library/react-native';
 
 import { LevelMeter, litSegments, RecordingTime } from '@/components/notes/level-meter';
+import { Colors } from '@/constants/theme';
 
 describe('how many segments light up', () => {
   test('silence lights none', () => {
@@ -75,5 +76,31 @@ describe('the elapsed time', () => {
   test('and it is a heading to a screen reader, not a loose number', async () => {
     await render(<RecordingTime label="2:41" testID="timer" />);
     expect(screen.getByTestId('timer').props.accessibilityRole).toBe('header');
+  });
+
+  /**
+   * ORANGE MEANS ONE THING ON THIS SCREEN: recording is happening now. A filled dot over a
+   * paused recording says that when it is not true -- the same overstatement the screen's notice
+   * was changed to stop making, in the one piece of recording vocabulary everybody reads without
+   * being taught it.
+   */
+  test('the dot is filled while recording', async () => {
+    await render(<RecordingTime label="2:41" testID="timer" />);
+    const dot = screen.getByTestId('timer-dot');
+    const style = Object.assign({}, ...[dot.props.style].flat(2).filter(Boolean));
+    expect(style.backgroundColor).toBe(Colors.record);
+    expect(style.borderWidth).toBe(0);
+  });
+
+  test('and hollow while paused, because nothing is being taken in', async () => {
+    await render(<RecordingTime label="2:41" paused testID="timer" />);
+    const dot = screen.getByTestId('timer-dot');
+    const style = Object.assign({}, ...[dot.props.style].flat(2).filter(Boolean));
+    expect(style.backgroundColor).toBe('transparent');
+    expect(style.borderWidth).toBe(2);
+    // The same circle, still there. Taking it away would shuffle the time sideways on every
+    // pause, which is movement on a screen whose whole point is that nothing moves.
+    expect(style.width).toBe(12);
+    expect(style.height).toBe(12);
   });
 });

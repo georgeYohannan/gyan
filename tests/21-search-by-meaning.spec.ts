@@ -119,7 +119,13 @@ test('the filters are on this screen now, and they reach the server', async ({ p
   await shown(page.getByRole('checkbox', { name: 'Ready', exact: true })).first().click();
   await shown(page.getByRole('button', { name: 'Show these notes' })).first().click();
 
-  await expect(page.getByTestId('search-filter-chip-Ready')).toBeVisible();
+  // THE LIT PILL IS WHERE "Ready" NOW SHOWS, not a chip beside it. Until 2026-12-14 this row
+  // was one Filters button and every filter that was on drew its own chip; picking Ready in the
+  // sheet now lights the Ready pill instead, and the chip stands down rather than saying the
+  // same thing twice. The script asserted the chip and was the only thing in the suite that
+  // noticed the row had been rebuilt.
+  await expect(shown(page.getByTestId('search-quick-ready')).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('search-filter-chip-Ready')).toBeHidden();
   await expect(shown(page.getByText('Filters (1)')).first()).toBeVisible();
 
   await expect
@@ -133,6 +139,14 @@ test('the filters are on this screen now, and they reach the server', async ({ p
   await expect.poll(() => new URL(page.url()).searchParams.get('status')).toBe('Ready');
 });
 
+/**
+ * ONE AT A TIME, which needs TWO filters on to mean anything.
+ *
+ * The older version of this script put one filter on and took it off again, which proves
+ * nothing about "one at a time" -- it proves "off". It also used Ready, whose chip is
+ * deliberately hidden now that the Ready pill says it, so there was nothing left to click.
+ * Two filters, and only one of them removed: the other must still be on afterwards.
+ */
 test('a filter can be taken off again, one at a time', async ({ page }) => {
   await installFakes(page);
   await signIn(page);
@@ -141,12 +155,64 @@ test('a filter can be taken off again, one at a time', async ({ page }) => {
 
   await page.getByTestId('search-filters').click();
   await shown(page.getByRole('checkbox', { name: 'Ready', exact: true })).first().click();
+  // UPLOAD, NOT RECORDING. "Recording" is both a status (a note being recorded right now) and a
+  // source (a note made on a phone), and the sheet offers both -- so asking for a checkbox named
+  // Recording ticks whichever comes first and this script quietly tested two statuses instead of
+  // a status and a source. Upload is only ever a source.
+  await shown(page.getByRole('checkbox', { name: 'Upload', exact: true })).first().click();
   await shown(page.getByRole('button', { name: 'Show these notes' })).first().click();
-  await expect(page.getByTestId('search-filter-chip-Ready')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Remove the Ready filter' }).click();
+  await expect(shown(page.getByTestId('search-filter-chip-Upload')).first()).toBeVisible();
+  await expect(shown(page.getByText('Filters (2)')).first()).toBeVisible();
+
+  await shown(page.getByRole('button', { name: 'Remove the Upload filter' })).first().click();
+
+  // The one that was removed is gone; the one that was not is still on, still shown by its pill.
+  await expect(page.getByTestId('search-filter-chip-Upload')).toBeHidden();
+  await expect(shown(page.getByTestId('search-quick-ready')).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(shown(page.getByText('Filters (1)')).first()).toBeVisible();
+});
+
+/**
+ * THE FOUR QUICK PILLS, which no browser script had ever touched.
+ *
+ * They replaced the one Filters button on 2026-12-14 and shipped with Jest tests but nothing
+ * that drives a real browser, on either screen that shows them. This is Search's half.
+ */
+test('the four quick filters are one tap, and a second tap puts them back', async ({ page }) => {
+  const recorder = await installFakes(page);
+  await signIn(page);
+  await openSearch(page, 'Meaning');
+  await page.getByTestId('search-field').fill('cost');
+  await expect(page.getByText(/It still feels slow on my phone/)).toBeVisible();
+
+  for (const name of ['all', 'needs', 'working', 'ready']) {
+    await expect(shown(page.getByTestId(`search-quick-${name}`)).first()).toBeVisible();
+  }
+
+  // Nothing is narrowed to begin with, so All is the one that is lit.
+  await expect(shown(page.getByTestId('search-quick-all')).first()).toHaveAttribute('aria-pressed', 'true');
+
+  await shown(page.getByTestId('search-quick-working')).first().click();
+  await expect(shown(page.getByTestId('search-quick-working')).first()).toHaveAttribute('aria-pressed', 'true');
+
+  // ONE TAP REALLY REACHES THE SERVER. Working is several statuses at once, which is the whole
+  // reason it is a pill: it would be four ticks in the sheet.
+  await expect
+    .poll(() => {
+      const asked = recorder.searches.filter((s) => s.name === 'embed');
+      return ((asked[asked.length - 1]?.body as { filters?: { statuses?: string[] } })?.filters?.statuses ?? [])
+        .length;
+    })
+    .toBeGreaterThan(1);
+
+  // A lit pill says what its chips would say, so it does not also draw them.
   await expect(page.getByTestId('search-filter-chip-Ready')).toBeHidden();
-  await expect(shown(page.getByText('Filters')).first()).toBeVisible();
+
+  // Tapping the lit one puts it back rather than leaving no way out.
+  await shown(page.getByTestId('search-quick-working')).first().click();
+  await expect(shown(page.getByTestId('search-quick-all')).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => new URL(page.url()).searchParams.get('status')).toBeNull();
 });
 
 test('nothing found by meaning says so, and says what it cannot reach', async ({ page }) => {

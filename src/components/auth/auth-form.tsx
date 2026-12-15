@@ -9,7 +9,7 @@ import { Logo } from '@/components/ui/logo';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { Spacing } from '@/constants/theme';
+import { MinTouchTarget, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 
@@ -25,6 +25,7 @@ const words = {
     switchLabel: 'Log in',
     switchHref: '/log-in',
     passwordHint: `At least ${MIN_PASSWORD_LENGTH} characters.`,
+    forgotPassword: false,
   },
   'log-in': {
     title: 'Welcome back',
@@ -35,6 +36,9 @@ const words = {
     switchLabel: 'Sign up',
     switchHref: '/sign-up',
     passwordHint: undefined,
+    // Only here. Somebody signing up has no password to forget yet, and offering to reset one
+    // would be a door to nowhere.
+    forgotPassword: true,
   },
 } as const;
 
@@ -153,6 +157,22 @@ export function AuthForm({
           </Body>
         ) : null}
         <Button testID="auth-submit" label={w.button} loading={busy} onPress={submit} />
+        {w.forgotPassword ? (
+          // Inside the panel, under the button: this is part of the job of logging in, not a
+          // footnote about it. Link blue, never brand blue -- brand blue is for the glow on
+          // the button above it, and as text on navy it fails contrast outright.
+          <Link
+            testID="auth-forgot-password"
+            href="/forgot-password"
+            accessibilityRole="link"
+            // A thumb needs 44 points to land on, and a line of 14pt text is half that. The
+            // height is the target; the words stay where they are, centred in it.
+            style={{ minHeight: MinTouchTarget, justifyContent: 'center' }}>
+            <Body small color="link">
+              Forgot your password?
+            </Body>
+          </Link>
+        ) : null}
       </GlassPanel>
 
       <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>

@@ -45,6 +45,9 @@ export const FAILED_NOTE_ID = '44444444-4444-4444-8444-444444444444';
 export const TEXT_NOTE_ID = '55555555-5555-4555-8555-555555555555';
 /** The made up authenticator app, so the two-factor screens have something to show. */
 export const FAKE_FACTOR_ID = 'ffffffff-0000-4000-8000-00000000f1f1';
+
+/** The one reset code these fakes accept. Every other code is refused, like the real server. */
+export const FAKE_RESET_CODE = '483921';
 /** A made up teammate, so the Send recap dialog has more than one person in it. */
 export const TEAMMATE = { id: '66666666-6666-4666-8666-666666666666', email: 'test.b@example.com' };
 
@@ -84,6 +87,10 @@ export type FakeData = {
   functionStatus?: Record<string, number>;
   /** Make the login fail, to check the error message. */
   loginFails?: boolean;
+  /** Make "send me a reset code" fail, to check the too-many-tries message. */
+  resetEmailFails?: boolean;
+  /** Make setting the new password fail AFTER the code was accepted, to check the gate holds. */
+  resetPasswordFails?: boolean;
   /** The chat about this note that is already saved. Empty means nobody has asked anything. */
   chatMessages: Row[];
   /** What the chat server function answers. One per question asked, then the last one repeats. */
@@ -893,6 +900,8 @@ export type Recorder = {
   uploads: string[];
   /** Files the app asked storage to remove. One entry per call, each holding its paths. */
   storageRemovals: string[][];
+  /** Emails the app asked Supabase to send a reset code to. One entry per ask. */
+  resetCodesAsked: string[];
   /**
    * Questions the app ASKED, as against changes it made: searching and paging the note list.
    * Kept apart from `updates` on purpose. They are reads, and a script checking that ticking a
@@ -936,6 +945,7 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     uploads: [],
     storageRemovals: [],
     searches: [],
+    resetCodesAsked: [],
   };
 
   // Login, logout and "who am I". No real account is used.
@@ -948,6 +958,11 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       return json(route, session());
     }
     if (url.pathname.endsWith('/user')) {
+      // Setting a new password is a PUT here. Failing it is how a script proves the app does
+      // not whisk somebody into Home while their OLD password is still the live one.
+      if (route.request().method() === 'PUT' && data.resetPasswordFails) {
+        return json(route, { error_code: 'same_password', msg: 'New password should be different from the old password.' }, 422);
+      }
       // listFactors() reads the factors off the person, so once an authenticator app is
       // set up it has to come back here too, exactly as the real server does it.
       const factors = data.twoFactorOn
@@ -1004,6 +1019,42 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     if (url.pathname.endsWith('/aal')) {
       return json(route, { currentLevel: 'aal1', nextLevel: data.twoFactorOn ? 'aal2' : 'aal1' });
     }
+
+    // --- forgetting a password (prompt 18) ---------------------------------------------
+    // Asking for a code. The real server answers the same way whether or not that email has
+    // an account, and so does this one: a script must not be able to tell them apart either,
+    // or it would be testing something the app is built never to reveal.
+    if (url.pathname.endsWith('/recover')) {
+      const asked = (() => {
+        try {
+          return route.request().postDataJSON() as { email?: string };
+        } catch {
+          return {};
+        }
+      })();
+      recorder.resetCodesAsked.push(asked.email ?? '');
+      if (data.resetEmailFails) {
+        return json(route, { error_code: 'over_email_send_rate_limit', msg: 'Email rate limit exceeded' }, 429);
+      }
+      return json(route, {});
+    }
+    // Trading the code for a session. Only one code works, so a script can check a wrong one.
+    // The /factors/.../verify path above is the two-factor one and is already answered; this
+    // is the plain /verify that verifyOtp uses.
+    if (url.pathname.endsWith('/verify')) {
+      const asked = (() => {
+        try {
+          return route.request().postDataJSON() as { token?: string };
+        } catch {
+          return {};
+        }
+      })();
+      if (asked.token !== FAKE_RESET_CODE) {
+        return json(route, { error_code: 'otp_expired', msg: 'Token has expired or is invalid' }, 403);
+      }
+      return json(route, session());
+    }
+
     return json(route, {});
   });
 

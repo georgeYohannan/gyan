@@ -406,17 +406,26 @@ function RecordSwitch({
         alignItems: 'center',
         gap: Spacing.two,
         minHeight: 44,
-        paddingHorizontal: Spacing.two,
+        paddingLeft: Spacing.two,
+        justifyContent: 'flex-end',
         opacity: off ? 0.5 : 1,
       }}>
-      <View style={{ gap: Spacing.half, alignItems: 'flex-end' }}>
-        <Body small color="textSecondary">
-          Record
-        </Body>
-        <Body small weight="semibold">
-          {on ? 'On' : 'Off'}
-        </Body>
-      </View>
+      {/* ON OR OFF STAYS. "Record" over it does not.
+          "Record" was the redundant half: the row has one switch, the screen is called Upcoming
+          meetings, the sentence under it begins "Not recording", and a screen reader is told
+          "Record this meeting" either way. Nobody was asking what the switch was for.
+          ON AND OFF ARE NOT REDUNDANT, and tests/18-calendar.spec.ts is why -- "every switch
+          says On or Off in words, so colour is never the only signal". Taking both words off
+          was tried on 2026-12-14 and that test caught it within the hour, which is exactly
+          what it is for. The sentence underneath does state what will happen, but a switch
+          whose own state can only be read as a colour fails anybody who cannot see the colour,
+          and rescuing it is not the sentence's job.
+          Dropping the one word was also all the width that was wanted: with "Record" stacked
+          above it, the switch did not fit on the line beside the title on a 390 point phone, so
+          it wrapped underneath and stopped looking like the thing the row is for. */}
+      <Body small weight="semibold">
+        {on ? 'On' : 'Off'}
+      </Body>
       <View
         style={{
           width: 48,

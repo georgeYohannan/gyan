@@ -131,6 +131,59 @@ describe('a conversation', () => {
     expect(mockList).toHaveBeenCalledWith('n1');
     expect(screen.getByText(/Ship the sign up screen on Friday/)).toBeTruthy();
   });
+
+  /**
+   * THE TWO SIDES ARE NOT THE SAME SHAPE. Only one of them is a person. The answer is what the
+   * screen is for, so it is ordinary page text; the question is the aside that produced it, so
+   * it keeps a box. Both used to be boxes with a small grey name above, which is how a chat
+   * between two people looks -- and made the answer something to read past rather than read.
+   */
+  test('the answer has no box round it, and the question does', async () => {
+    mockList.mockResolvedValue(conversation);
+    await open();
+
+    const flat = (node: { props: { style?: unknown } }) =>
+      Object.assign({}, ...[node.props.style].flat(3).filter(Boolean));
+
+    const answer = flat(screen.getByLabelText('Gyan: Ship the sign up screen on Friday [3].'));
+    expect(answer.borderWidth).toBeUndefined();
+    expect(answer.backgroundColor).toBeUndefined();
+
+    const question = flat(screen.getByLabelText('You: What were the decisions?'));
+    expect(question.borderWidth).toBe(1);
+    expect(question.alignSelf).toBe('flex-end');
+  });
+
+  test('the names are said to a screen reader and not printed on the screen', async () => {
+    mockList.mockResolvedValue(conversation);
+    await open();
+
+    // Still spoken: the tests above look both messages up by exactly these words.
+    expect(screen.getByLabelText('You: What were the decisions?')).toBeTruthy();
+    // And not drawn. Which side a message is on says it to anybody who can see it.
+    expect(screen.queryByText('Gyan')).toBeNull();
+    expect(screen.queryByText('You')).toBeNull();
+  });
+});
+
+describe('the question box', () => {
+  /**
+   * A label, a box and a full-width button used to stack three rows deep at the bottom of a
+   * phone screen -- the one screen where a keyboard is about to take half of what is left.
+   */
+  test('the label is spoken but not drawn, because the placeholder says it already', async () => {
+    mockList.mockResolvedValue([]);
+    await open();
+
+    expect(screen.getByLabelText('Your question')).toBeTruthy();
+    expect(screen.queryByText('Your question')).toBeNull();
+  });
+
+  test('Send keeps its word rather than becoming an arrow', async () => {
+    mockList.mockResolvedValue([]);
+    await open();
+    expect(screen.getByText('Send')).toBeTruthy();
+  });
 });
 
 describe('sending a question', () => {

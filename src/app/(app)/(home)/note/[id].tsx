@@ -524,11 +524,29 @@ export default function NoteDetailScreen() {
             style={{ minHeight: MinTouchTarget, minWidth: MinTouchTarget, justifyContent: 'center' }}>
             <Body color="link">‹ Home</Body>
           </Pressable>
-          {/* The help follows the tab. The chat has its own entry -- what you can ask, what
-              the little numbers are, how many questions a day -- and it used to be reached
-              from a button inside the panel. The panel is gone, so the one "?" on the page
-              answers the question you are actually looking at. */}
-          <HelpButton helpId={tab === 'Chat' ? 'noteChat' : tab === 'Mind map' ? 'noteMindMap' : 'note'} />
+          {/* MORE SITS UP HERE, NOT UNDER THE TABS. It shared the tab row until 2026-12-14,
+              and on a 390 point phone four tabs and a pill do not fit on one line -- so it
+              wrapped, and a lone pill on the line below a tab bar reads as a fifth tab. It is
+              not one. Nothing in that menu is a way of reading the note; they are things done
+              TO the note, which is why they belong beside the back link and the help, with the
+              other controls that are about the page rather than in it. It is also where the
+              hand already is. */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
+            {load.state === 'ready' ? (
+              <Pill
+                testID="note-more"
+                label="More"
+                accessibilityLabel="More things to do with this note"
+                tone="quiet"
+                onPress={() => setMoreOpen(true)}
+              />
+            ) : null}
+            {/* The help follows the tab. The chat has its own entry -- what you can ask, what
+                the little numbers are, how many questions a day -- and it used to be reached
+                from a button inside the panel. The panel is gone, so the one "?" on the page
+                answers the question you are actually looking at. */}
+            <HelpButton helpId={tab === 'Chat' ? 'noteChat' : tab === 'Mind map' ? 'noteMindMap' : 'note'} />
+          </View>
         </View>
 
         {load.state === 'loading' ? (
@@ -581,27 +599,19 @@ export default function NoteDetailScreen() {
 
 
             <View style={{ gap: Spacing.two }}>
-              {/* Two things on this line, not six. The tabs, and everything that is not
-                  reading the note. Four pills and two tabs used to share it, and on a phone
-                  that pushed the whole page sideways. */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, flexWrap: 'wrap' }}>
-                <TabBar
-                  testIDPrefix="note-tab"
-                  tabs={TABS}
-                  selected={tab}
-                  onSelect={(next) => {
-                    setTab(next);
-                    setHighlightId(undefined);
-                  }}
-                />
-                <Pill
-                  testID="note-more"
-                  label="More"
-                  accessibilityLabel="More things to do with this note"
-                  tone="quiet"
-                  onPress={() => setMoreOpen(true)}
-                />
-              </View>
+              {/* ONE THING ON THIS LINE. It held four pills and two tabs once, then two tabs
+                  and a pill; it is now the four ways of reading the note and nothing else, so
+                  it is a tab bar rather than a row of controls that happens to contain some
+                  tabs. More moved up to the header on 2026-12-14. */}
+              <TabBar
+                testIDPrefix="note-tab"
+                tabs={TABS}
+                selected={tab}
+                onSelect={(next) => {
+                  setTab(next);
+                  setHighlightId(undefined);
+                }}
+              />
               {translateNote ? (
                 <Body small color="textSecondary" accessibilityRole="alert">
                   {translateNote}
@@ -673,15 +683,9 @@ export default function NoteDetailScreen() {
                 <Body color="textSecondary">{isText ? NO_WORDS_MESSAGE : NO_TRANSCRIPT_MESSAGE}</Body>
               </GlassPanel>
             ) : (
-              <View
-                style={{
-                  flex: 1,
-                  minHeight: 320,
-                  borderWidth: 1,
-                  borderColor: Colors.glassBorder,
-                  borderRadius: Radius.panel,
-                  overflow: 'hidden',
-                }}>
+              /* No border round it, for the reason Ask gives: the conversation is the whole of
+                 this tab, and a box inside a tab inside a page is two frames too many. */
+              <View style={{ flex: 1, minHeight: 320 }}>
                 {/* Coming back to this tab reads the conversation from the database again,
                     which is where it lives -- so a refresh, a different device and a trip to
                     the Transcript and back all show the same thing. */}
@@ -690,7 +694,10 @@ export default function NoteDetailScreen() {
                   transport={chat}
                   blurb={CHAT_BLURB}
                   suggestions={SUGGESTED}
-                  placeholder="What were the decisions?"
+                  /* Names the box, rather than showing an example: the label above it came
+                     off, so this is the only thing that says what it is. The examples are the
+                     pills above, and those can be pressed. */
+                  placeholder="Ask about this note"
                   active
                   onJump={jumpTo}
                 />

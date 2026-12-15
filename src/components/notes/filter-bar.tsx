@@ -137,6 +137,18 @@ export function FilterBar({ view, onChange, onOpen, onClear, testIDPrefix }: Fil
             testID={`${testIDPrefix}-quick-${name}`}
             accessibilityRole="button"
             accessibilityState={{ selected: lit }}
+            // PHONES READ accessibilityState; THE WEB READS NEITHER OF IT. react-native-web
+            // 0.21 handles `accessibilityState` only inside TouchableWithoutFeedback and its
+            // disabled check -- a Pressable's selected/checked/busy is dropped without a word,
+            // so a lit pill was telling a screen reader nothing at all and the blue border was
+            // the only cue there was. Six other files in this app already pass both and say so
+            // in a comment; this row was written on 2026-12-14 and missed the pattern. The
+            // browser suite caught it.
+            //
+            // `aria-pressed` RATHER THAN `aria-selected`, because the role here is button and
+            // ARIA only allows aria-selected on gridcell, option, row and tab. A pill that is
+            // on is a button that is pressed, which is exactly what aria-pressed means.
+            aria-pressed={lit}
             accessibilityLabel={QUICK_SPOKEN[name]}
             onPress={() => onChange(withQuick(view, lit ? 'all' : name))}
             style={({ pressed }) => ({

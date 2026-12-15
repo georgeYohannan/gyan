@@ -160,6 +160,9 @@ export function NoteRow({ note, ...extras }: { note: Note } & NoteRowExtras) {
         testID={`home-note-row-${note.id}`}
         accessibilityRole={selectable ? 'checkbox' : 'link'}
         accessibilityState={selectable ? { checked: !!selected, disabled: !!cannotSelect } : undefined}
+        // Phones read accessibilityState; the web reads nothing from it. Only while the row IS a
+        // checkbox: a link with aria-checked is nonsense, so it stays off the rest of the time.
+        aria-checked={selectable ? !!selected : undefined}
         accessibilityLabel={spoken}
         disabled={selectable && cannotSelect}
         onPress={selectable ? onToggle : open}

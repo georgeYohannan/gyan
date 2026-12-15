@@ -135,6 +135,9 @@ export function LanguagePicker({
                   key={language.code}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: chosen, disabled: busyCode !== undefined }}
+                  // Phones read accessibilityState; the web reads nothing from it. A radio is
+                  // answered by aria-checked, not aria-selected.
+                  aria-checked={chosen}
                   accessibilityLabel={`${language.name}, ${language.nativeName}`}
                   disabled={busyCode !== undefined}
                   onPress={() => onPick(language.code)}
