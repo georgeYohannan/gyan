@@ -160,7 +160,19 @@ And the address is not what you would guess. It depends on how the app is runnin
 So in Expo Go it is not `gyan://` at all, and it changes when your network does. `exp://**`
 covers every version of it.
 
-**You can always see the exact address this device will use.** With the builders' tools
+### Check it rather than hope — one command
+
+```sh
+npm run check:redirects
+```
+
+It asks your Supabase project, directly, where it will actually send somebody back to, and
+prints ALLOWED or REFUSED for every address Gyan uses. It needs nobody to sign in to anything
+and it takes a second. **Run it after any change to the dashboard**, because nothing else in
+the world will tell you the list is wrong until somebody has already handed Google their
+password.
+
+**You can also see the exact address a particular device will use.** With the builders' tools
 switched on, open **/design** in Gyan and look for *Where Google sends you back*. Whatever it
 prints has to be on the list above.
 
