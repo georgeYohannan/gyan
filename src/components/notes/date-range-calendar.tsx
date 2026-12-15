@@ -85,6 +85,8 @@ export function DateRangeCalendar({ value, onChange, now = new Date() }: DateRan
                 key={column}
                 accessibilityRole="button"
                 accessibilityState={{ selected: chosen, disabled: ahead }}
+                // Phones read accessibilityState; the web reads nothing from it. See choice-card.
+                aria-pressed={chosen}
                 accessibilityLabel={day.toLocaleDateString('en-US', {
                   weekday: 'long',
                   month: 'long',

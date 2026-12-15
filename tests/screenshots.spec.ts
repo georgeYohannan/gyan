@@ -534,8 +534,42 @@ for (const w of WIDTHS) {
         await gotoApp(p, '/record');
         await p.getByTestId('record-start').click();
         await expect(p.getByTestId('record-recording')).toBeVisible({ timeout: 25000 });
-        // A few seconds in, so the timer reads something and the meter has a level on it.
+        // A few seconds in, so the timer reads something other than zero.
         await p.waitForTimeout(3500);
+        // AND WAIT FOR THE METER TO BE LIT, which a timeout alone does not get you. The meter
+        // shows the level AT THAT INSTANT, and ordinary speech has troughs in it -- so a picture
+        // taken on a fixed delay catches a dead-looking row of grey blocks perhaps half the time,
+        // which is what happened on 2026-12-14 and would have shipped a help picture teaching
+        // people that a working recording looks like a flat meter. Waits for a block painted
+        // brand blue rather than for a number, because what the picture has to show is the thing
+        // somebody looks at.
+        const litByNow = async () =>
+          await p.evaluate(() => {
+            const meter = document.querySelector('[data-testid="record-level"]');
+            if (!meter) return 0;
+            return [...meter.querySelectorAll('*')].filter(
+              (el) => getComputedStyle(el).backgroundColor === 'rgb(0, 102, 255)',
+            ).length;
+          });
+
+        let lit = 0;
+        for (let tries = 0; tries < 30 && lit === 0; tries++) {
+          lit = await litByNow();
+          if (lit === 0) await p.waitForTimeout(400);
+        }
+
+        // SKIPPED RATHER THAN FAILED, and rather than shot anyway, for the reason
+        // requireWorkingAudio gives above: Chromium's fake microphone is not dependable, and the
+        // three outcomes here are a true picture, a false one, or no new picture. A false one is
+        // the only unacceptable one, because the help picture is what somebody checks their own
+        // screen against. Skipping keeps the picture that is already in the repo.
+        test.skip(
+          lit === 0,
+          'The level meter never lit a single block, so this browser is hearing nothing or ' +
+            'almost nothing from the fake microphone. The picture would have shown a flat grey ' +
+            'meter during a working recording, which is not what this screen looks like, so the ' +
+            'picture already in docs/help/images has been kept instead.',
+        );
       },
       { data: { phoneConsentGiven: true } },
     );

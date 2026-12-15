@@ -606,3 +606,36 @@
 - 2026-12-14: **A phone cannot upload bytes held in memory, so a piece is written down and sent as a file.** `uploadFile` takes a Blob or a file, and React Native cannot build a Blob out of a `Uint8Array` at all -- its own Blob implementation refuses typed arrays. `pieces().read()` handed back bytes, so every piece went down the `{ uri }` branch with `uri` undefined and threw; the uploader retried each on its backoff and the screen sat on "Sending the recording" for the full two minutes of `drain` before giving up. **A cast to `never` at the call site is what let it compile**, and all three of those casts are now gone. `keepPart` hands back the file it wrote, which also makes the uploader's own comment true ("a phone's pieces are files already") and is what lets **Finish it** resume an upload after the app has been closed.
 - 2026-12-14: **Stopping the recorder does not end the audio session, and the session is what the person sees.** iOS keeps its orange microphone dot lit and Android keeps "Recording audio" in the drawer until `allowsRecording` goes back to false -- so both phones went on saying Gyan was listening after Stop. `stop()` and `release()` now hand the session back.
 - 2026-12-14: **"Gyan cannot hear anything" means nothing has arrived since the start, not nothing right now.** The phone read `metering` at the instant it was asked, so ten seconds of ordinary pause in a conversation was enough to accuse the app of hearing nothing in the middle of a meeting it was recording. It now reads the loudest moment so far, which is what the browser half has always done with its own `peak`. A warning that is occasionally wrong is worse than none, because somebody may stop and start again on the strength of it.
+
+## 2026-12-14 — A control that is on has to say so twice, once for each platform
+
+`accessibilityState={{ selected }}` and `{{ checked }}` are exactly right on a phone and are
+**read by nothing on the web**. react-native-web 0.21 handles `accessibilityState` only inside
+`TouchableWithoutFeedback` and its disabled check, so a `Pressable`'s checked, selected and busy
+are dropped with no warning from the compiler, the linter or any test.
+
+Found by the browser suite on 2026-12-14, on Home and Search's four new filter pills: a screen
+reader could not tell which pill was lit, and the blue border was the only cue there was. Nine
+more controls had the same hole, including **all four of Gyan's consent tick boxes** — Record,
+Record meeting, Meeting link and auto-join — which is the worst place in the app for a control
+whose state cannot be heard, given rule 8.
+
+**Every such control now passes both**, and which ARIA attribute it passes depends on its role:
+`aria-checked` for a checkbox or radio, `aria-pressed` for a button that is on. Not
+`aria-selected`, which ARIA allows only on gridcell, option, row and tab — writing it on a button
+is quieter than leaving it out, because the attribute is there in the page and simply ignored.
+
+`__tests__/accessibility-state-test.ts` enforces both halves by walking `src/`, because the
+mistake is invisible: the code reads correctly, type-checks, and works on both phones.
+
+## 2026-12-14 — A help picture of a meter is skipped rather than taken dead
+
+The Record-while-recording picture is taken on a timer, and the meter shows the level **at that
+instant**, so an ordinary trough in speech photographs as a flat grey row. That shipped once on
+2026-12-14 and would have taught people that a working recording looks like a dead meter.
+
+The screenshot now waits for a lit block and **skips, loudly, if none ever lights**, keeping the
+picture already in the repo. Of the three outcomes — a true picture, a false one, or no new
+picture — only the false one is unacceptable, because a help picture is what somebody checks
+their own screen against. Same reasoning as `requireWorkingAudio`, which skips rather than stub
+the thing being tested.

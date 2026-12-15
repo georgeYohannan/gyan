@@ -134,7 +134,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/home-notes-390.png'),
-        alt: 'Home on a phone, headed Your notes, with a glowing blue New note button under it, then a search box, a Filters button, and a line saying 6 notes with Select on the right. The notes are grouped under Today, Yesterday and November. Weekly team call has an orange edge down its left and says Still has something to do. Customer call: Northwind has a blue Transcribing label and a thin blue line underneath. Design review sits in a red card saying We could not read this audio file. Every note has three dots on its right. A bar along the bottom holds Home, Search, New note, Ask and Settings.',
+        alt: 'Home on a phone, headed Your notes, with a glowing blue New note button under it, then a search box, then a row of pill buttons reading All, Needs you, Working and Ready with All outlined in blue because nothing is narrowed yet, and a Filters pill below them. Then a line saying 6 notes with Select on the right. The notes are grouped under Today, Yesterday and December. Today’s note gives the time, 6:52 pm, where the older ones give the date. Weekly team call has an orange edge down its left, a green Ready label, and says Still has something to do. Customer call: Northwind has a blue Transcribing label and a thin blue line underneath. Design review sits in a red card saying We could not read this audio file. Hiring catch-up says Recording underneath, which is where it came from. Every note has three dots on its right. A bar along the bottom holds Home, Search, New note, Ask and Settings.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -191,12 +191,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-390.png'),
-        alt: 'The Search screen on a phone, headed Search, with Words and Meaning as two tabs and Words underlined in blue. Sign up is typed in the box and a line says 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
+        alt: 'The Search screen on a phone, headed Search, with Words and Meaning as two tabs and Words underlined in blue. Sign up is typed in the box, then the same row of pill buttons Home has — All, Needs you, Working, Ready, with All outlined — then Filters and a blue Clear filters link, and a line says 2 lines in 1 note. Each result is a flat row with a hairline under it: the note title on the left, the date on the right, the speaker name in small spaced capitals, the line they said with the searched words picked out in blue, and a pill holding the moment it was said.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-meaning-390.png'),
-        alt: 'The same screen on a phone with Meaning underlined instead, and the question what did we agree about cost typed in the box. A line says 1 passage in 1 note, and the result is from Weekly team call on Nov 18, reading Speaker 2: It still feels slow on my phone when I tap Sign up \u2014 a passage holding none of the words that were typed.',
+        alt: 'The same screen on a phone with Meaning underlined instead, and the question what did we agree about cost typed in the box, above the same row of pills — All, Needs you, Working, Ready — with Filters and Clear filters under them. A line says 1 passage in 1 note, and the result is from Weekly team call on Nov 18, reading Speaker 2: It still feels slow on my phone when I tap Sign up \u2014 a passage holding none of the words that were typed.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -206,7 +206,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/search-meaning-1280.png'),
-        alt: 'Searching by meaning on a wide web window, with the Filters button and a Clear filters link under the box and the matching passage below them.',
+        alt: 'Searching by meaning on a wide web window, with the row of pills — All, Needs you, Working, Ready — then Filters and a Clear filters link under the box, and the matching passage below them.',
       },
     ],
   },
@@ -413,7 +413,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-390.png'),
-        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), then a wide burnt-orange pill button reading Record, and under that one quiet line: Your plan allows up to 60 minutes in one note. Nothing else is on the screen.',
+        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), then a large burnt-orange circle in the middle of the screen with the word Record across it and a soft blue glow around its edge, and under that one quiet line: Your plan allows up to 60 minutes in one note. Nothing else is on the screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -433,7 +433,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-1280.png'),
-        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, a burnt-orange Record button that is only as wide as its own word rather than stretching across the window, and under it the quiet line saying the plan allows up to 60 minutes in one note.',
+        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, a large burnt-orange Record circle with a soft blue glow around it, sitting at the left of the column rather than stretching across the window, and under it the quiet line saying the plan allows up to 60 minutes in one note.',
       },
     ],
   },
@@ -534,7 +534,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-meeting-recording-390.png'),
-        alt: 'A recording in progress on a phone. A small burnt orange dot sits beside 0:05, set large in the heading typeface. Below it two meters: You, with eight of its sixteen blocks lit blue and the word Heard in green at the right, and The meeting, unlit at this instant but also marked Heard because sound has arrived from it. Then two quiet lines, Saved so far: 0:05 of 0:05, and If this tab closes, Gyan keeps every piece it has already saved, finish the note from Home. Under them an orange Stop recording button with a glass Tell the meeting button beneath it, and a line saying Tell the meeting copies one sentence you can paste into the meeting chat.',
+        alt: 'A recording in progress on a phone. A small burnt orange dot sits beside 0:05, set large in the heading typeface. Below it two meters: You, with six of its sixteen blocks lit blue and the word Heard in green at the right, and The meeting, unlit at this instant but also marked Heard because sound has arrived from it. Then two quiet lines, Saved so far: 0:05 of 0:05, and If this tab closes, Gyan keeps every piece it has already saved, finish the note from Home. Under them an orange Stop recording button with a glass Tell the meeting button beneath it, and a line saying Tell the meeting copies one sentence you can paste into the meeting chat.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

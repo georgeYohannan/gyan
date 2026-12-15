@@ -531,6 +531,11 @@ export default function RecordScreen() {
                 testID="record-consent"
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: confirmed }}
+                // Phones read accessibilityState; the web reads nothing from it -- react-native-web
+                // 0.21 drops a Pressable's checked/selected silently, so on the web app this box
+                // announced itself as a checkbox with no indication of whether it was ticked. On a
+                // CONSENT box that is the worst place in Gyan for it. Found 2026-12-14.
+                aria-checked={confirmed}
                 accessibilityLabel={PHONE_CONSENT_TICK}
                 onPress={() => setConfirmed((was) => !was)}
                 style={{

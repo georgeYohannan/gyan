@@ -366,6 +366,8 @@ export default function RecordMeetingScreen() {
               testID="record-meeting-consent"
               accessibilityRole="checkbox"
               accessibilityState={{ checked: confirmed }}
+              // Phones read accessibilityState; the web reads nothing from it. See record.tsx.
+              aria-checked={confirmed}
               accessibilityLabel={BROWSER_CONSENT_TICK}
               onPress={() => setConfirmed((was) => !was)}
               style={{

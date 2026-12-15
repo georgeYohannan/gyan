@@ -33,6 +33,10 @@ export function ChoiceCard({
       accessibilityRole="button"
       accessibilityLabel={disabled && disabledLabel ? `${title}, ${disabledLabel}` : title}
       accessibilityState={{ disabled: !!disabled, selected: !!selected }}
+      // Phones read accessibilityState; the web reads nothing from it. aria-pressed rather than
+      // aria-selected, because the role is button and ARIA only allows aria-selected on
+      // gridcell, option, row and tab.
+      aria-pressed={!!selected}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({

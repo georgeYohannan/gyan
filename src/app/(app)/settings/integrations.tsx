@@ -389,6 +389,11 @@ export default function IntegrationsScreen() {
                       testID="integrations-consent"
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: confirmed }}
+                      // Phones read accessibilityState; the web reads nothing from it. The other
+                      // tick box in this same file already passed both and said so in a comment,
+                      // and this one -- the auto-join consent, the fourth of Gyan's four consent
+                      // boxes -- was missed. Found 2026-12-14.
+                      aria-checked={confirmed}
                       accessibilityLabel={AUTO_JOIN_CONSENT_TICK}
                       onPress={tickConsent}
                       style={{
