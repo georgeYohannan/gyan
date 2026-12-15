@@ -234,6 +234,15 @@ nothing I can run measures that. Expect it to be worse than the meeting bot, whi
 person on their own line. If it turns out to be bad enough to matter, the help text should say so
 in numbers, and only your test can give me those numbers.
 
+**ANSWERED, 2026-12-14: it separates speakers well with two people in the room.** That is good
+news and it is also the whole of the evidence. Two voices is the easy case -- the help text already
+says *"Two people usually come out right. Three or more, or people talking over each other, often
+do not"*, and the second half of that sentence is still a guess rather than something you have
+seen. So nothing in the help has been strengthened on the back of this. **Three or four people
+round a table, interrupting each other, is still worth half an hour of your time one day**, because
+that is the case where a transcript stops being usable, and it is the case a client call actually
+is.
+
 ---
 
 ## If something goes wrong
