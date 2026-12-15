@@ -163,3 +163,4 @@ export async function listSwitchablePlans(): Promise<{ name: string; isTest: boo
     .map((row) => ({ name: String((row as Raw).name ?? ''), isTest: (row as Raw).is_test === true }))
     .filter((plan) => plan.name !== '' && (plan.isTest || plan.name === 'Free'));
 }
+

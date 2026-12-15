@@ -66,7 +66,42 @@ test('a new person can get to the sign up screen', async ({ page }) => {
 
   await page.getByRole('link', { name: 'Sign up' }).click();
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
-  await expect(page.getByText('5 meetings a month')).toBeVisible();
+  // "Free to start." and NO number. This line used to read "You get 5 meetings a month",
+  // which was a plan limit typed into the app -- hard rule 3 of CLAUDE.md forbids that, and
+  // the Sign up screen cannot read the plans table because nobody is signed in yet.
+  await expect(page.getByText('Free to start.')).toBeVisible();
+  await expect(page.getByText(/meetings a month/)).toHaveCount(0);
+});
+
+test('a password can be read back before it is sent', async ({ page }) => {
+  await installFakes(page);
+  await gotoApp(page, '/log-in');
+
+  const box = page.getByLabel('Password');
+  // Nothing typed, nothing to reveal.
+  await expect(page.getByLabel('Show what I typed')).toHaveCount(0);
+
+  await box.fill('a-long-fake-password');
+  // The DOM PROPERTY, not the attribute: react-native-web writes type="password" when the
+  // dots are on and removes the attribute entirely when they are off, rather than writing
+  // type="text". The property still reads "text", which is what a browser actually does.
+  await expect(box).toHaveJSProperty('type', 'password');
+  await page.getByLabel('Show what I typed').click();
+  await expect(box).toHaveJSProperty('type', 'text');
+  await page.getByLabel('Hide what I typed').click();
+  await expect(box).toHaveJSProperty('type', 'password');
+});
+
+test('a complaint clears as the mistake is fixed', async ({ page }) => {
+  await installFakes(page);
+  await gotoApp(page, '/log-in');
+
+  await page.getByLabel('Email').fill('not-an-email');
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await expect(page.getByText(/Enter your email/)).toBeVisible();
+
+  await page.getByLabel('Email').fill('sam@example.com');
+  await expect(page.getByText(/Enter your email/)).toHaveCount(0);
 });
 
 /**

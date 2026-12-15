@@ -160,3 +160,135 @@ describe('The logged-out front door', () => {
     }
   });
 });
+
+/**
+ * The four things that were wrong with these screens and could not be seen in a screenshot.
+ *
+ * Every one of them is about the half-second between a finger and the server: typing a
+ * password you cannot read, pressing Enter and having nothing happen, fixing a mistake and
+ * watching the complaint about it stay on screen.
+ */
+describe('Log in and Sign up, in use', () => {
+  test('a password can be shown and hidden again', async () => {
+    await render(<LogInScreen />);
+    const box = screen.getByLabelText('Password');
+    expect(box.props.secureTextEntry).toBe(true);
+
+    // Nothing typed, nothing to reveal: the control is not there yet.
+    expect(screen.queryByRole('button', { name: 'Show what I typed' })).toBeNull();
+    await fireEvent.changeText(box, 'a-long-fake-password');
+
+    // The control says what it will DO, not what it is. That is why it needs no
+    // accessibilityState and no aria twin -- see __tests__/accessibility-state-test.ts.
+    await fireEvent.press(screen.getByRole('button', { name: 'Show what I typed' }));
+    expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Hide what I typed' }));
+    expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+  });
+
+  test('the email box is not a password box with a Show on it', async () => {
+    await render(<LogInScreen />);
+    await fill('fake.person@example.com', 'a-long-fake-password');
+    // One Show, on the one field that hides what is typed into it.
+    expect(screen.getAllByRole('button', { name: 'Show what I typed' })).toHaveLength(1);
+    expect(screen.getByLabelText('Email').props.secureTextEntry).toBeFalsy();
+  });
+
+  test('Enter on the password box logs in, without touching the button', async () => {
+    mockSignIn.mockResolvedValue({});
+    await render(<LogInScreen />);
+    await fill('fake.person@example.com', 'a-long-fake-password');
+    await fireEvent(screen.getByLabelText('Password'), 'submitEditing');
+    expect(mockSignIn).toHaveBeenCalledWith('fake.person@example.com', 'a-long-fake-password');
+  });
+
+  test('Enter on the email box moves on rather than closing the keyboard', async () => {
+    await render(<LogInScreen />);
+    const box = screen.getByLabelText('Email');
+    // 'submit' rather than the default 'blurAndSubmit': the keyboard stays up for the
+    // password box it is handing over to.
+    expect(box.props.submitBehavior).toBe('submit');
+    expect(box.props.returnKeyType).toBe('next');
+    expect(mockSignIn).not.toHaveBeenCalled();
+  });
+
+  test('a complaint goes away as the mistake is fixed, not at the next press', async () => {
+    await render(<LogInScreen />);
+    await fill('not-an-email', '');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log in' }));
+    expect(screen.getByText(/Enter your email/)).toBeTruthy();
+    expect(screen.getByText('Enter your password.')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'fake.person@example.com');
+    expect(screen.queryByText(/Enter your email/)).toBeNull();
+    // The password has not been touched, so its complaint is still true and still showing.
+    expect(screen.getByText('Enter your password.')).toBeTruthy();
+    expect(mockSignIn).not.toHaveBeenCalled();
+  });
+
+  test('nothing complains before the first press', async () => {
+    await render(<SignUpScreen />);
+    await fill('not-an-email', 'short');
+    expect(screen.queryByText(/Enter your email/)).toBeNull();
+    expect(screen.queryByText(/Use at least/)).toBeNull();
+  });
+
+  test('Sign up counts down to a password long enough, and says when it is', async () => {
+    await render(<SignUpScreen />);
+    expect(screen.getByText('At least 12 characters.')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'abcdefghijk'); // 11
+    expect(screen.getByText('1 more character.')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'abcdefghi'); // 9
+    expect(screen.getByText('3 more characters.')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'abcdefghijkl'); // 12
+    expect(screen.getByText('Long enough.')).toBeTruthy();
+  });
+
+  test('Log in does not count characters at somebody with an old password', async () => {
+    // The 12 is the shortest password Gyan will CREATE. An account made before that rule, or
+    // one with a shorter password set elsewhere, must not be told its own password is wrong.
+    await render(<LogInScreen />);
+    expect(screen.queryByText('At least 12 characters.')).toBeNull();
+  });
+
+  test('the form lifts clear of the keyboard', async () => {
+    // Only these screens ask for it, and the prop is off everywhere else: see the comment on
+    // Screen. iOS is the platform it is for; Android resizes its own window.
+    await render(<LogInScreen />);
+    expect(screen.getByTestId('keyboard-avoid')).toBeTruthy();
+  });
+
+  test('the first tap with the keyboard up is not spent closing it', async () => {
+    const { toJSON } = await render(<LogInScreen />);
+    expect(JSON.stringify(toJSON())).toContain('"keyboardShouldPersistTaps":"handled"');
+  });
+});
+
+/**
+ * Hard rule 3 of CLAUDE.md, on the one screen that was breaking it.
+ *
+ * "Plan limits, seat counts, and prices come from the plans table. Never hard code them."
+ * Sign up said "You get 5 meetings a month" as a sentence in the code. It cannot read the real
+ * number -- `public.plans` is granted to signed-in people only -- so it now claims no number at
+ * all rather than a number nobody checked. See the comment on `lead` in auth-form.tsx.
+ */
+describe('Sign up claims no limit it did not read', () => {
+  test('the screen offers a free start and promises no count', async () => {
+    await render(<SignUpScreen />);
+    expect(screen.getByText('Free to start.')).toBeTruthy();
+    expect(screen.queryByText(/meetings a month/)).toBeNull();
+  });
+
+  test('no plan limit is written into the logged-out screens at all', async () => {
+    const { readFileSync } = require('fs');
+    const { join } = require('path');
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'auth', 'auth-form.tsx'), 'utf8');
+    // Comments explain the rule; code must not break it. Strip the comments, then look.
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(code).not.toMatch(/\d+\s*(meetings|seats|minutes)/i);
+  });
+});
