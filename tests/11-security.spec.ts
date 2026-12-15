@@ -189,6 +189,17 @@ async function openData(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { name: 'Data and privacy', level: 1 })).toBeVisible();
 }
 
+/**
+ * Opens one of Data and privacy's folded panels.
+ *
+ * They fold shut as of 2026-12-15, so that the screen's seven phone screens of scrolling do
+ * not END on Delete your account. "How long notes are kept" is the one panel that stays open,
+ * which is why the retention scripts below need no call to this.
+ */
+async function openPanel(page: import('@playwright/test').Page, testID: string) {
+  await page.getByTestId(testID).click();
+}
+
 test('HOW LONG NOTES ARE KEPT can be changed, and starts at for ever', async ({ page }) => {
   await installFakes(page);
   await signIn(page);
@@ -216,6 +227,7 @@ test('RECAP EMAILS CAN BE SET TO A LINK ONLY, so what was said never leaves gyan
   await openData(page);
 
   await expect(shown(page.getByText('The whole summary')).first()).toBeVisible();
+  await openPanel(page, 'data-emails');
   await shown(page.getByRole('button', { name: 'Send a link only' })).click();
   await expect(shown(page.getByText('A link only')).first()).toBeVisible();
   await expect(page.getByText(/never leaves gyan/)).toBeVisible();
@@ -226,6 +238,7 @@ test('A COPY OF EVERYTHING can be asked for, and says what came back', async ({ 
   await signIn(page);
   await openData(page);
 
+  await openPanel(page, 'data-export');
   await page.getByRole('button', { name: 'Put my copy together' }).click();
   await expect(page.getByText(/Your copy is ready/)).toBeVisible();
   // It says how big, so nobody is left wondering whether it worked.
@@ -240,6 +253,7 @@ test('a recording too big to fit is mentioned, not quietly dropped', async ({ pa
   await signIn(page);
   await openData(page);
 
+  await openPanel(page, 'data-export');
   await page.getByRole('button', { name: 'Put my copy together' }).click();
   await expect(page.getByText(/1 recording linked inside it/)).toBeVisible();
 });
@@ -249,6 +263,7 @@ test('a copy that will not build says so plainly, with no jargon', async ({ page
   await signIn(page);
   await openData(page);
 
+  await openPanel(page, 'data-export');
   await page.getByRole('button', { name: 'Put my copy together' }).click();
   const message = page.getByText(/could not put your copy together/);
   await expect(message).toBeVisible();

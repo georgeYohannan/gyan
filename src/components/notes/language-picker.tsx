@@ -126,6 +126,11 @@ export function LanguagePicker({
 
           <ScrollView
             accessibilityRole="radiogroup"
+            // The group had the ROLE since it was built and never a NAME, so a listener was
+            // told there was a group of radios and not what it chose between. The panel's own
+            // title is the question these answer -- "Your language", "Translate into".
+            aria-label={title}
+            accessibilityLabel={title}
             contentContainerStyle={{ padding: Spacing.three, gap: Spacing.one }}>
             {LANGUAGES.map((language) => {
               const chosen = sameLanguage(language.code, selected);

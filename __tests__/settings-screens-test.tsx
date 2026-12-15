@@ -26,11 +26,14 @@ jest.mock('expo-router', () => ({
 
 const mockSignOut = jest.fn(async () => ({}));
 const mockChangePassword = jest.fn(async () => ({}));
+/** Does this account have a password of its own? False means it was made with Google. */
+let mockHasPassword = true;
 jest.mock('@/lib/auth', () => ({
   useAuth: () => ({
     session: { user: { id: 'u1', email: 'sam@example.test' } },
     signOut: mockSignOut,
     changePassword: mockChangePassword,
+    hasPassword: mockHasPassword,
   }),
 }));
 
@@ -446,6 +449,76 @@ describe('Data and privacy', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    // Delete a note folds shut now, so that this screen's seven phone screens of scrolling do
+    // not end on the one thing that cannot be undone. The warning is still the first thing
+    // inside it, which is what this test is really about.
+    await act(async () => fireEvent.press(await screen.findByTestId('data-delete-note')));
     expect(await screen.findByText(/does not give you the meeting back this month/)).toBeTruthy();
+  });
+});
+
+/**
+ * An account made with Google has no password, and the Profile screen must not pretend it does.
+ */
+describe('Profile, for somebody who signs in with Google', () => {
+  afterEach(() => {
+    mockHasPassword = true;
+  });
+
+  test('offers no password to change, and says where the real one lives', async () => {
+    mockHasPassword = false;
+    await act(async () => {
+      render(<ProfileScreen />);
+    });
+
+    // Every box is gone: left there, all three could be filled in and the change could only
+    // ever fail, because there is no current password for Supabase to check against.
+    expect(screen.queryByLabelText('Your current password')).toBeNull();
+    expect(screen.queryByLabelText('New password')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change password' })).toBeNull();
+    expect(screen.getByText(/You sign in with Google/)).toBeTruthy();
+  });
+
+  test('and somebody with a password still gets the boxes', async () => {
+    await act(async () => {
+      render(<ProfileScreen />);
+    });
+    expect(screen.getByLabelText('Your current password')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeTruthy();
+  });
+});
+
+/**
+ * "There is no sign out on the phone applications" -- the founder, 2026-12-15.
+ *
+ * There always has been one, four rows down Settings. It did not LOOK like anything: every
+ * other row on that screen carries a `›` and this one deliberately does not, because a chevron
+ * promises a screen and logging out is not a screen. What was left was plain white text over a
+ * grey line reading "Signed in as ..." -- the exact shape of a row that states a fact.
+ */
+describe('Log out looks like something you can press', () => {
+  test('it is there, it is a button, and it is not a link to anywhere', async () => {
+    await act(async () => {
+      render(<SettingsScreen />);
+    });
+    const logOut = await screen.findByRole('button', { name: /^Log out\./ });
+    expect(logOut).toBeTruthy();
+    // Not a link: there is no screen on the other side of it.
+    expect(screen.queryByRole('link', { name: /^Log out\./ })).toBeNull();
+  });
+
+  test('its words are coloured like a control, and a row that goes somewhere is not', async () => {
+    await act(async () => {
+      render(<SettingsScreen />);
+    });
+    const colourOf = (text: string) => {
+      const node = screen.getByText(text);
+      const style = Object.assign({}, ...[node.props.style].flat(3).filter(Boolean)) as Record<string, unknown>;
+      return style.color;
+    };
+    // Link blue is how Gyan colours a control made of words. Profile goes to a screen, so it
+    // stays ordinary body white -- if both were blue the colour would mean nothing.
+    expect(colourOf('Log out')).toBe('#99CBFF');
+    expect(colourOf('Profile')).toBe('#E2E8F0');
   });
 });

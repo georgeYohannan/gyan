@@ -981,11 +981,11 @@ for (const w of WIDTHS) {
     await shootSettings(
       { page, context },
       `settings-data-${w.name}.png`,
-      // Taller than the other Settings pictures: ten note rows and the Show more button sit
-      // between the panels and the Delete account box, and React Native Web scrolls an inner
-      // element, so anything past the viewport is simply not in the picture. The phone needs
-      // more again, because everything wraps onto more lines at 390.
-      { width: w.width, height: w.full + (w.width < 768 ? 1500 : 1000) },
+      // This used to need 1500 extra pixels at 390, for ten note rows and a Show more button
+      // sitting between the panels and the Delete account box. The four panels below the
+      // first fold shut now, so the whole screen fits in an ordinary tall shot like every
+      // other Settings picture, and the picture is of the thing somebody actually arrives at.
+      { width: w.width, height: w.full },
       'data',
       'Data and privacy',
       // Twelve notes, so the picture shows what somebody with a real pile of them sees: the

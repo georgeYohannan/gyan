@@ -21,7 +21,24 @@ export function createSupabaseClient(url?: string, publicKey?: string): Supabase
       storage: hasStorage ? AsyncStorage : undefined,
       autoRefreshToken: true,
       persistSession: hasStorage,
-      detectSessionInUrl: false,
+      /**
+       * ON THE WEB THE SESSION ARRIVES IN THE ADDRESS, AND ON A PHONE IT CANNOT.
+       *
+       * This was `false` everywhere, which is right for a phone -- there is no address bar for
+       * a session to come back in, and `google-sign-in.ts` reads the tokens off the redirect by
+       * hand. On the web it was the bug the founder hit on the first real Google sign in.
+       *
+       * What happened: Google sends the browser back to `http://localhost:8081/#access_token=
+       * ...`. With this false, Supabase ignored those tokens; the app then saw no session and
+       * sent the page on to /log-in. The tokens were dropped, nobody was signed in, and
+       * pressing Continue with Google again did the same thing for ever.
+       *
+       * True on the web means Supabase takes the tokens out of the address itself, stores the
+       * session and tidies the address up, before anything decides whether somebody is signed
+       * in. It does nothing at all on a page load with no tokens in it, which is every other
+       * page load.
+       */
+      detectSessionInUrl: Platform.OS === 'web',
     },
   });
 }

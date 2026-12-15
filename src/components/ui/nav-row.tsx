@@ -58,7 +58,17 @@ export function NavRow({ title, summary, href, onPress, testID, divider = true, 
           backgroundColor: pressed ? Colors.backgroundSelected : 'transparent',
         })}>
         <View style={{ flex: 1, gap: Spacing.half }}>
-          <Body>{title}</Body>
+          {/* A ROW THAT DOES SOMETHING IS COLOURED LIKE A CONTROL, and a row that goes
+              somewhere is not. The founder's words, on 2026-12-15, were that there was "no
+              sign out on the phone applications" -- and there always has been one, four rows
+              down Settings. It simply did not look like anything. Every other row on that
+              screen carries a `›`, and this one deliberately does not, because a chevron
+              promises a screen that is coming and logging out is not a screen. What was left
+              was ordinary white text over a grey line reading "Signed in as sam@..." -- which
+              is exactly the shape of a row that is telling you a FACT. Link blue is how Gyan
+              colours a control made of words everywhere else (`TextButton`, every link), so
+              it says "you can press this" without promising somewhere to go. */}
+          <Body color={isLink ? 'text' : 'link'}>{title}</Body>
           <Body small color="textSecondary">
             {summary}
           </Body>

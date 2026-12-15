@@ -92,3 +92,60 @@ describe('a control that is on says so on the web too', () => {
     expect(wrong).toEqual([]);
   });
 });
+
+/**
+ * A radio with nothing grouping it is not a radio, it is a button that says "radio".
+ *
+ * WHY THIS FILE GAINED A SECOND RULE. On 2026-12-15, reading Security against its own screen
+ * turned up four sets of option pills -- how long before Gyan signs you out, how long notes
+ * are kept, when Gyan joins a meeting by itself, and the date presets in the filter sheet --
+ * every one of them a row of `accessibilityRole="radio"` controls inside a plain `View`.
+ *
+ * A screen reader landing on one of those pills announces it alone. There is no "2 of 4", and
+ * nothing anywhere says that choosing one UNCHOOSES the others, which is the single fact that
+ * makes a radio different from a button. The heading above the row does not help: a heading is
+ * read when you pass over the heading, not when you land on a control underneath it.
+ *
+ * `language-picker.tsx` has had `accessibilityRole="radiogroup"` since it was built, so the
+ * right pattern was already in the codebase and the other four were the copies that missed it.
+ * Same shape as the rule above: the code reads correctly, type-checks, and is quietly wrong.
+ */
+describe('a set of radios says it is a set', () => {
+  test('every file with a radio in it also has a radiogroup around them', () => {
+    const offenders: string[] = [];
+
+    for (const file of walk(SRC)) {
+      const source = readFileSync(file, 'utf8');
+      const lines = source.split('\n');
+      const hasRadio = lines.some((line) => {
+        const code = line.trim();
+        if (code.startsWith('//') || code.startsWith('*')) return false;
+        return /accessibilityRole=["'{]?\s*(['"]radio['"]|role)/.test(line) || /\brole="radio"/.test(line);
+      });
+      if (!hasRadio) continue;
+      if (!source.includes('radiogroup')) offenders.push(file.replace(SRC, 'src'));
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  test('and a radiogroup is given a name, not just a role', () => {
+    // "radiogroup" on its own tells a listener there is a group and not what it is for.
+    const offenders: string[] = [];
+    for (const file of walk(SRC)) {
+      const source = readFileSync(file, 'utf8');
+      const lines = source.split('\n');
+      lines.forEach((line, i) => {
+        // A comment explaining the rule is not a use of it, exactly as above.
+        const code = line.trim();
+        if (code.startsWith('//') || code.startsWith('*') || code.startsWith('/*')) return;
+        if (!line.includes('radiogroup')) return;
+        const near = lines.slice(Math.max(0, i - 4), i + 6).join('\n');
+        if (!/(aria-label|accessibilityLabel)=/.test(near)) {
+          offenders.push(`${file.replace(SRC, 'src')}:${i + 1}`);
+        }
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+});

@@ -174,6 +174,14 @@ export type FakeData = {
    * carries on seeing the dimmed "Coming soon" card it has always seen.
    */
   botEnabled: boolean;
+  /**
+   * Is signing in with Google switched on for this Supabase project?
+   *
+   * OFF by default, like every real project until somebody pastes a client id into the
+   * dashboard -- so this is the state the app actually ships in, and the one most worth
+   * having a script for.
+   */
+  googleOn: boolean;
   /** What the bot is called, as get_meeting_bot_settings hands it back. */
   botName: string;
   /** A plain message the bot server function answers with instead of sending a bot. */
@@ -794,6 +802,8 @@ export const DEFAULTS: FakeData = {
   twoFactorOn: false,
   // The meeting bot is OFF, like every real account until somebody turns it on by hand.
   botEnabled: false,
+  // And so is Google, for the same reason.
+  googleOn: false,
   botName: 'gyan Notetaker (Sam Carter)',
   // All five platforms on, as the migration seeds them. A script turns one off by name.
   platforms: FAKE_PLATFORMS,
@@ -951,6 +961,12 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
   // Login, logout and "who am I". No real account is used.
   await page.route('**/auth/v1/**', async (route) => {
     const url = new URL(route.request().url());
+    // The public list of which ways in are switched on. Gyan reads it before opening a
+    // browser for Google, so that a provider nobody has configured gives a sentence instead
+    // of a window showing Supabase's 400.
+    if (url.pathname.endsWith('/settings')) {
+      return json(route, { external: { email: true, google: data.googleOn } });
+    }
     if (url.pathname.endsWith('/token')) {
       if (data.loginFails) {
         return json(route, { error: 'invalid_grant', error_description: 'Invalid login credentials' }, 400);

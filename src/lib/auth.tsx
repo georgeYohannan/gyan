@@ -4,10 +4,23 @@ import { Platform } from 'react-native';
 
 import { recordMyAction } from '@/lib/audit';
 import { friendlyAuthError } from '@/lib/auth-errors';
+import { signInWithGoogle as googleSignIn } from '@/lib/google-sign-in';
 import { getSupabase } from '@/lib/supabase';
 
-/** What a sign up, log in, or log out gives back. `error` is a friendly sentence. */
-export type AuthResult = { error?: string; needsConfirmation?: boolean };
+/**
+ * What a sign up, log in, or log out gives back. `error` is a friendly sentence.
+ *
+ * `cancelled` is only ever set by Google, and only ever means somebody closed the window.
+ * It is NOT an error and must not be shown as one -- the whole point of telling it apart is
+ * that a screen saying "something went wrong" to somebody who changed their mind is a lie.
+ */
+export type AuthResult = {
+  error?: string;
+  needsConfirmation?: boolean;
+  cancelled?: boolean;
+  /** Google on the web only: the page is navigating away, so the screen should hold still. */
+  leaving?: boolean;
+};
 
 type AuthValue = {
   session: Session | null;
@@ -15,7 +28,17 @@ type AuthValue = {
   isLoading: boolean;
   signUp: (email: string, password: string) => Promise<AuthResult>;
   signIn: (email: string, password: string) => Promise<AuthResult>;
+  /** Opens Google in a system browser and signs in with whatever comes back. */
+  signInWithGoogle: () => Promise<AuthResult>;
   signOut: () => Promise<AuthResult>;
+  /**
+   * True when this account has no password of its own, because it was made with Google.
+   *
+   * Supabase lists an identity per way in. Somebody who only ever pressed Continue with
+   * Google has one, named 'google', and the Profile screen must not offer to change a
+   * password that does not exist.
+   */
+  hasPassword: boolean;
   /** Sets a new password. The current one is required, so a stolen session cannot do it. */
   changePassword: (password: string, currentPassword: string) => Promise<AuthResult>;
   /** Asks Supabase to email a reset code to this address. Says nothing about whether it has an account. */
@@ -83,6 +106,20 @@ export function AuthProvider({ children }: PropsWithChildren) {
     // Write the sign in down. Fire and forget: the record is worth having, and never worth
     // keeping somebody waiting at a sign in screen for. The database refuses a second row
     // for the same person inside a minute, so a retry cannot fill the log.
+    void recordMyAction('sign_in');
+    return {};
+  }, []);
+
+  /**
+   * Google, which is the same three steps as a password sign in and one more.
+   *
+   * The sign in is written down exactly as a password one is, because that is what it is.
+   * Somebody closing Google's window is handed straight back untouched: `cancelled` rather
+   * than an error, so the screen says nothing at all.
+   */
+  const signInWithGoogle = useCallback<AuthValue['signInWithGoogle']>(async () => {
+    const result = await googleSignIn();
+    if (result.error || result.cancelled || result.leaving) return result;
     void recordMyAction('sign_in');
     return {};
   }, []);
@@ -224,12 +261,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return {};
   }, []);
 
+  // Whether there is a password on this account at all. An account made with Google has one
+  // identity, 'google', and nothing to change on the Profile screen.
+  const hasPassword = (session?.user.identities ?? []).some((identity) => identity.provider === 'email');
+
   const value = useMemo(
     () => ({
       session,
       isLoading,
+      hasPassword,
       signUp,
       signIn,
+      signInWithGoogle,
       signOut,
       changePassword,
       sendResetCode,
@@ -239,8 +282,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [
       session,
       isLoading,
+      hasPassword,
       signUp,
       signIn,
+      signInWithGoogle,
       signOut,
       changePassword,
       sendResetCode,

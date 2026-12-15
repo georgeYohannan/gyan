@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { View, type TextInput } from 'react-native';
 
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
+import { Colors } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 
@@ -18,29 +19,72 @@ type Mode = 'sign-up' | 'log-in';
 const words = {
   'sign-up': {
     title: 'Create your account',
-    intro: 'Free to start. You get 5 meetings a month.',
+    /**
+     * NO NUMBER HERE, and that is the point.
+     *
+     * It used to read "Free to start. You get 5 meetings a month." -- a plan limit typed into
+     * the app, which hard rule 3 of CLAUDE.md forbids ("Plan limits, seat counts, and prices
+     * come from the plans table. Never hard code them."). Every other screen in Gyan obeys it;
+     * this was the one that did not, on the one screen where a number is a PROMISE to somebody
+     * who has not signed up yet, and so the one most expensive to get wrong.
+     *
+     * Reading the real number is not possible from here: `public.plans` is granted to
+     * `authenticated` only, and somebody on the Sign up screen is `anon` by definition. Opening
+     * that table to logged-out readers was tried and PUT BACK -- `__tests__/migrations-test.ts`
+     * has a standing rule, "signed out visitors get no table access", and a marketing line is
+     * not a reason to make the first hole in it. See docs/decisions.md, 2026-12-15.
+     *
+     * So the screen claims nothing it cannot read. The real limit is on Plan and usage, one tap
+     * in, where it comes out of the database like every other number in the app.
+     */
+    lead: 'Free to start.',
     button: 'Sign up',
     helpId: 'signUp',
     switchText: 'Already have an account?',
     switchLabel: 'Log in',
     switchHref: '/log-in',
-    passwordHint: `At least ${MIN_PASSWORD_LENGTH} characters.`,
     forgotPassword: false,
   },
   'log-in': {
     title: 'Welcome back',
-    intro: 'Log in to see your notes.',
     button: 'Log in',
     helpId: 'logIn',
     switchText: 'New to Gyan?',
     switchLabel: 'Sign up',
     switchHref: '/sign-up',
-    passwordHint: undefined,
+    lead: 'Log in to see your notes.',
     // Only here. Somebody signing up has no password to forget yet, and offering to reset one
     // would be a door to nowhere.
     forgotPassword: true,
   },
 } as const;
+
+/** The problem with an email, or nothing. One function, so the submit and the typing agree. */
+function emailFault(value: string): string | undefined {
+  return looksLikeEmail(value) ? undefined : 'Enter your email, like name@example.com.';
+}
+
+function passwordFault(value: string, mode: Mode): string | undefined {
+  if (mode === 'sign-up' && value.length < MIN_PASSWORD_LENGTH) {
+    return `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return value.length === 0 ? 'Enter your password.' : undefined;
+}
+
+/**
+ * How the password is doing, on Sign up only.
+ *
+ * Twelve characters is a long way to type with nothing coming back, and "At least 12
+ * characters." stops being useful the moment somebody starts. This counts down instead, and
+ * says when it is enough rather than going quiet -- silence reads as a screen that stopped
+ * working, not as approval.
+ */
+function passwordProgress(value: string): string {
+  if (value.length === 0) return `At least ${MIN_PASSWORD_LENGTH} characters.`;
+  const left = MIN_PASSWORD_LENGTH - value.length;
+  if (left <= 0) return 'Long enough.';
+  return left === 1 ? '1 more character.' : `${left} more characters.`;
+}
 
 /** The email and password form shared by the Sign up and Log in screens. */
 export function AuthForm({
@@ -56,7 +100,7 @@ export function AuthForm({
   notice?: string;
 }) {
   const w = words[mode];
-  const { signUp, signIn } = useAuth();
+  const { signUp, signIn, signInWithGoogle } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState<string>();
@@ -64,17 +108,19 @@ export function AuthForm({
   const [formError, setFormError] = useState<string>();
   const [notice, setNotice] = useState<string | undefined>(openingNotice);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  // Google's own problems are kept APART from the form's. They belong under the button they
+  // are about: shown in the panel, "Signing in with Google is not switched on yet" sits above
+  // the Sign up button and reads as a reason that button will not work.
+  const [googleError, setGoogleError] = useState<string>();
+  const passwordBox = useRef<ComponentRef<typeof TextInput>>(null);
 
   async function submit() {
     setFormError(undefined);
     setNotice(undefined);
-    const emailProblem = looksLikeEmail(email) ? undefined : 'Enter your email, like name@example.com.';
-    const passwordProblem =
-      mode === 'sign-up' && password.length < MIN_PASSWORD_LENGTH
-        ? `Use at least ${MIN_PASSWORD_LENGTH} characters.`
-        : password.length === 0
-          ? 'Enter your password.'
-          : undefined;
+    setGoogleError(undefined);
+    const emailProblem = emailFault(email);
+    const passwordProblem = passwordFault(password, mode);
     setEmailError(emailProblem);
     setPasswordError(passwordProblem);
     if (emailProblem || passwordProblem) return;
@@ -90,9 +136,28 @@ export function AuthForm({
     // Otherwise the person is now logged in and the app moves them to Home by itself.
   }
 
+  async function withGoogle() {
+    setFormError(undefined);
+    setNotice(undefined);
+    setGoogleError(undefined);
+    setGoogleBusy(true);
+    const result = await signInWithGoogle();
+    // On the web the page is already on its way to Google, so the button stays busy. Letting
+    // it go back to normal would show somebody a ready button for the half second before
+    // their screen is replaced, which reads as a press that did nothing.
+    if (!result.leaving) setGoogleBusy(false);
+    // `cancelled` is somebody closing Google's window, and it says nothing at all. Telling
+    // them something went wrong when they changed their mind would simply be untrue.
+    if (result.error) setGoogleError(result.error);
+  }
+
   return (
     <Screen
       testID={`auth-screen-${mode}`}
+      // The keyboard is the whole reason this screen exists, and it used to cover it. See the
+      // comment on the prop: these three screens are centred, so on an iPhone the password box
+      // and the button sat underneath it.
+      keyboardAvoid
       // A narrow column, centred in the window instead of pinned to the top left.
       //
       // Every other screen is a page of content and uses the full 800, but this one is a form
@@ -100,17 +165,25 @@ export function AuthForm({
       // which is what made it look unfinished rather than calm. `flexGrow` rather than `flex`
       // on purpose: flex would let a short window squash the form instead of scrolling it.
       style={{ maxWidth: 440, flexGrow: 1, justifyContent: 'center' }}>
-      {/* Two groups, 24 points apart, each holding one thought: who this is, then what to do.
-          The logo stays small. The title is the focal point, and a mark big enough to compete
-          with it would be a splash screen, not a form. */}
+      {/* THE NAME LEADS, and the title steps down behind it. Taken from
+          `docs/design/sleek/main-screens/log-in.png`, and the argument for it is who is
+          standing here: these are the only two screens in Gyan shown to somebody who is not
+          logged in, and on Sign up that is somebody who may not know what Gyan is. The product
+          earns the top of the screen there in a way "Create your account" does not.
+
+          It is still ONE focal point, not two: the title dropped its `display` size to make
+          room, which also stopped "Create your account" wrapping to a second line beside the
+          round help button at 390 points. */}
       <View style={{ gap: Spacing.two }}>
-        <Logo size={32} nameSize={24} withName />
+        <Logo size={40} nameSize={32} withName />
+        {/* Kept on BOTH screens, including Log in, where it was tempting to cut it as a line
+            somebody coming back does not need. These two are the only screens a logged-out
+            visitor can reach, and a deployed web app can be landed on cold at either address.
+            `__tests__/auth-screens-test.tsx` pins it for that reason. */}
         <Body color="textSecondary">Records your conversations and writes them up.</Body>
       </View>
 
-      {/* The title IS this screen's focal point. There is one thing to do here, and three
-          words set large say what it is faster than any panel around them could. */}
-      <PageHeader display title={w.title} lead={w.intro} helpId={w.helpId} />
+      <PageHeader title={w.title} lead={w.lead} helpId={w.helpId} />
 
       {/* Roomier than a default panel: this one holds the whole job of the screen. The blue
           glow stays on the Log in button and is deliberately NOT repeated here -- one glowing
@@ -120,7 +193,12 @@ export function AuthForm({
           testID="auth-email"
           label="Email"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(value) => {
+            setEmail(value);
+            // Only once it has already complained. Telling somebody their email is wrong
+            // while they are halfway through typing it is worse than saying nothing.
+            if (emailError) setEmailError(emailFault(value));
+          }}
           error={emailError}
           autoCapitalize="none"
           autoComplete="email"
@@ -128,24 +206,30 @@ export function AuthForm({
           keyboardType="email-address"
           textContentType="emailAddress"
           placeholder="name@example.com"
+          // Enter moves to the password box with the keyboard still up, rather than closing it
+          // and leaving somebody to find the next field with a thumb.
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordBox.current?.focus()}
         />
         <TextField
+          ref={passwordBox}
           testID="auth-password"
           label="Password"
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(value) => {
+            setPassword(value);
+            if (passwordError) setPasswordError(passwordFault(value, mode));
+          }}
           error={passwordError}
-          secureTextEntry
+          hint={mode === 'sign-up' ? passwordProgress(password) : undefined}
+          revealable
           autoCapitalize="none"
           autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'}
           textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
+          returnKeyType="go"
           onSubmitEditing={submit}
         />
-        {w.passwordHint ? (
-          <Body small color="textSecondary">
-            {w.passwordHint}
-          </Body>
-        ) : null}
         {formError ? (
           <Body small color="danger" accessibilityRole="alert">
             {formError}
@@ -156,24 +240,65 @@ export function AuthForm({
             {notice}
           </Body>
         ) : null}
-        <Button testID="auth-submit" label={w.button} loading={busy} onPress={submit} />
         {w.forgotPassword ? (
-          // Inside the panel, under the button: this is part of the job of logging in, not a
-          // footnote about it. Link blue, never brand blue -- brand blue is for the glow on
-          // the button above it, and as text on navy it fails contrast outright.
-          <Link
-            testID="auth-forgot-password"
-            href="/forgot-password"
-            accessibilityRole="link"
-            // A thumb needs 44 points to land on, and a line of 14pt text is half that. The
-            // height is the target; the words stay where they are, centred in it.
-            style={{ minHeight: MinTouchTarget, justifyContent: 'center' }}>
-            <Body small color="link">
-              Forgot your password?
-            </Body>
-          </Link>
+          // ABOVE the button, where the drawing puts it, because it is a different answer to
+          // the question the button asks -- and an answer offered after the button has been
+          // pressed and refused is offered too late. Link blue, never brand blue: brand blue
+          // is for the glow on the button below it, and as text on navy it fails contrast.
+          <View style={{ alignItems: 'flex-end' }}>
+            <Link
+              testID="auth-forgot-password"
+              href="/forgot-password"
+              accessibilityRole="link"
+              // A thumb needs 44 points to land on, and a line of 14pt text is half that. The
+              // height is the target; the words stay where they are, centred in it.
+              style={{ minHeight: MinTouchTarget, justifyContent: 'center' }}>
+              <Body small color="link">
+                Forgot your password?
+              </Body>
+            </Link>
+          </View>
         ) : null}
+        <Button testID="auth-submit" label={w.button} loading={busy} onPress={submit} />
       </GlassPanel>
+
+      {/* THE OTHER WAY IN, below the panel rather than inside it. The panel is one job --
+          email and password -- and a second way of doing the same thing belongs beside it,
+          not folded into the middle of it. The rule is a hairline either side of the word,
+          which is the one piece of pure decoration on this screen and earns its place by
+          saying "these two are alternatives" in a way that stacking them cannot. */}
+      <View style={{ gap: Spacing.three }}>
+        <View
+          // `importantForAccessibility` and `aria-hidden` together: the rule and the word are
+          // a picture of a choice, and a screen reader that reads out a lone "or" between two
+          // buttons has been told less than nothing.
+          importantForAccessibility="no-hide-descendants"
+          aria-hidden
+          style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
+          <View style={{ flex: 1, height: 1, backgroundColor: Colors.glassBorder }} />
+          <Body small color="textSecondary">
+            or
+          </Body>
+          <View style={{ flex: 1, height: 1, backgroundColor: Colors.glassBorder }} />
+        </View>
+        <Button
+          testID="auth-google"
+          label="Continue with Google"
+          // Glass, and no glow. The blue button above it is the one thing this screen is for,
+          // and two glowing buttons is a screen with no focal point -- the rule `button.tsx`
+          // states. Google's own branding rules are about their mark and their colours; this
+          // uses neither, and Gyan has no icon set to draw the G with.
+          variant="secondary"
+          glow={false}
+          loading={googleBusy}
+          onPress={withGoogle}
+        />
+        {googleError ? (
+          <Body small color="danger" accessibilityRole="alert">
+            {googleError}
+          </Body>
+        ) : null}
+      </View>
 
       <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
         <Body color="textSecondary">{w.switchText}</Body>

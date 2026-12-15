@@ -5,6 +5,7 @@ import { Linking, Platform, View } from 'react-native';
 import { BackLink } from '@/components/ui/back-link';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
+import { CollapsiblePanel } from '@/components/ui/collapsible-panel';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
@@ -333,7 +334,13 @@ export default function DataPrivacyScreen() {
               error={privacyError}
             />
             {privacy?.isOwner ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+              // See the note on the same wrapper in `settings/security.tsx`: four radios with
+              // nothing grouping them are four unrelated controls to anybody listening.
+              <View
+                accessibilityRole="radiogroup"
+                aria-label="How long notes are kept"
+                accessibilityLabel="How long notes are kept"
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
                 {KEEPING_CHOICES.map((days) => (
                   <Choice
                     key={String(days)}
@@ -352,8 +359,10 @@ export default function DataPrivacyScreen() {
           {/* ------------------------------------------------------------- */}
           {/* What emails may carry                                         */}
           {/* ------------------------------------------------------------- */}
-          <GlassPanel>
-            <Heading level={3}>What recap emails carry</Heading>
+          <CollapsiblePanel
+            testID="data-emails"
+            title="What recap emails carry"
+            summary={privacy?.emailSummaries === false ? 'A link only' : 'The whole summary'}>
             <SettingRow
               value={privacy?.emailSummaries === false ? 'A link only' : 'The whole summary'}
               note={
@@ -372,13 +381,15 @@ export default function DataPrivacyScreen() {
                 ) : undefined
               }
             />
-          </GlassPanel>
+          </CollapsiblePanel>
 
           {/* ------------------------------------------------------------- */}
           {/* A copy of everything                                          */}
           {/* ------------------------------------------------------------- */}
-          <GlassPanel>
-            <Heading level={3}>Download a copy of everything</Heading>
+          <CollapsiblePanel
+            testID="data-export"
+            title="Download a copy of everything"
+            summary="Every note, transcript, summary and recording in one file">
             <Body small color="textSecondary">
               One file holding every note on this workspace, with its transcript, summary and
               to-dos, your own chats, and the recordings. It is yours to keep.
@@ -410,10 +421,12 @@ export default function DataPrivacyScreen() {
                 {exportError}
               </Body>
             ) : null}
-          </GlassPanel>
+          </CollapsiblePanel>
 
-          <GlassPanel>
-            <Heading level={3}>Delete a note</Heading>
+          <CollapsiblePanel
+            testID="data-delete-note"
+            title="Delete a note"
+            summary={total === 1 ? '1 note on this workspace' : `${total} notes on this workspace`}>
             <Body small color="textSecondary">
               Deleting a note removes its recording, its transcript, its summary, its to-dos and
               the chat about it. It does not give you the meeting back this month.
@@ -488,9 +501,24 @@ export default function DataPrivacyScreen() {
                 {done}
               </Body>
             ) : null}
-          </GlassPanel>
+          </CollapsiblePanel>
 
-          <GlassPanel>
+          {/* ------------------------------------------------------------- */}
+          {/* Deleting the whole account                                    */}
+          {/*                                                               */}
+          {/* FOLDED AWAY, and this is the one that the folding was for. It */}
+          {/* used to be the bottom of about seven phone screens of          */}
+          {/* scrolling -- so the place a thumb arrives at the END of this   */}
+          {/* screen was the one thing on it that cannot be undone. It is    */}
+          {/* not hidden: the heading sits in the list with everything else  */}
+          {/* and its own summary line says "This cannot be undone" while     */}
+          {/* shut, so you can see it is there and what it does without       */}
+          {/* opening it. You just have to mean it.                          */}
+          {/* ------------------------------------------------------------- */}
+          <CollapsiblePanel
+            testID="data-delete-account"
+            title="Delete your account"
+            summary="Everything you made goes. This cannot be undone.">
             <View
               style={{
                 alignSelf: 'flex-start',
@@ -500,13 +528,12 @@ export default function DataPrivacyScreen() {
                 backgroundColor: Colors.dangerFill,
                 borderWidth: 1,
                 borderColor: Colors.dangerBorder,
+                  marginBottom: Spacing.two,
               }}>
               <Body small color="danger">
                 Cannot be undone
               </Body>
             </View>
-
-            <Heading level={3}>Delete your account</Heading>
 
             {check?.canDelete ? (
               <>
@@ -551,7 +578,7 @@ export default function DataPrivacyScreen() {
                 />
               </>
             )}
-          </GlassPanel>
+          </CollapsiblePanel>
         </>
       ) : null}
 

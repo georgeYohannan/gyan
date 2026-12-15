@@ -22,6 +22,17 @@ function shown(locator: import('@playwright/test').Locator) {
 }
 
 /** Settings is a tab, so getting there is one tap from anywhere. */
+/**
+ * Opens one of Data and privacy's folded panels.
+ *
+ * The four panels below the first fold shut as of 2026-12-15, so that the screen's seven phone
+ * screens of scrolling do not END on Delete your account, which cannot be undone. Everything
+ * these scripts check is still exactly where it was; it takes the press a person now takes.
+ */
+async function openPanel(page: import('@playwright/test').Page, testID: string) {
+  await page.getByTestId(testID).click();
+}
+
 async function openSettings(page: import('@playwright/test').Page) {
   await page.getByTestId('nav-settings').click();
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
@@ -215,6 +226,7 @@ test('Data and privacy: deleting a note asks first, names it, and then removes i
   await signIn(page);
   await openSettings(page);
   await page.getByRole('link', { name: /^Data and privacy\./ }).click();
+  await openPanel(page, 'data-delete-note');
 
   await expect(shown(page.getByText('Monday planning call')).first()).toBeVisible();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -235,6 +247,7 @@ test('Data and privacy: cancelling deletes nothing', async ({ page }) => {
   await signIn(page);
   await openSettings(page);
   await page.getByRole('link', { name: /^Data and privacy\./ }).click();
+  await openPanel(page, 'data-delete-note');
 
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -247,6 +260,7 @@ test('DELETING AN ACCOUNT WILL NOT GO UNTIL THE WORD IS TYPED', async ({ page })
   await signIn(page);
   await openSettings(page);
   await page.getByRole('link', { name: /^Data and privacy\./ }).click();
+  await openPanel(page, 'data-delete-account');
   await page.getByRole('button', { name: 'Delete my account' }).click();
 
   await expect(page.getByText('•  None of it can be put back')).toBeVisible();
@@ -277,6 +291,7 @@ test('an owner who still has a team cannot delete the account, and is sent to Te
   await signIn(page);
   await openSettings(page);
   await page.getByRole('link', { name: /^Data and privacy\./ }).click();
+  await openPanel(page, 'data-delete-account');
 
   await expect(page.getByText(/There is 1 other person on your account/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete my account' })).toBeHidden();
@@ -357,6 +372,8 @@ test('Data and privacy: the note list opens with ten, and Show more brings the r
   await signIn(page);
   await openSettings(page);
   await page.getByRole('link', { name: /^Data and privacy\./ }).click();
+  // The shut panel already says "12 notes on this workspace"; the ten rows are inside it.
+  await openPanel(page, 'data-delete-note');
 
   // Ten drawn, twelve counted, and the panel says which is which.
   await expect(shown(page.getByText('12 notes, showing the 10 newest'))).toBeVisible();
@@ -367,7 +384,10 @@ test('Data and privacy: the note list opens with ten, and Show more brings the r
   await shown(page.getByRole('button', { name: 'Show more' })).first().click();
 
   await expect(shown(page.getByText('Note 12')).first()).toBeVisible();
-  await expect(shown(page.getByText('12 notes'))).toBeVisible();
+  // `exact` matters now. getByText matches a SUBSTRING, and the panel's own shut summary
+  // reads "12 notes on this workspace", so a loose match finds two elements and Playwright
+  // refuses. The same trap as "Show password" inside "Password", written up on 2026-12-15.
+  await expect(shown(page.getByText('12 notes', { exact: true }))).toBeVisible();
   // Everything is drawn, so there is nothing more to ask for.
   await expect(shown(page.getByRole('button', { name: 'Show more' }))).toBeHidden();
 
@@ -390,6 +410,7 @@ test("Data and privacy: a teammate's note is not offered a Delete button", async
   await signIn(page);
   await openSettings(page);
   await page.getByRole('link', { name: /^Data and privacy\./ }).click();
+  await openPanel(page, 'data-delete-note');
 
   await expect(shown(page.getByText('A call Priya made')).first()).toBeVisible();
   await expect(

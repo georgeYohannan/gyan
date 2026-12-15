@@ -80,11 +80,25 @@ beforeEach(() => {
   mockDeleteAccount.mockReset().mockResolvedValue({ ok: true });
 });
 
+
+/**
+ * Opens one of the folded-away panels.
+ *
+ * The four panels below the first fold shut on 2026-12-15, so that the shape of this screen
+ * can be seen without scrolling seven phone screens -- and so that the end of that scroll is
+ * not **Delete your account**, which cannot be undone. Everything these tests check is still
+ * exactly where it was; it just takes the press a person now takes.
+ */
+async function open(testID: string) {
+  await act(async () => fireEvent.press(await screen.findByTestId(testID)));
+}
+
 describe('deleting one note', () => {
   test('it names the note, lists what goes, and asks before anything happens', async () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete' })));
 
     expect(await screen.findByText('Monday planning call will be gone for good.')).toBeTruthy();
@@ -97,6 +111,7 @@ describe('deleting one note', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete' })));
     await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Delete this note' })));
 
@@ -108,6 +123,7 @@ describe('deleting one note', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     expect(await screen.findByText('Monday planning call')).toBeTruthy();
     const readsBefore = mockFindNotes.mock.calls.length;
 
@@ -125,6 +141,7 @@ describe('deleting one note', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete' })));
     await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Cancel' })));
     expect(mockDeleteNote).not.toHaveBeenCalled();
@@ -137,6 +154,7 @@ describe('deleting one note', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete' })));
     await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Delete this note' })));
     expect(await screen.findByText(/You can only delete a note you made/)).toBeTruthy();
@@ -147,6 +165,7 @@ describe('deleting one note', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     expect(await screen.findByText('Pasted text')).toBeTruthy();
   });
 
@@ -157,6 +176,7 @@ describe('deleting one note', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
 
     expect(await screen.findByText('Theirs')).toBeTruthy();
     expect(screen.getByText('Somebody else made this note, so you cannot delete it.')).toBeTruthy();
@@ -176,6 +196,7 @@ describe('the list is paged', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
 
     expect(await screen.findByText('433 notes, showing the 10 newest')).toBeTruthy();
     expect(mockFindNotes).toHaveBeenCalledWith(expect.anything(), { limit: 10 });
@@ -187,6 +208,7 @@ describe('the list is paged', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     expect(await screen.findByText('Note 10')).toBeTruthy();
 
     mockFindNotes.mockResolvedValueOnce(page(many(20, 11), 433));
@@ -206,6 +228,7 @@ describe('the list is paged', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Show more' })));
 
     for (const [, asked] of mockFindNotes.mock.calls) {
@@ -218,6 +241,7 @@ describe('the list is paged', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
 
     expect(await screen.findByText('3 notes')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
@@ -230,6 +254,7 @@ describe('the list is paged', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     expect(await screen.findByText('Note 1')).toBeTruthy();
 
     for (const title of ['Note 1', 'Note 2']) {
@@ -250,6 +275,7 @@ describe('the list is paged', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-note');
     expect(await screen.findByText('Note 1')).toBeTruthy();
 
     mockFindNotes.mockRejectedValueOnce(new Error('offline'));
@@ -267,6 +293,7 @@ describe('deleting the account', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-account');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete my account' })));
 
     const go = screen.getByRole('button', { name: 'Delete everything' });
@@ -286,6 +313,7 @@ describe('deleting the account', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-account');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete my account' })));
 
     expect(screen.getByText('•  Every note, recording and transcript')).toBeTruthy();
@@ -297,6 +325,7 @@ describe('deleting the account', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-account');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete my account' })));
     await act(async () => fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE'));
     await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Delete everything' })));
@@ -311,6 +340,7 @@ describe('deleting the account', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-account');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete my account' })));
     await act(async () => fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE'));
     await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Delete everything' })));
@@ -331,6 +361,7 @@ describe('deleting the account', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-account');
 
     expect(await screen.findByText(/There is 1 other person on your account/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
@@ -349,6 +380,7 @@ describe('deleting the account', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-account');
     expect(await screen.findByText(/The notes you made stay in Sam Carter's workspace/)).toBeTruthy();
   });
 
@@ -356,6 +388,7 @@ describe('deleting the account', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    await open('data-delete-account');
     await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Delete my account' })));
     await act(async () => fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE'));
     await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Cancel' })));
@@ -411,5 +444,85 @@ describe('the address a download is opened at', () => {
     ]) {
       expect(isOurDownload(bad)).toBe(false);
     }
+  });
+});
+
+/**
+ * The shape of the screen, which was the fault nothing had ever named.
+ *
+ * Data and privacy is five settings, a list of notes and an account deletion, one after
+ * another: about seven phone screens. Two things follow from that, and both are faults rather
+ * than untidiness. Nobody can tell what is on it without scrolling the whole thing -- and the
+ * end of that scroll, where a thumb naturally arrives, was **Delete your account**.
+ */
+describe('the screen can be seen in one look', () => {
+  test('the headings are all there, and nothing below the first is open', async () => {
+    await act(async () => {
+      render(<DataPrivacyScreen />);
+    });
+
+    // Every heading is on screen, so nothing has been hidden -- only folded.
+    for (const heading of [
+      'What recap emails carry',
+      'Download a copy of everything',
+      'Delete a note',
+      'Delete your account',
+    ]) {
+      expect(await screen.findByText(heading)).toBeTruthy();
+    }
+
+    // The first panel stays open: it is a setting with two words of answer, and folding it
+    // would cost a press to save nothing.
+    expect(screen.getByText('How long notes are kept')).toBeTruthy();
+
+    // And the things inside the folded ones are not drawn at all.
+    expect(screen.queryByRole('button', { name: 'Put my copy together' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+  });
+
+  test('THE ONE THAT CANNOT BE UNDONE IS NOT WHAT YOU LAND ON', async () => {
+    await act(async () => {
+      render(<DataPrivacyScreen />);
+    });
+    // Shut, and it takes a deliberate press to reach. It is not hidden -- the heading and
+    // the words "This cannot be undone" are readable without opening anything.
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+    expect(screen.getByText(/Everything you made goes\. This cannot be undone\./)).toBeTruthy();
+
+    await open('data-delete-account');
+    expect(await screen.findByRole('button', { name: 'Delete my account' })).toBeTruthy();
+  });
+
+  test('a folded panel still answers the question it is about', async () => {
+    // The point of folding rather than hiding. Somebody checking what recap emails carry, or
+    // how many notes there are, reads the answer without opening anything -- the way the
+    // Settings list's own rows already work.
+    await act(async () => {
+      render(<DataPrivacyScreen />);
+    });
+    expect(await screen.findByLabelText('What recap emails carry. The whole summary')).toBeTruthy();
+    expect(screen.getByLabelText(/^Delete a note\. \d+ notes? on this workspace$/)).toBeTruthy();
+  });
+
+  test('and it says out loud whether it is open or shut, on the web as well as a phone', async () => {
+    await act(async () => {
+      render(<DataPrivacyScreen />);
+    });
+    const panel = await screen.findByTestId('data-export');
+    expect(panel.props.accessibilityState).toMatchObject({ expanded: false });
+
+    await open('data-export');
+    expect(screen.getByTestId('data-export').props.accessibilityState).toMatchObject({ expanded: true });
+
+    // The web half cannot be read off the rendered tree: React Native's own Pressable folds
+    // an `aria-expanded` prop INTO accessibilityState and drops it, so the only place the two
+    // can be seen side by side is the source -- which is exactly how
+    // __tests__/accessibility-state-test.ts checks the same rule for checked and selected.
+    const source = require('fs').readFileSync(
+      require('path').join(__dirname, '..', 'src', 'components', 'ui', 'collapsible-panel.tsx'),
+      'utf8',
+    );
+    expect(source).toContain('accessibilityState={{ expanded: open }}');
+    expect(source).toContain('aria-expanded={open}');
   });
 });

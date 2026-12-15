@@ -9,6 +9,7 @@ import { Logo } from '@/components/ui/logo';
 import { PageHeader } from '@/components/ui/page-header';
 import { Pressable } from '@/components/ui/pressable';
 import { Screen } from '@/components/ui/screen';
+import { TextButton } from '@/components/ui/text-button';
 import { TextField } from '@/components/ui/text-field';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
@@ -16,6 +17,20 @@ import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 
 /** The shortest code Supabase will ever email. Its length is a dashboard setting, 6 to 10. */
 const MIN_CODE_LENGTH = 6;
+
+/**
+ * What is wrong with the pair of passwords, or nothing.
+ *
+ * One function so that pressing the button and typing into the boxes cannot disagree -- the
+ * same reason `auth-form.tsx` has `emailFault` and `passwordFault`. "Not the same" is only
+ * said once there is something in the second box: complaining that two passwords do not match
+ * while somebody is still typing the second one is true, useless and rude.
+ */
+function fault(password: string, again: string): string | undefined {
+  if (password.length < MIN_PASSWORD_LENGTH) return `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+  if (again !== '' && password !== again) return 'Those two passwords are not the same. Check them and try again.';
+  return undefined;
+}
 
 /**
  * Getting back in after forgetting a password.
@@ -78,12 +93,11 @@ export default function ForgotPasswordScreen() {
     setNotice(undefined);
 
     const codeProblem = code.length < MIN_CODE_LENGTH ? 'Type the code from your email.' : undefined;
+    // On the button, an empty second box IS a mismatch -- `fault` stays quiet about it while
+    // somebody is still typing, and here there is nothing left to wait for.
     const passwordProblem =
-      password.length < MIN_PASSWORD_LENGTH
-        ? `Use at least ${MIN_PASSWORD_LENGTH} characters.`
-        : password !== again
-          ? 'Those two passwords are not the same. Check them and try again.'
-          : undefined;
+      fault(password, again) ??
+      (password !== again ? 'Those two passwords are not the same. Check them and try again.' : undefined);
     setCodeError(codeProblem);
     setPasswordError(passwordProblem);
     if (codeProblem || passwordProblem) return;
@@ -109,16 +123,22 @@ export default function ForgotPasswordScreen() {
   return (
     <Screen
       testID="forgot-password-screen"
+      // The third screen made mostly of boxes to type into, and the third that is centred
+      // rather than anchored to the top -- which is the pair of facts that put the fields
+      // under an iPhone's keyboard. See the prop's own note.
+      keyboardAvoid
       // The same narrow, centred column as Log in and Sign up. This is a third door in the
       // same hallway, not a new building.
       style={{ maxWidth: 440, flexGrow: 1, justifyContent: 'center' }}>
+      {/* The same lockup as its two neighbours, at the same size. Somebody who has forgotten
+          their password is already unsure they are in the right place; a front door that is
+          almost but not quite the one next to it is the wrong thing to show them. */}
       <View style={{ gap: Spacing.two }}>
-        <Logo size={32} nameSize={24} withName />
+        <Logo size={40} nameSize={32} withName />
         <Body color="textSecondary">Records your conversations and writes them up.</Body>
       </View>
 
       <PageHeader
-        display
         title={asking ? 'Forgot your password?' : 'Check your email'}
         lead={
           asking
@@ -129,6 +149,17 @@ export default function ForgotPasswordScreen() {
       />
 
       <GlassPanel style={{ gap: Spacing.three, padding: Spacing.four }}>
+        {/* THE GOOD NEWS GOES FIRST. It used to sit between the last field and the button,
+            which is where an error belongs -- so "a code is on its way, check your email"
+            was shown in the one place on the screen reserved for what you just got wrong,
+            and it was the first thing anybody saw on arriving at this stage. It is news
+            about the stage, not a verdict on what was typed, so it goes at the top. */}
+        {notice ? (
+          <Body small color="success" accessibilityRole="alert">
+            {notice}
+          </Body>
+        ) : null}
+
         {asking ? (
           <TextField
             testID="forgot-email"
@@ -168,8 +199,12 @@ export default function ForgotPasswordScreen() {
               testID="forgot-password"
               label="New password"
               value={password}
-              onChangeText={setPassword}
-              secureTextEntry
+              onChangeText={(next) => {
+                setPassword(next);
+                if (passwordError) setPasswordError(fault(next, again));
+              }}
+              hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
+              revealable
               autoCapitalize="none"
               autoComplete="new-password"
               textContentType="newPassword"
@@ -178,17 +213,18 @@ export default function ForgotPasswordScreen() {
               testID="forgot-password-again"
               label="New password again"
               value={again}
-              onChangeText={setAgain}
+              onChangeText={(next) => {
+                setAgain(next);
+                if (passwordError) setPasswordError(fault(password, next));
+              }}
               error={passwordError}
-              secureTextEntry
+              revealable
               autoCapitalize="none"
               autoComplete="new-password"
               textContentType="newPassword"
+              returnKeyType="go"
               onSubmitEditing={() => void setNewPassword()}
             />
-            <Body small color="textSecondary">
-              At least {MIN_PASSWORD_LENGTH} characters.
-            </Body>
           </>
         )}
 
@@ -197,12 +233,6 @@ export default function ForgotPasswordScreen() {
             {formError}
           </Body>
         ) : null}
-        {notice ? (
-          <Body small color="success" accessibilityRole="alert">
-            {notice}
-          </Body>
-        ) : null}
-
         {asking ? (
           <Button testID="forgot-send" label="Send me a code" loading={busy} onPress={() => void send()} />
         ) : (
@@ -213,10 +243,13 @@ export default function ForgotPasswordScreen() {
               loading={busy}
               onPress={() => void setNewPassword()}
             />
-            <Button
+            {/* Words, not a second pill. Two full-width buttons stacked are two answers of
+                equal weight asking to be chosen between, and these are not equal: one is what
+                everybody is here to do and the other is for the minority whose email never
+                arrived. See `TextButton`. */}
+            <TextButton
               testID="forgot-resend"
               label="Send another code"
-              variant="secondary"
               disabled={busy}
               onPress={() => void send(true)}
             />
@@ -224,7 +257,10 @@ export default function ForgotPasswordScreen() {
         )}
       </GlassPanel>
 
-      <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+      {/* `alignItems: center` because "Use a different one" is 44 points tall for a thumb and
+          the words beside it are not, so without it the link sits a few points low and the two
+          halves of one sentence read as two lines. */}
+      <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap', alignItems: 'center' }}>
         {asking ? (
           <>
             <Body color="textSecondary">Remembered it?</Body>
