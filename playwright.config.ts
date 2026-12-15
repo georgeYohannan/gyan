@@ -25,14 +25,25 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  // ONE RETRY EVERYWHERE, not only on a build server, and it is the trace setting below that
+  // asks for it rather than flaky app code.
+  retries: 1,
   reporter: [['list']],
   // Keep traces and screenshots OUTSIDE the project. The app's builder (Metro) watches this
   // folder, and files appearing in it mid-run make it rebuild, which breaks the open pages.
   outputDir: path.join(os.tmpdir(), 'gyan-playwright'),
   use: {
     baseURL: `http://localhost:${PORT}`,
-    trace: 'retain-on-failure',
+    // 'on-first-retry', NOT 'retain-on-failure'. The difference is what happens on the ~500
+    // scripts that pass: retain-on-failure RECORDS a trace for every one of them and throws it
+    // away afterwards, and over an hour-long run this machine twice had Playwright fail to find
+    // a trace chunk it had just written -- `browserContext.close: ENOENT ... recording8.trace`
+    // -- which failed SIX tests whose own assertions had all passed, in a different six each
+    // time. The cause is in Playwright's artifact handling and is not understood here, so this
+    // is a mitigation and is written down as one: recording only on a retry means a passing run
+    // writes no traces at all, and anything that genuinely fails still gets one on its second
+    // attempt. A test that passes on retry is reported as flaky rather than quietly green.
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     colorScheme: 'dark',
   },
