@@ -7,6 +7,10 @@ describe('friendlyAuthError', () => {
     ['user_already_exists', /already has an account/],
     ['weak_password', /at least 12/],
     ['over_email_send_rate_limit', /Wait a few minutes/],
+    // Resetting a forgotten password. One sentence covers a wrong code and an expired one,
+    // because Supabase does not tell them apart reliably -- see the note in auth-errors.ts.
+    ['bad_reset_code', /ask for a new one/],
+    ['same_password', /password you already have/],
   ])('%s gives plain words', (code, pattern) => {
     expect(friendlyAuthError({ code })).toMatch(pattern);
   });

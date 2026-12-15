@@ -1586,7 +1586,7 @@ export const HELP: Record<string, HelpEntry> = {
     title: 'Sign up',
     sentences: [
       'Type your email. We use it to log you in and to send you a link to confirm it.',
-      'Pick a password with at least 8 characters. Only you should know it.',
+      'Pick a password with at least 12 characters. Only you should know it.',
       'Tap Sign up. We may email you a link. Open it, then come back and log in.',
       'No email after a few minutes? Look in your spam folder, check the spelling of your email, then try again.',
     ],
@@ -1609,19 +1609,56 @@ export const HELP: Record<string, HelpEntry> = {
     sentences: [
       'Type the email and password you signed up with.',
       'Tap Log in. You will land on your Home screen.',
-      'Forgot your password? A reset button is not ready yet. For now, ask the Gyan team to reset it for you.',
+      'Forgot your password? Tap the link under the Log in button. Gyan emails you a code to get back in.',
       'Did you never get the confirmation email? Check your spam folder. Then sign up again with the same email to get a new one.',
     ],
     images: [
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-390.png'),
-        alt: 'The Log in screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Welcome back is set large under it, then Log in to see your notes, then one panel holding an Email box, a Password box and a glowing blue Log in button. New to Gyan? Sign up sits below.',
+        alt: 'The Log in screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Welcome back is set large under it, then Log in to see your notes, then one panel holding an Email box, a Password box, a glowing blue Log in button and a pale blue Forgot your password? link under it. New to Gyan? Sign up sits below.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/login-1280.png'),
         alt: 'The same Log in screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
+      },
+    ],
+  },
+  forgotPassword: {
+    id: 'forgotPassword',
+    title: 'Forgot your password',
+    sentences: [
+      'Type the email you signed up with and tap Send me a code.',
+      'Gyan emails you a short code. Type it in, pick a new password, and type it twice.',
+      'That signs you in straight away. The old password stops working.',
+      'No email after a few minutes? Look in your spam folder, check the spelling, then tap Send another code.',
+    ],
+    lists: [
+      {
+        heading: 'If it will not work',
+        items: [
+          'The code only works once, and only for a while. Ask for a new one.',
+          'Gyan never says whether an email has an account. That is on purpose, so nobody can use this screen to find out who uses Gyan.',
+          'Too many tries in a row and Gyan asks you to wait a few minutes.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/forgot-password-390.png'),
+        alt: 'The Forgot your password screen on a phone. The Gyan mark and name sit at the top with the line Records your conversations and writes them up. Forgot your password? is set large under it, then Type your email and Gyan will send you a code, then one panel holding an Email box and a glowing blue Send me a code button. Remembered it? Log in sits below.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/forgot-password-code-390.png'),
+        alt: 'The same screen on a phone after the code has been sent, now headed Check your email, with Type the code, then pick a new password under it. The panel holds a box for the code from the email, a New password box, a New password again box, the line At least 12 characters, a green line saying a code is on its way, a glowing blue Set my new password button and a quiet Send another code button. Wrong email? Use a different one sits below.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/forgot-password-1280.png'),
+        alt: 'The same Forgot your password screen on a wide web window. The column keeps its narrow width and sits in the middle of the page rather than stretching across it.',
       },
     ],
   },

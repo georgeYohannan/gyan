@@ -10,6 +10,7 @@ import {
   CHAT_MESSAGES,
   DELETE_CHECK,
   FAKE_CALENDAR,
+  FAKE_RESET_CODE,
   gotoApp,
   installFakes,
   MIND_MAP_TREE,
@@ -403,6 +404,13 @@ for (const w of WIDTHS) {
     await shootScreen({ page, context }, `signup-${w.name}.png`, size, async (p) => {
       await gotoApp(p, '/sign-up');
       await expect(p.getByTestId('auth-screen-sign-up')).toBeVisible();
+    }, { signedIn: false });
+  });
+
+  test(`the Forgot your password screen at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen({ page, context }, `forgot-password-${w.name}.png`, size, async (p) => {
+      await gotoApp(p, '/forgot-password');
+      await expect(p.getByTestId('forgot-password-screen')).toBeVisible();
     }, { signedIn: false });
   });
 
@@ -1322,5 +1330,31 @@ test('an empty Upcoming meetings list at 390 pixels', async ({ page, context }) 
     { ...CAL_CONNECTED, calendarMeetings: [] },
     undefined,
     '/upcoming',
+  );
+});
+
+/**
+ * The second stage of forgetting a password: the code typed in, and the new password chosen.
+ *
+ * Phone only. It is the same narrow column at both widths, and the help panel already carries
+ * a wide shot of the first stage, so a second one here would be two pictures of one idea.
+ */
+test('setting a new password from an emailed code at 390 pixels', async ({ page, context }) => {
+  await shootScreen(
+    { page, context },
+    'forgot-password-code-390.png',
+    { width: 390, height: 1000 },
+    async (p) => {
+      await gotoApp(p, '/forgot-password');
+      await p.getByLabel('Email').fill('sam@example.com');
+      await p.getByRole('button', { name: 'Send me a code' }).click();
+      await expect(p.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+      // Filled in, because an empty picture of three empty boxes teaches nobody anything. The
+      // code is the fakes' own, and the password is obviously not a real one.
+      await p.getByLabel('The code from your email').fill(FAKE_RESET_CODE);
+      await p.getByLabel('New password', { exact: true }).fill('not-a-real-password');
+      await p.getByLabel('New password again').fill('not-a-real-password');
+    },
+    { signedIn: false },
   );
 });

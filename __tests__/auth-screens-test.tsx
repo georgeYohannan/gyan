@@ -94,6 +94,20 @@ describe('Log in screen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Log in' }));
     expect(await screen.findByText(/do not match/)).toBeTruthy();
   });
+
+  test('offers a way out to somebody who cannot remember their password', async () => {
+    await render(<LogInScreen />);
+    expect(screen.getByText('Forgot your password?')).toBeTruthy();
+  });
+});
+
+/**
+ * Sign up must NOT offer it. Somebody creating an account has no password to forget yet, so
+ * the link would be a door to nowhere.
+ */
+test('the sign up screen does not offer a password reset', async () => {
+  await render(<SignUpScreen />);
+  expect(screen.queryByText('Forgot your password?')).toBeNull();
 });
 
 /**

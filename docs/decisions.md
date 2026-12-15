@@ -778,3 +778,58 @@ twelve. Seats are the other countable thing in Gyan and this was the last screen
 - **"Forgot password?" and "Continue with Google" on the log-in screen.** Gyan has no password
   reset at all today, which is a real gap rather than a design one, and both are features rather
   than drawings. Raised with the founder on 2026-12-14.
+
+## 2026-12-15 — Forgetting a password
+
+- **An emailed CODE, not a link to tap.** The founder chose this on 2026-12-15 and it is the
+  decision the rest of the shape hangs off. A link means tapping it in a mail app, landing in a
+  browser, setting the password there, and then finding your way back to Gyan — on a phone that
+  is three places for somebody who is already locked out and already cross. A code keeps the
+  whole thing on one screen in the app they are standing in, and behaves identically on the web,
+  iPhone and Android with no deep links, no allowed-redirect list, and no parsing of addresses.
+  `detectSessionInUrl` stays off and the app still reads nothing out of a URL, which was the
+  point.
+  The price is one thing the founder has to do by hand: the Reset Password email in the Supabase
+  dashboard has to carry `{{ .Token }}`. Until it does, the email arrives with no code in it.
+  docs/testing/prompt-18.md has the exact text and says so plainly.
+
+- **The navigation gate is held shut for the length of the reset, and a failure signs the
+  person back out.** Supabase will not change a password without a session, so the code has to
+  buy one first. That session appears HALF WAY THROUGH: the root navigator watches it, and
+  would swap the logged-out screens for the app and unmount the screen before the second half
+  had run. `resettingPassword` in `src/lib/auth.tsx` holds the gate until the whole thing is
+  over.
+  The first version dropped that flag in a `finally`, which looked tidy and was wrong: on a
+  refused password the flag came down a tick after the session went up, and
+  `tests/01-login.spec.ts` caught somebody landing on the app's consent note having never seen
+  the error — believing their password had changed when it had not. A failure now signs them
+  out first and lowers the flag second, so a reset that did not work leaves them exactly where
+  they were.
+
+- **The screen will not say whether an email has an account.** Supabase answers the same way
+  either way on purpose, and sends nothing when there is no account. "No account with that
+  email" would hand anybody a way to ask Gyan, one address at a time, who its customers are. So
+  the sentence is "If that email has a Gyan account, a code is on its way", for every address,
+  and there is a browser test that proves an address with no account gets the same words as one
+  with. There is deliberately no "forgot which email I used" lookup either, for the same reason.
+
+- **The words never name a number of digits.** How long the code is, is a Supabase dashboard
+  setting (6 to 10). "The 6-digit code" would quietly become a lie the day somebody changes it,
+  so the label is "The code from your email" and the box accepts 6 to 10. A unit test holds the
+  wording to it.
+
+- **A wrong code and an expired code get one sentence between them.** Supabase does not tell
+  them apart reliably — a code that was never right can come back as `otp_expired` — so naming
+  one would sometimes be wrong. "That code did not work. Check it, or ask for a new one" is
+  true either way, and says what to do next regardless.
+
+- **A refused code is cleared, the typed passwords are kept.** A code that did not work is worth
+  nothing and re-reading it off the email is the next thing anybody does. Making somebody retype
+  a twelve-character password they have just chosen, twice, because of one mistyped digit, is a
+  punishment for the server's answer.
+
+- **The reset is written into the security record as a sign in, not as its own line.** `sign_in`
+  is one of only three actions the database lets the app itself write; the allow-list is in
+  `supabase/migrations/20261120100000_security_baseline.sql`. A separate `password_reset` line
+  would read better in Settings → Security and needs a migration to the action list, the
+  `AuditAction` union and `sentenceFor`. Worth doing, not worth smuggling into this change.
