@@ -14,7 +14,13 @@ import { getSupabase } from '@/lib/supabase';
  * It is NOT an error and must not be shown as one -- the whole point of telling it apart is
  * that a screen saying "something went wrong" to somebody who changed their mind is a lie.
  */
-export type AuthResult = { error?: string; needsConfirmation?: boolean; cancelled?: boolean };
+export type AuthResult = {
+  error?: string;
+  needsConfirmation?: boolean;
+  cancelled?: boolean;
+  /** Google on the web only: the page is navigating away, so the screen should hold still. */
+  leaving?: boolean;
+};
 
 type AuthValue = {
   session: Session | null;
@@ -113,7 +119,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
    */
   const signInWithGoogle = useCallback<AuthValue['signInWithGoogle']>(async () => {
     const result = await googleSignIn();
-    if (result.error || result.cancelled) return result;
+    if (result.error || result.cancelled || result.leaving) return result;
     void recordMyAction('sign_in');
     return {};
   }, []);

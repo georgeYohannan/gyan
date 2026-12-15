@@ -38,6 +38,8 @@ export function friendlyAuthError(error: { code?: string; message?: string; stat
     // owner reading "Something went wrong" has nothing to go and fix.
     case 'google_not_set_up':
       return 'Signing in with Google is not switched on yet. Use your email and password for now.';
+    case 'google_no_way_back':
+      return 'Gyan cannot work out where Google should send you back to. Use your email and password for now.';
     case 'google_no_session':
       return 'Google sent you back, but without a sign in. Try again, or use your email and password.';
     case 'no_password_on_this_account':

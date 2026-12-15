@@ -108,3 +108,29 @@ describe('/design page', () => {
     expect(screen.getAllByLabelText('Loading').length).toBeGreaterThan(0);
   });
 });
+
+/**
+ * Not a design piece, but it lives on the design page, so it is pinned here.
+ *
+ * The address Google comes back to has to be in Supabase's Redirect URLs list, and nothing in
+ * Gyan can check that it is. On 2026-12-15 it was wrong on both of the founder's phones and
+ * the only symptom was Safari saying it could not connect to a server. Printing it somewhere
+ * builders can read it is what turns that into something anybody can fix.
+ */
+describe('the design page prints where Google sends you back', () => {
+  test('the heading, the address, and what to do with it', async () => {
+    await render(<DesignScreen />);
+    expect(screen.getByText('Where Google sends you back')).toBeTruthy();
+    expect(screen.getByText(/Redirect URLs/)).toBeTruthy();
+    // In Jest there is no manifest, so the address cannot be worked out -- and the page says
+    // so rather than throwing, which is the case that used to take the whole screen down.
+    // More than one line on this panel mentions the scheme -- the address itself, and the
+    // sentence underneath about Expo Go. One of them being there is the point.
+    expect(screen.getAllByText(/gyan:\/\/|Gyan cannot work this out here\./).length).toBeGreaterThan(0);
+  });
+
+  test('it warns that Expo Go gives a moving address', async () => {
+    await render(<DesignScreen />);
+    expect(screen.getByText(/exp:\/\/ means this is Expo Go/)).toBeTruthy();
+  });
+});

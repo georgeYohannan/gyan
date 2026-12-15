@@ -6,9 +6,10 @@
  * either side of it: which address Gyan asks to be sent back to, what it does with what comes
  * back, and -- the one that matters most -- that closing the window is not treated as a fault.
  */
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 
-import { readReturn, signInWithGoogle } from '@/lib/google-sign-in';
+import { readReturn, redirectAddress, signInWithGoogle } from '@/lib/google-sign-in';
 
 const mockSignInWithOAuth = jest.fn();
 const mockSetSession = jest.fn();
@@ -188,5 +189,40 @@ describe('the sign in itself', () => {
     // On the web the thing being closed is a second copy of Gyan loading at the redirect
     // address, so it has to happen at import time or the popup never goes away.
     expect(WebBrowser.maybeCompleteAuthSession).toHaveBeenCalled();
+  });
+});
+
+/**
+ * The address Google comes back to, which is the single commonest way this breaks -- and the
+ * way it broke on both of the founder's phones on 2026-12-15.
+ */
+describe('the address Google comes back to', () => {
+  test('it can never throw, because a builders screen prints it', () => {
+    // `Linking.createURL` throws outright when it cannot reach the app manifest. Left to
+    // itself that is a crash on whatever screen asked for it.
+    // `import * as` and `jest.requireMock` hand back DIFFERENT objects, which is written up
+    // in docs/decisions.md from 2026-12-11. The code reads this one, so the test writes to it.
+    const spy = jest.spyOn(Linking, 'createURL').mockImplementation(() => {
+      throw new Error('expo-linking needs access to the expo-constants manifest');
+    });
+    try {
+      expect(redirectAddress()).toBe('');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('with nowhere to come back to, Google is never opened', async () => {
+    const spy = jest.spyOn(Linking, 'createURL').mockImplementation(() => {
+      throw new Error('no manifest');
+    });
+    try {
+      const result = await signInWithGoogle();
+      expect(result.error).toMatch(/cannot work out where Google should send you back/);
+      // Opening it could only ever end on a page that cannot load.
+      expect(openAuthSession).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

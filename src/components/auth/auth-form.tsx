@@ -142,7 +142,10 @@ export function AuthForm({
     setGoogleError(undefined);
     setGoogleBusy(true);
     const result = await signInWithGoogle();
-    setGoogleBusy(false);
+    // On the web the page is already on its way to Google, so the button stays busy. Letting
+    // it go back to normal would show somebody a ready button for the half second before
+    // their screen is replaced, which reads as a press that did nothing.
+    if (!result.leaving) setGoogleBusy(false);
     // `cancelled` is somebody closing Google's window, and it says nothing at all. Telling
     // them something went wrong when they changed their mind would simply be untrue.
     if (result.error) setGoogleError(result.error);

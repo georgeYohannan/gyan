@@ -11,7 +11,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { STATUSES, StatusBadge } from '@/components/ui/status-badge';
 import { TextButton } from '@/components/ui/text-button';
 import { TextField } from '@/components/ui/text-field';
-import { Spacing } from '@/constants/theme';
+import { Fonts, Spacing } from '@/constants/theme';
+import { redirectAddress } from '@/lib/google-sign-in';
 
 /** Builders only: shows every design piece in every state. Not a real app screen. */
 export default function DesignScreen() {
@@ -90,6 +91,28 @@ export default function DesignScreen() {
             <StatusBadge key={s} status={s} />
           ))}
         </View>
+      </GlassPanel>
+
+      {/* ------------------------------------------------------------------------------- */}
+      {/* NOT a design piece. It is here because this is the only screen builders open, and  */}
+      {/* because the thing it prints is invisible everywhere else and breaks Google sign in */}
+      {/* silently when it is wrong. See the long note on `redirectAddress`.                 */}
+      {/* ------------------------------------------------------------------------------- */}
+      <GlassPanel>
+        <Heading level={3}>Where Google sends you back</Heading>
+        <Body small color="textSecondary">
+          This exact address has to be in the Supabase dashboard, under Authentication, URL
+          Configuration, Redirect URLs. If it is not, signing in with Google works right up
+          until you grant access and then lands on a page that cannot load.
+        </Body>
+        <Body selectable style={{ fontFamily: Fonts.mono }}>
+          {redirectAddress() || 'Gyan cannot work this out here.'}
+        </Body>
+        <Body small color="textSecondary">
+          An address starting exp:// means this is Expo Go, and it is your laptop&apos;s address
+          on this network — it changes when the network does. A development build gets the
+          stable gyan:// instead.
+        </Body>
       </GlassPanel>
 
       <GlassPanel>

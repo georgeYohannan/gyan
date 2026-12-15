@@ -23,22 +23,37 @@
  */
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
 
 import { friendlyAuthError } from '@/lib/auth-errors';
 import { getSupabase } from '@/lib/supabase';
 
 /**
- * Closes the popup the web opens, and hands the address it ended on back to the tab that
- * opened it. A no-op on a phone.
+ * Closes the browser a phone opens over the app, once it has come back.
  *
- * It has to run as the app STARTS, because on the web the thing it closes is a second copy of
- * Gyan loading at the redirect address. `src/app/_layout.tsx` imports this module for that
- * reason alone.
+ * IT USED TO BE FOR THE WEB TOO, AND THE WEB NO LONGER OPENS ANYTHING. That is worth keeping
+ * written down, because the removed version is the obvious one to reach for again.
+ *
+ * `openAuthSessionAsync` on the web opens a POPUP, and the only way that popup ever closes is
+ * this function running inside it and finding that the address it landed on still matches the
+ * address it was sent to. It never did. The popup lands on `/#access_token=...`, a second copy
+ * of Gyan boots inside it, sees no session yet and sends the page on to the log in
+ * screen -- and `/log-in` is not `/`, so expo-web-browser refuses with "Current URL and original redirect URL
+ * do not match", leaves the window open, and the tab that opened it waits for a message that
+ * never comes. The founder saw exactly that: a second Gyan window sitting on the log in screen,
+ * and a sign in that went round for ever. See `signInWithGoogle` for what the web does instead.
  */
 WebBrowser.maybeCompleteAuthSession();
 
-/** What a Google sign in did. `cancelled` is somebody closing the window, which is not a fault. */
-export type GoogleResult = { error?: string; cancelled?: boolean };
+/**
+ * What a Google sign in did.
+ *
+ * `cancelled` is somebody closing the browser on a phone, which is not a fault and must not be
+ * shown as one. `leaving` is the web: the page is already navigating to Google, so the screen
+ * should keep its button looking busy rather than quietly going back to normal underneath
+ * somebody who is about to be taken somewhere else.
+ */
+export type GoogleResult = { error?: string; cancelled?: boolean; leaving?: boolean };
 
 /**
  * Pulls the tokens out of the address Google's round trip finished on.
@@ -110,13 +125,56 @@ async function googleIsSwitchedOn(): Promise<boolean> {
   }
 }
 
-/** The address the round trip comes back to. `gyan://` on a phone, this site on the web. */
+/**
+ * The address the round trip comes back to, and the single commonest way this breaks.
+ *
+ * IT MUST BE IN SUPABASE'S REDIRECT URLS LIST, and nothing in Gyan can check that it is.
+ * Worse, nothing FAILS at the point the mistake is made: Supabase passes an unknown address
+ * straight through to Google, lets somebody sign in, and only checks the list on the way back
+ * -- at which point it quietly ignores the address and sends them to the project's Site URL
+ * instead. The founder met it on both phones on 2026-12-15: Google worked, access was granted,
+ * and then Safari said "could not connect to the server" and Chrome said "site can't be
+ * reached". That is a localhost address being loaded BY THE PHONE, where nothing is listening.
+ *
+ * WHAT THE ADDRESS ACTUALLY IS depends on how the app is running, which is the trap:
+ *
+ *   - a development or store build -> `gyan://`, which is stable and the one to rely on
+ *   - **Expo Go** -> `exp://192.168.x.x:8081/--/`, which is the LAPTOP'S address on the local
+ *     network, so it changes with the network and sometimes with the day
+ *   - the web -> whatever the site is, `http://localhost:8081/` while developing
+ *
+ * Expo's own documentation says of this, in as many words: the behaviour in Expo Go "is
+ * neither stable nor predictable", and "if a stable URL is needed, for example in
+ * authorization callbacks, a build (or development build) of your application should be used".
+ * So Expo Go needs `exp://**` in the list to work at all, and a development build is the
+ * answer rather than a wildcard. `docs/testing/prompt-19.md` says both.
+ */
 export function redirectAddress(): string {
-  return Linking.createURL('/');
+  try {
+    return Linking.createURL('/');
+  } catch {
+    // `createURL` throws outright when it cannot reach the app manifest, which is a crash on
+    // whatever screen asked -- and one of the askers is the builders' page, which only exists
+    // to be read. An empty answer is treated as "not set up" by `signInWithGoogle` and printed
+    // as such on that page, rather than taking a screen down.
+    return '';
+  }
 }
 
 /**
- * Opens Google, waits, and signs the person in if they came back with tokens.
+ * Sends somebody to Google and signs them in with whatever comes back.
+ *
+ * THE TWO PLATFORMS DO DIFFERENT THINGS, and trying to make them do the same thing is what
+ * went wrong the first time.
+ *
+ * On the **web** the page itself goes to Google and comes back. There is no second window, so
+ * there is nothing to close, nothing to postMessage and nothing to go wrong between two copies
+ * of the app. Supabase reads the tokens out of the address on the way back in
+ * (`detectSessionInUrl` is true on the web) and this function's answer is never seen, because
+ * the page it was called from has gone.
+ *
+ * On a **phone** there is no address bar to come back in, so the system browser is opened over
+ * the app, closes itself, and hands back the address it ended on for `setSession` to use.
  *
  * Nothing here ever throws: a sign in screen that crashes is worse than one that says it
  * could not do it.
@@ -127,18 +185,26 @@ export async function signInWithGoogle(): Promise<GoogleResult> {
       return { error: friendlyAuthError({ code: 'google_not_set_up' }) };
     }
 
+    const onWeb = Platform.OS === 'web';
     const redirectTo = redirectAddress();
+    // Nowhere to come back to. Opening Google from here could only ever end on a page that
+    // cannot load, so it is not opened.
+    if (redirectTo === '') return { error: friendlyAuthError({ code: 'google_no_way_back' }) };
     const { data, error } = await getSupabase().auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo,
-        // Without this, the web would navigate the page away ITSELF and the browser would
-        // never be opened by us -- so the result we are waiting for would never arrive.
-        skipBrowserRedirect: true,
+        // On a phone we open the browser ourselves and need the address rather than a
+        // navigation. On the web, letting Supabase move the page IS the fix.
+        skipBrowserRedirect: !onWeb,
       },
     });
     if (error) return { error: friendlyAuthError(error) };
     if (!data?.url) return { error: friendlyAuthError({ code: 'google_not_set_up' }) };
+
+    // The page is on its way to Google. Nothing below this runs, and nothing it returned
+    // would be seen if it did.
+    if (onWeb) return { leaving: true };
 
     const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
     // 'cancel' is the X on a phone, 'dismiss' is the popup being closed on a computer.

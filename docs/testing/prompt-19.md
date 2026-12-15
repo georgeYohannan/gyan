@@ -77,19 +77,63 @@ opens no window — Gyan asks Supabase which ways in are switched on before it o
 
 ## Step 3 — let Supabase send people back to Gyan
 
-Supabase dashboard → **Authentication → URL Configuration → Redirect URLs**. Add these three:
+**This is the step that goes wrong, and it goes wrong late.** Read it twice.
+
+Supabase dashboard → **Authentication → URL Configuration → Redirect URLs**. Add these:
 
 | Address | What it is for |
 | --- | --- |
-| `gyan://**` | The iPhone and Android app |
+| `gyan://**` | The iPhone and Android app, built properly |
+| `exp://**` | The same app running in **Expo Go**, which is a different address — see below |
 | `https://gyan.expo.app/**` | The deployed web app |
 | `http://localhost:8081/**` | Your own computer while testing |
 
-**The second one has been outstanding since 11 December** for a different reason — brand-new
-sign-ups on the deployed web app — so this clears two things at once.
+### Why `exp://**` is on that list, and what happened without it
 
-If this list is wrong, the sign-in works right up to the last hop and then dumps somebody on a
-Supabase error page instead of in Gyan. It is the commonest way this goes wrong.
+On **15 December you hit this on both phones**: Google worked, you granted access, and then
+Safari said *"could not connect to the server"* and Chrome said *"site can't be reached"*.
+
+Nothing was broken in Gyan. What you were looking at was **Supabase giving up on the address
+and falling back to the project's Site URL** — a `localhost` address, which on a phone means
+*the phone itself*, where nothing is listening.
+
+It gives up late, and that is what makes it confusing:
+
+```
+  press the button   →  Google  →  you grant access  →  Supabase checks the address HERE
+                                                             │
+                                                   not on the list?
+                                                             │
+                                                   send them to the Site URL instead
+                                                   (a page that cannot load)
+```
+
+Supabase passes the address through to Google **without checking it**, so everything looks
+right until the moment it isn't.
+
+And the address is not what you would guess. It depends on how the app is running:
+
+| How you are running it | The address Google comes back to |
+| --- | --- |
+| A development or store build | `gyan://` — stable, the one to rely on |
+| **Expo Go** (`npx expo start --go`) | `exp://192.168.x.x:8081/--/` — **your laptop's address on your home network** |
+| The web | `http://localhost:8081/` while developing |
+
+So in Expo Go it is not `gyan://` at all, and it changes when your network does. `exp://**`
+covers every version of it.
+
+**You can always see the exact address this device will use.** With the builders' tools
+switched on, open **/design** in Gyan and look for *Where Google sends you back*. Whatever it
+prints has to be on the list above.
+
+> **For the phones, a development build is the real answer.** Expo's own documentation says the
+> Expo Go address "is neither stable nor predictable" and that "if a stable URL is needed, for
+> example in authorization callbacks, a build (or development build) of your application should
+> be used". You already need one of those for recording with the screen locked, and the same
+> build fixes this for good: the address becomes `gyan://` and stops moving.
+
+**The web address has been outstanding since 11 December** for a different reason — brand-new
+sign-ups on the deployed site — so this clears two things at once.
 
 ---
 
@@ -98,10 +142,13 @@ Supabase error page instead of in Gyan. It is the commonest way this goes wrong.
 Tick these off. The first two are the ones that matter.
 
 - [ ] **On your computer.** `npx expo start --web`, go to Log in, press **Continue with Google**.
-      A Google window opens, you pick your account, the window closes by itself, and you land on
-      Gyan's Home screen.
+      **The page itself goes to Google** — no second window opens — you pick your account, and
+      you come back to Gyan's Home screen. If a second Gyan window opens, something has gone
+      backwards; that was the 15 December bug and it is fixed.
 - [ ] **On your phone.** `npx expo start --go`, open Gyan, press **Continue with Google**. The
-      phone's own browser opens over the app, and closes again when you are done.
+      phone's own browser opens over the app, and closes again when you are done. If you get
+      *"could not connect to the server"* or *"site can't be reached"* after granting access,
+      `exp://**` is missing from step 3 — that is the only thing that causes it.
 - [ ] **With a Google account that has never used Gyan.** You should get a brand new Gyan account
       on the Free plan, with the recording notice shown once, exactly like an email sign-up —
       **and your name already filled in** on Settings → Profile, taken from Google.
