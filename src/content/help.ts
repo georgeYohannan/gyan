@@ -296,7 +296,7 @@ export const HELP: Record<string, HelpEntry> = {
     title: 'New note',
     sentences: [
       'Pick how you want to add your conversation.',
-      'Upload, Paste text and Record meeting work now. Meeting link works once it has been switched on for your account. Record is still coming.',
+      'Record, Upload, Paste text and Record meeting all work now. Meeting link works once it has been switched on for your account.',
       'Record meeting only works in Chrome or Edge on a computer. It is not shown on a phone.',
       'Your files are private. Only people on your account can see them.',
     ],
@@ -320,7 +320,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'The five ways in',
         items: [
-          'Record: the people in the room with you. Still coming.',
+          'Record: the people in the room with you, on this phone or computer.',
           'Record meeting: a call open in another tab of this browser. No bot joins it.',
           'Upload: a file you already have.',
           'Paste text: a transcript or your own notes. Never counts toward your monthly limit.',
@@ -336,12 +336,104 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-390.png'),
-        alt: 'The New note screen on a phone. Under the title, a heading asks How do you want to add it? with a line under it, then 5 choices. Record is dimmed with a Coming soon label and says it records the people in the room with you, on your phone. Record meeting says it records a call in this browser and that no bot joins. Upload, Paste text and Meeting link are ready to tap. Below them: a quiet line saying Meeting bot: not included on this plan, then Meetings used this month, 2 of 5, a meter of five blocks with two filled, the second one burnt orange, and the words Free plan.',
+        alt: 'The New note screen on a phone. Under the title, a heading asks How do you want to add it? with a line under it, then 5 choices, all of them ready to tap. Record comes first and says it records the people in the room with you, on this device. Record meeting says it records a call in this browser and that no bot joins. Then Upload, Paste text and Meeting link. Below them: a quiet line saying Meeting bot: not included on this plan, then Meetings used this month, 2 of 5, a meter of five blocks with two filled, the second one burnt orange, and the words Free plan.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/new-note-1280.png'),
-        alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 5 choices, a line saying Meeting bot: not included on this plan, and the same meter.',
+        alt: 'The same New note screen on a wide web window, with the navigation as a sidebar on the left, the same 5 choices with Record first, a line saying Meeting bot: not included on this plan, and the same meter.',
+      },
+    ],
+  },
+  record: {
+    id: 'record',
+    title: 'Record',
+    sentences: [
+      'Gyan records the people in the room with you, using this phone or computer\u2019s own microphone.',
+      'Tell everyone in the room before you start. Some US states need everyone to agree, not just you.',
+      'On a phone it keeps recording when you lock the screen or switch apps.',
+      'The recording is kept on your phone until Gyan has it, so a bad connection cannot lose it.',
+    ],
+    lists: [
+      {
+        heading: 'How to record',
+        items: [
+          'Tap New note, then Record.',
+          'The first time, read the four lines and tick the box. Gyan only asks once.',
+          'Give the note a title if you want one. You can change it later.',
+          'Tap Record. Tell the room, and put the phone where it can hear everybody.',
+          'Pause and Resume if you need a break. A pause does not count towards your length limit.',
+          'Tap Stop recording when you are done.',
+        ],
+      },
+      {
+        heading: 'How long can a recording be?',
+        items: [
+          'As long as your plan allows for one note. The Free plan allows 60 minutes, and the Record screen says your own number before you start.',
+          'Gyan warns you five minutes before the limit, then stops and writes up what it has.',
+          'A recording that reaches the limit is not a failure. You keep everything up to that point.',
+        ],
+      },
+      {
+        heading: 'Locking the screen',
+        items: [
+          'On a phone, recording carries on when the screen locks or you open another app.',
+          'Android shows a notice saying Recording audio, with a stop button. You cannot swipe it away while Gyan is recording, which is on purpose.',
+          'iPhone shows an orange dot at the top of the screen while the microphone is on.',
+          'In a browser, keep the tab open. Closing it stops the recording.',
+        ],
+      },
+      {
+        heading: 'If something interrupts it',
+        items: [
+          'A phone call stops the recording. Everything up to that point is safe and is written up.',
+          'If the connection drops while it is sending, Gyan keeps trying by itself.',
+          'If you close Gyan before it finishes sending, open Home and press Finish it. On a phone the whole recording is still there, so nothing is lost.',
+        ],
+      },
+      {
+        heading: 'Speaker names',
+        items: [
+          'Everybody arrives as Speaker 1, Speaker 2, and so on.',
+          'One microphone hears the whole room as one sound, so Gyan has to tell voices apart by ear.',
+          'Two people usually come out right. Three or more, or people talking over each other, often do not.',
+          'A meeting bot is better at this, because it hears each person separately.',
+        ],
+      },
+      {
+        heading: 'Where it works',
+        items: [
+          'The Gyan app on a phone. This is what it is for.',
+          'Chrome, Edge and Firefox on a computer.',
+          'Not Safari. Safari cannot make a recording Gyan can use.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-390.png'),
+        alt: 'The Record screen on a phone, before anything is recorded. A back link reading New note and a round question-mark button sit at the top. Under the heading Record, one line says Tell everyone in the room that you are recording, before you start. Below it an empty box labelled Title (optional), then a wide burnt-orange pill button reading Record, and under that one quiet line: Your plan allows up to 60 minutes in one note. Nothing else is on the screen.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-consent-390.png'),
+        alt: 'The confirmation Gyan asks for once, before a first recording, on a phone. Under a heading reading Before Gyan records the room are four paragraphs: that Gyan records everyone the microphone can hear and not only you; that some places require everyone\u2019s permission and Gyan does not know which law applies where you are sitting; that the recording and its transcript are kept on your Gyan account where teammates can read them and you can delete the note; and that I have the right to record this conversation, and I will tell the people in the room. Under them an empty tick box labelled I understand all four, and I confirm the last one, then a quiet line saying DRAFT wording: a lawyer has not checked these words yet, and under that, Tick the box above to start recording. There is no Record button anywhere on the screen.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-recording-390.png'),
+        alt: 'The Record screen on a phone while it is recording. A glass panel holds a small burnt-orange dot beside a large white 0:04, then a row labelled You and the room with sixteen small blocks of which ten are lit bright blue, and the word Heard in green at the right. Under it a quiet line reads Saved so far: 0:00 of 0:04. At the bottom of the panel, a burnt-orange Stop recording button and a quiet Pause button side by side.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-sending-390.png'),
+        alt: 'The Record screen on a phone after Stop, while it sends. A glass panel says The recording is on your phone. Gyan is sending it now, with a thin progress bar under it that is about a fifth filled in brand blue.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/record-1280.png'),
+        alt: 'The same Record screen on a wide web window, with the navigation as a sidebar on the left showing Home, Search, New note, Ask and Settings, and the account email and Log out at the bottom. The content sits in a column: the heading Record, the line telling you to tell everyone in the room, the Title box, a burnt-orange Record button that is only as wide as its own word rather than stretching across the window, and under it the quiet line saying the plan allows up to 60 minutes in one note.',
       },
     ],
   },
@@ -370,7 +462,7 @@ export const HELP: Record<string, HelpEntry> = {
         items: [
           'Chrome, Edge and other Chromium browsers on a computer.',
           'Not Safari and not Firefox. They will not give Gyan a tab\u2019s sound.',
-          'Not on a phone. A phone browser cannot capture another app\u2019s sound. Use Record for people in the room with you.',
+          'Not on a phone. A phone browser cannot capture another app\u2019s sound. Use Record for the people in the room with you.',
         ],
       },
       {

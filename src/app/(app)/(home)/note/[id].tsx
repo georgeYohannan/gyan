@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { HelpButton } from '@/components/help/help-button';
 import { BotLive } from '@/components/notes/bot-live';
@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { ActionMenu, type ActionItem as MenuItem } from '@/components/ui/action-menu';
+import { Pressable } from '@/components/ui/pressable';
 import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { BOT_LIVE_STATUSES, isWorking, StatusBadge } from '@/components/ui/status-badge';

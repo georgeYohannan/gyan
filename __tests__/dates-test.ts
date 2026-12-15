@@ -4,6 +4,7 @@ import {
   describeRange,
   formatMoment,
   formatNoteDate,
+  formatNoteTime,
   fromDayKey,
   monthGrid,
   PRESET_LABEL,
@@ -126,6 +127,15 @@ describe('showing a date or a moment', () => {
   test('a note date reads the way it always has', () => {
     expect(formatNoteDate(at(2026, 11, 15))).toBe('Nov 15, 2026');
     expect(formatNoteDate('nonsense')).toBe('');
+  });
+
+  test('a note under a day heading says the hour instead of repeating the date', () => {
+    expect(formatNoteTime(at(2026, 11, 15, 14, 30))).toBe('2:30 pm');
+    expect(formatNoteTime(at(2026, 11, 15, 9, 5))).toBe('9:05 am');
+    // Midnight is 12 am, not 0 am, and noon is 12 pm.
+    expect(formatNoteTime(at(2026, 11, 15, 0, 0))).toBe('12:00 am');
+    expect(formatNoteTime(at(2026, 11, 15, 12, 0))).toBe('12:00 pm');
+    expect(formatNoteTime('nonsense')).toBe('');
   });
 
   test('a moment in a recording is minutes and seconds, and hours only when there are some', () => {

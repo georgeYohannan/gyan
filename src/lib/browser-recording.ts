@@ -7,6 +7,13 @@
  * `src/lib/browser-capture.web.ts`, with a stub beside it for phones, which is the same shape
  * `audio-extract.ts` / `.web.ts` already uses.
  *
+ * IT NOW SERVES TWO KINDS OF RECORDING, NOT ONE (prompt 17). Recording the people in the room
+ * with you, on a phone's own microphone, goes through the same four doors: a note and a consent
+ * written together, a count of the pieces as they land, a finish, and a server-side join. Only
+ * `kind` differs. The things that are genuinely different about a phone -- the audio settings, the
+ * decibel arithmetic, its own words -- are in `src/lib/phone-recording.ts`, and the microphone
+ * itself is in `src/lib/mic-capture.ts` / `.web.ts`.
+ *
  * NOTHING IN HERE IS A LIMIT. How long a recording may be comes out of `plans.max_meeting_minutes`
  * and is handed back by the database when a recording starts. The monthly meeting count is checked
  * by the database before a second is recorded. There is no number in this file that a plan decides.
@@ -14,8 +21,66 @@
 import {
   BROWSER_CONSENT_VERSION,
   browserConsentFingerprint,
+  PHONE_CONSENT_VERSION,
+  phoneConsentFingerprint,
 } from '@/content/bot-consent';
+import { PHONE_FILE_NAME, PHONE_MIME, PHONE_PART_EXTENSION } from '@/lib/phone-recording';
+import { newId } from '@/lib/new-id';
 import { getSupabase } from '@/lib/supabase';
+
+/**
+ * Which kind of recording a row is. It is the note's `source` too, so there is one word for it
+ * rather than two that could disagree.
+ */
+export type RecordingKind = 'browser' | 'phone';
+
+/**
+ * What a recording is IN, decided by what the recorder actually produced.
+ *
+ * THE BUG THIS REPLACED, found by the founder on 2026-12-14 on the first real recording ever
+ * made. These two used to be chosen by the KIND of recording, and the kind is not the same
+ * question as the container. The Record screen records the room on a phone AND in a browser --
+ * one kind, because it asks for one confirmation and makes one sort of note -- but a phone
+ * writes MPEG-4 and a browser writes WebM, because a browser cannot produce an MPEG-4 that is
+ * safe to cut into pieces. So recording the room on a laptop uploaded `000000.webm` while the
+ * server, reading the note's source, went looking for `000000.m4a`, found nothing, and said
+ * "Gyan did not get any sound from that recording" over a recording that was sitting right
+ * there. Both halves of the same question now read the mime type the recorder itself reported,
+ * which the app sends at the start and the database has stored in `mime_type` all along.
+ *
+ * `supabase/functions/join-recording/settings.ts` holds the same table, because a server
+ * function cannot import from the app, and `__tests__/phone-recording-test.ts` fails if the two
+ * ever drift -- the same arrangement the consent wording uses.
+ */
+export type Container = {
+  /** What the joined recording is called. */
+  fileName: string;
+  /** What the pieces and the joined file are uploaded as. */
+  contentType: string;
+  /** What each piece is called: `000000` and this. */
+  partExtension: string;
+};
+
+export const CONTAINERS: Record<'webm' | 'mp4', Container> = {
+  webm: { fileName: 'meeting.webm', contentType: 'audio/webm', partExtension: '.webm' },
+  mp4: { fileName: PHONE_FILE_NAME, contentType: PHONE_MIME, partExtension: PHONE_PART_EXTENSION },
+};
+
+/**
+ * Which container a mime type means. Anything unrecognised is WebM, because that is what every
+ * browser produces and what every recording before prompt 17 was.
+ */
+export function containerFor(mime: string | undefined): Container {
+  return /^audio\/(mp4|m4a|x-m4a|aac)/i.test(mime ?? '') ? CONTAINERS.mp4 : CONTAINERS.webm;
+}
+
+export function partExtensionFor(mime: string | undefined): string {
+  return containerFor(mime).partExtension;
+}
+
+export function fileNameFor(mime: string | undefined): string {
+  return containerFor(mime).fileName;
+}
 
 /**
  * How loud counts as "something is arriving".
@@ -207,22 +272,43 @@ export function limitStopped(maxMinutes: number): string {
  * Padded to six digits so the pieces sort in the order they were made when the server lists them.
  * The server joins them in that order, and a recording is only as good as that order being right.
  */
-export function partPath(accountId: string, meetingId: string, index: number): string {
-  return `${accountId}/${meetingId}/parts/${String(index).padStart(6, '0')}.webm`;
+export function partPath(
+  accountId: string,
+  meetingId: string,
+  index: number,
+  ext: string = '.webm',
+): string {
+  return `${accountId}/${meetingId}/parts/${String(index).padStart(6, '0')}${ext}`;
 }
 
 /** Where the joined recording ends up. The server writes this, not the app. */
-export function recordingPath(accountId: string, meetingId: string): string {
-  return `${accountId}/${meetingId}/meeting.webm`;
+export function recordingPath(
+  accountId: string,
+  meetingId: string,
+  fileName: string = 'meeting.webm',
+): string {
+  return `${accountId}/${meetingId}/${fileName}`;
 }
 
-/** A note being recorded right now, or one left behind by a tab that closed. */
+/** A note being recorded right now, or one left behind by a tab or an app that closed. */
 export type Unfinished = {
   meetingId: string;
   title: string;
   partsUploaded: number;
   secondsRecorded: number;
   startedAt: string;
+  /**
+   * Which kind it is, because finishing one is not the same work as finishing the other: a
+   * browser recording's pieces are waiting in the browser's own storage, and a phone recording's
+   * are read out of the one file still sitting on the phone.
+   */
+  kind: RecordingKind;
+  /**
+   * What the recorder produced, which is NOT decided by `kind`: the Record screen makes a
+   * 'phone' recording in a browser too, and a browser writes WebM. Finishing one has to send
+   * its pieces under the extension they were made with, or the server will not find them.
+   */
+  mime: string;
 };
 
 /**
@@ -237,16 +323,28 @@ export async function startRecording(
   accountId: string,
   title: string,
   mimeType: string,
+  kind: RecordingKind = 'browser',
 ): Promise<{ meetingId: string; maxMinutes?: number }> {
   const meetingId = newId();
+  // Each kind sends its OWN consent version and its own fingerprint, which is the whole reason
+  // `bot-consent.ts` keeps a separate fingerprint function per set: a lawyer rewording the browser
+  // lines must not invalidate a confirmation somebody gave for recording a room.
+  const consent =
+    kind === 'phone'
+      ? { version: PHONE_CONSENT_VERSION, hash: phoneConsentFingerprint() }
+      : { version: BROWSER_CONSENT_VERSION, hash: browserConsentFingerprint() };
   const { data, error } = await getSupabase().rpc('start_browser_recording', {
     p_meeting_id: meetingId,
     p_account_id: accountId,
-    p_file_path: recordingPath(accountId, meetingId),
+    // Named after what the recorder PRODUCES, not after the kind of recording this is. The
+    // server works the same name out from the same mime type, and the two must agree or the
+    // joined file lands somewhere the transcript step never looks.
+    p_file_path: recordingPath(accountId, meetingId, fileNameFor(mimeType)),
     p_title: title,
-    p_consent_version: BROWSER_CONSENT_VERSION,
-    p_consent_hash: browserConsentFingerprint(),
+    p_consent_version: consent.version,
+    p_consent_hash: consent.hash,
     p_mime: mimeType,
+    p_kind: kind,
   });
   if (error) {
     const said = error.message ?? '';
@@ -321,7 +419,7 @@ export async function joinRecording(meetingId: string): Promise<{ ok: boolean; m
 export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
   const { data, error } = await getSupabase()
     .from('browser_recordings')
-    .select('meeting_id, parts_uploaded, seconds_recorded, created_at, meetings(title, status)')
+    .select('meeting_id, kind, mime_type, parts_uploaded, seconds_recorded, created_at, meetings(title, status)')
     .eq('account_id', accountId)
     .is('finished_at', null)
     .order('created_at', { ascending: false })
@@ -340,22 +438,37 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
         secondsRecorded: typeof r.seconds_recorded === 'number' ? r.seconds_recorded : 0,
         startedAt: typeof r.created_at === 'string' ? r.created_at : '',
         status: typeof note?.status === 'string' ? note.status : '',
+        // A row written before prompt 17 has no kind, and a missing one means browser -- the
+        // same default the column itself carries, so an old row reads the same either way.
+        kind: (r.kind === 'phone' ? 'phone' : 'browser') as RecordingKind,
+        // What it was actually recorded in. Missing reads as WebM, which every recording made
+        // before prompt 17 was.
+        mime: typeof r.mime_type === 'string' ? r.mime_type : '',
       };
     })
-    // Only the ones with something worth joining, and only the ones still at Recording. A row
-    // with no pieces is a recording that never got going, and offering to finish it would be
-    // offering somebody an empty note.
-    .filter((row) => row.meetingId !== '' && row.partsUploaded > 0 && row.status === 'recording')
+    // Only the ones with something worth joining, and only the ones still at Recording.
+    //
+    // "SOMETHING WORTH JOINING" MEANS DIFFERENT THINGS ON THE TWO MACHINES, and reading it the
+    // browser's way on a phone was a real hole. For a BROWSER recording, no pieces uploaded
+    // means the audio never left the tab, so offering to finish it would be offering somebody an
+    // empty note. For a PHONE recording it means the opposite: the whole file is still sitting
+    // on the device, untouched, because a phone does not upload until you press Stop. Somebody
+    // who recorded an hour with no signal had nothing uploaded by definition -- and was the one
+    // person who most needed this card.
+    .filter(
+      (row) =>
+        row.meetingId !== '' &&
+        row.status === 'recording' &&
+        (row.partsUploaded > 0 || row.kind === 'phone'),
+    )
     .map((row) => ({
       meetingId: row.meetingId,
       title: row.title,
       partsUploaded: row.partsUploaded,
       secondsRecorded: row.secondsRecorded,
       startedAt: row.startedAt,
+      kind: row.kind,
+      mime: row.mime,
     }));
 }
 
-/** A new note id. crypto.randomUUID is in every browser and on both phone platforms. */
-function newId(): string {
-  return globalThis.crypto.randomUUID();
-}

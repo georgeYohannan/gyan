@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Platform, Pressable, TextInput, View } from 'react-native';
+import { Platform, TextInput, View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
+import { Pressable } from '@/components/ui/pressable';
 import { Colors, FontFamily, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 
 type SearchFieldProps = {

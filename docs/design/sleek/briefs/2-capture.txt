@@ -1,0 +1,68 @@
+Design six phone screens for Gyan, an AI note-taker for meetings and conversations. These are the screens
+where a conversation gets INTO Gyan. They exist already; this is a fresh visual pass. Keep the family
+resemblance to the screens already in this project.
+
+Gyan: people record a conversation in the room, upload audio, video or text, or send a notetaker bot to
+Zoom, Google Meet, Teams, Webex or GoTo.
+
+1. NEW NOTE - "How do you want to add it?"
+Five ways to start: Record (this phone's own microphone, for a conversation in the room), Record meeting
+(capture a call playing in a browser tab), Upload (audio, video or a text file), Paste text, and Meeting
+link (send the notetaker to a call). These five are NOT equals - Record is the main one and should carry the
+most weight; the other four can be smaller. Each carries a title, one short line of explanation, and an icon.
+At the top, a panel showing meetings used this month out of the plan's limit.
+One of the five must be shown dimmed and unavailable with a short reason underneath - this really happens,
+on browsers that cannot record. Design that dimmed state so it reads as "not here, not now", never as broken.
+Below: a small "Title (optional)" field and a link to Upcoming meetings.
+
+2. RECORD - before it starts
+A consent panel headed "Before Gyan records the room" with four short lines of plain text and one tick box
+reading "I understand all four, and I confirm the last one". Under it, a line saying how long a recording may
+run on this plan. The start control is a large round button in burnt orange, clearly inactive until the box
+is ticked. This panel is a legal requirement, not decoration - it must look calm and readable, and must not
+feel like a dialog someone will dismiss without reading. No bottom tab bar on this screen: recording is a
+focused flow.
+
+3. RECORD - while recording
+A large running timer as the hero of the screen, how much time is left on the plan, a live level meter, and
+Pause and Stop recording. The level meter must be a ladder of discrete segments that light up with loudness,
+like the meter on a mixing desk - NOT a smooth progress bar, because it is a live reading that jumps several
+times a second and a bar reads as broken. At the bottom, a visible on-screen notice that anyone in the room
+can read, saying the conversation is being recorded and that it will be stopped if they would rather not be.
+No bottom tab bar.
+
+4. RECORD MEETING - capturing a call playing in a browser tab
+The person shares a browser tab and Gyan records the tab's sound AND their own microphone together. Show
+TWO level meters side by side, labelled for the two sources, because the commonest failure is a tab shared
+without its sound and the second commonest is a muted microphone - a person must be able to see which of the
+two is silent before they start. A consent panel like the one above, then the same big orange record button.
+
+5. MEETING LINK - send the notetaker to a call
+A field for a Zoom / Google Meet / Teams / Webex / GoTo link, with the platform recognised and named once a
+link is pasted. A consent panel headed "Before Gyan joins" with three short lines and a tick box. A clear
+statement that the notetaker appears in the participant list by name and announces itself in the meeting
+chat - nothing is recorded in secret. One main button: send the notetaker.
+
+6. UPCOMING MEETINGS
+Meetings from the person's calendar, each a row with the title, the time, the platform, and a switch for
+whether Gyan should join. A heading explaining that switching one on sends the notetaker automatically. Show
+one meeting already switched on and one that has been cancelled.
+
+THE LOOK, which is fixed and must not be reinterpreted
+- Phone first. Dark only; there is no light mode.
+- Background #0B1220. Panels #0F172A. Glass panels are white at 6% to 14% opacity with a 14% white border.
+- Brand blue #0066FF is for glows, button fills and borders ONLY. Never use #0066FF as text on the navy background - it fails contrast. Blue text and links are #99CBFF.
+- Headings are #FFFFFF in Schibsted Grotesk Bold. Body text is #E2E8F0 in IBM Plex Sans.
+- The record button and highlights are #C2410C, as a fill only, never as text.
+- Buttons are pills, 999px radius. Panels are about 16px radius.
+- The single main button on a screen carries a soft blue glow beneath it. Only one button per screen gets this.
+- Body text needs at least 4.5:1 contrast against what is behind it. Touch targets are at least 44 by 44 points.
+- Speaker names in a transcript are set small, letter-spaced and in capitals, with a hairline rule between lines, so a transcript reads like a script.
+
+THE BOTTOM TAB BAR, on every screen that has one
+Five tabs, in this order: Home, Search, New note, Ask, Settings. New note is the centre tab and is the
+prominent one. Use these five exactly - do not invent or rename tabs. Screens reached from a tab (a note,
+Settings sub-pages, the record flow) keep the tab bar unless the brief says otherwise.
+
+Quiet and confident, not promotional. This is a tool people open during and after real meetings, often in
+a hurry.

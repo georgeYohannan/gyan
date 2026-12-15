@@ -13,7 +13,7 @@ const ACCOUNT = '22222222-0000-4000-8000-000000000002';
 const NOTE = '33333333-0000-4000-8000-000000000003';
 const FOLDER = `${ACCOUNT}/${NOTE}/parts`;
 
-const named = (i: number) => `${String(i).padStart(6, '0')}.webm`;
+const named = (i: number, ext = '.webm') => `${String(i).padStart(6, '0')}${ext}`;
 
 /** A stand-in bucket and database that records every call and can be told to misbehave. */
 function fakeAdmin(options: {
@@ -23,7 +23,10 @@ function fakeAdmin(options: {
   uploadError?: boolean;
   readyError?: boolean;
   partBytes?: number;
+  /** What the pieces in this bucket are called. A phone recording's are .m4a. */
+  ext?: string;
 } = {}) {
+  const ext = options.ext ?? '.webm';
   const parts = options.parts ?? [0, 1, 2];
   const bytes = options.partBytes ?? 10;
   const uploaded: { path: string; size: number; contentType?: string }[] = [];
@@ -46,7 +49,7 @@ function fakeAdmin(options: {
           Promise.resolve(
             options.listError
               ? { data: null, error: { message: 'no' } }
-              : { data: parts.map((i) => ({ name: named(i) })), error: null },
+              : { data: parts.map((i) => ({ name: named(i, ext) })), error: null },
           ),
         download: (path: string) => {
           downloaded.push(path);
@@ -79,7 +82,11 @@ function fakeAdmin(options: {
   return { admin, uploaded, removed, rpcs, downloaded };
 }
 
-function deps(admin: ReturnType<typeof fakeAdmin>, started: string[] = []): JoinDeps {
+function deps(
+  admin: ReturnType<typeof fakeAdmin>,
+  started: string[] = [],
+  over: Partial<JoinDeps> = {},
+): JoinDeps {
   return {
     admin: admin.admin as unknown as JoinDeps['admin'],
     meetingId: NOTE,
@@ -89,11 +96,30 @@ function deps(admin: ReturnType<typeof fakeAdmin>, started: string[] = []): Join
     maxBytes: 50 * 1024 * 1024,
     fileName: 'meeting.webm',
     contentType: 'audio/webm',
+    partExtension: '.webm',
+    secondsPerPart: 5,
     recordedBy: '11111111-0000-4000-8000-000000000001',
     startTranscription: async (id) => {
       started.push(id);
     },
+    ...over,
   };
+}
+
+/** The same deps a phone recording arrives with. */
+function phoneDeps(
+  admin: ReturnType<typeof fakeAdmin>,
+  started: string[] = [],
+  over: Partial<JoinDeps> = {},
+): JoinDeps {
+  return deps(admin, started, {
+    maxParts: 32,
+    fileName: 'recording.m4a',
+    contentType: 'audio/mp4',
+    partExtension: '.m4a',
+    secondsPerPart: 512,
+    ...over,
+  });
 }
 
 describe('reading a piece’s number out of its name', () => {
@@ -268,5 +294,122 @@ describe('when something is wrong', () => {
       expect(result.message).not.toContain(NOTE);
       expect(result.message.toLowerCase()).not.toMatch(/webm|bucket|storage|rpc|boom|full/);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// A PHONE RECORDING (prompt 17).
+//
+// The same function, joining pieces that are two megabytes of one finished .m4a rather than five
+// seconds of a live stream. These are the three things that would go wrong if it were handed the
+// browser's settings: the pieces would not be recognised, the joined file would be called
+// meeting.webm, and the note would claim to be a handful of seconds long.
+// ---------------------------------------------------------------------------------------------
+describe('joining a phone recording', () => {
+  test('the pieces are read and written as one .m4a, in order', async () => {
+    const admin = fakeAdmin({ parts: [0, 1, 2], ext: '.m4a' });
+    const result = await runJoin(phoneDeps(admin, [], { knownSeconds: 754 }));
+
+    expect(result).toMatchObject({ ok: true, parts: 3 });
+    expect(admin.downloaded).toEqual([
+      `${FOLDER}/000000.m4a`,
+      `${FOLDER}/000001.m4a`,
+      `${FOLDER}/000002.m4a`,
+    ]);
+    expect(admin.uploaded).toHaveLength(1);
+    expect(admin.uploaded[0].path).toBe(`${ACCOUNT}/${NOTE}/recording.m4a`);
+    expect(admin.uploaded[0].contentType).toBe('audio/mp4');
+  });
+
+  /**
+   * THE BUG THIS TEST EXISTS FOR. A phone piece is two megabytes, not five seconds. Left on the
+   * browser's arithmetic, a twelve-and-a-half minute recording made of three pieces would have
+   * been written down as fifteen seconds long -- and every screen that shows a note's length,
+   * every plan-limit check counted from it, and the figure in the recap email would all have been
+   * wrong, with nothing anywhere throwing.
+   */
+  test('THE REAL LENGTH IS USED, not the number of pieces times five', async () => {
+    const admin = fakeAdmin({ parts: [0, 1, 2], ext: '.m4a' });
+    const result = await runJoin(phoneDeps(admin, [], { knownSeconds: 754 }));
+
+    expect(result).toMatchObject({ seconds: 754 });
+    const ready = admin.rpcs.find((r) => r.name === 'browser_recording_ready');
+    expect(ready?.args.p_seconds).toBe(754);
+    expect(ready?.args.p_seconds).not.toBe(15);
+  });
+
+  test('a length that was never counted falls back to the piece size, and reads long not short', async () => {
+    const admin = fakeAdmin({ parts: [0, 1], ext: '.m4a' });
+    const result = await runJoin(phoneDeps(admin, [], { knownSeconds: undefined }));
+    // Two pieces at the pessimistic 512 seconds each. Too long is recoverable; too short would
+    // quietly understate every note.
+    expect(result).toMatchObject({ seconds: 1024 });
+  });
+
+  test.each([0, -1, Number.NaN])('a nonsense length (%p) falls back rather than being saved', async (bad) => {
+    const admin = fakeAdmin({ parts: [0], ext: '.m4a' });
+    const result = await runJoin(phoneDeps(admin, [], { knownSeconds: bad as number }));
+    expect(result).toMatchObject({ ok: true, seconds: 512 });
+  });
+
+  test('a browser recording’s pieces are NOT joined as a phone recording', async () => {
+    // The pieces in the bucket are .webm; this call is set up for a phone. Nothing matches, so
+    // nothing is joined -- which is the right answer. Gluing them into recording.m4a would have
+    // produced a file that uploads, queues and transcribes to nonsense.
+    const admin = fakeAdmin({ parts: [0, 1, 2], ext: '.webm' });
+    const result = await runJoin(phoneDeps(admin));
+    expect(result).toMatchObject({ ok: false, reason: 'no_parts' });
+    expect(admin.uploaded).toHaveLength(0);
+  });
+
+  test('and a phone recording’s pieces are not joined as a browser one', async () => {
+    const admin = fakeAdmin({ parts: [0, 1, 2], ext: '.m4a' });
+    const result = await runJoin(deps(admin));
+    expect(result).toMatchObject({ ok: false, reason: 'no_parts' });
+    expect(admin.uploaded).toHaveLength(0);
+  });
+
+  test('the pieces are tidied up by their own names, after the note is queued', async () => {
+    const admin = fakeAdmin({ parts: [0, 1], ext: '.m4a' });
+    await runJoin(phoneDeps(admin, [], { knownSeconds: 300 }));
+    expect(admin.removed).toEqual([[`${FOLDER}/000000.m4a`, `${FOLDER}/000001.m4a`]]);
+  });
+
+  test('a phone recording starts the transcript, exactly like an upload', async () => {
+    const started: string[] = [];
+    const admin = fakeAdmin({ parts: [0], ext: '.m4a' });
+    await runJoin(phoneDeps(admin, started, { knownSeconds: 60 }));
+    expect(started).toEqual([NOTE]);
+  });
+});
+
+describe('reading a phone piece’s number out of its name', () => {
+  test.each([
+    ['000000.m4a', 0],
+    ['000007.m4a', 7],
+    ['000032.m4a', 32],
+  ])('%s is piece %p', (name, expected) => {
+    expect(partNumber(name, '.m4a')).toBe(expected);
+  });
+
+  test.each([
+    ['000007.webm'],
+    ['recording.m4a'],
+    ['7.m4a'],
+    ['000007Xm4a'],
+    ['../000007.m4a'],
+    ['000007.m4a.webm'],
+  ])('%s is not a phone piece', (name) => {
+    expect(partNumber(name, '.m4a')).toBeUndefined();
+  });
+
+  /**
+   * The dot in the extension is escaped before it becomes a pattern. Unescaped, `.` matches any
+   * character, so `000007Xm4a` would have been accepted as piece 7 -- which is exactly the kind
+   * of near-miss a hand-written list of test names does not contain.
+   */
+  test('the extension is matched literally, not as a pattern', () => {
+    expect(partNumber('000007Xwebm', '.webm')).toBeUndefined();
+    expect(partNumber('000007.webm', '.webm')).toBe(7);
   });
 });

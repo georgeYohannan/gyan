@@ -3,6 +3,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import HomeScreen from '@/app/(app)/(home)/index';
 import { HELP } from '@/content/help';
+import { formatNoteDate } from '@/lib/dates';
 
 /**
  * Draws a screen with a gesture root above it, the way the real app does.
@@ -106,14 +107,28 @@ describe('<HomeScreen />', () => {
     );
     expect(screen.queryByLabelText('Loading your notes')).toBeNull();
     expect(screen.getByText('Newest note')).toBeTruthy();
-    expect(screen.getByText('Ready')).toBeTruthy();
-    expect(screen.getByText('Queued')).toBeTruthy();
+    // By the badge's own name, not by its words: "Ready" is now ALSO a quick filter pill, so
+    // getByText('Ready') matches two unrelated things.
+    expect(screen.getByLabelText('Status: Ready')).toBeTruthy();
+    expect(screen.getByLabelText('Status: Queued')).toBeTruthy();
     // The date and the source are two facts, so they are two pieces of text. They used to be
     // one line joined by a middle dot, which docs/decisions.md names as a tell of generated
     // design -- see the 2026-11-18 entry.
     expect(screen.getAllByText('Nov 15, 2026').length).toBeGreaterThan(0);
     expect(screen.getByText('Upload')).toBeTruthy();
     expect(screen.queryByText(/Nov 15, 2026 ·/)).toBeNull();
+  });
+
+  test('a note made today says the hour, because the heading above it already says the day', async () => {
+    const today = new Date();
+    today.setHours(14, 30, 0, 0);
+    mockFindNotes.mockResolvedValue(page([hit({ created_at: today.toISOString() })]));
+    await render(<HomeScreen />);
+
+    expect(await screen.findByText('Today')).toBeTruthy();
+    expect(screen.getByText('2:30 pm')).toBeTruthy();
+    // The date would only repeat the heading.
+    expect(screen.queryByText(formatNoteDate(today))).toBeNull();
   });
 
   test('asks for only ten notes to begin with', async () => {
@@ -305,10 +320,48 @@ describe('<HomeScreen />', () => {
     });
 
     test('a filter can be taken off on its own, and the address is told', async () => {
+      // A source, not a status: a status the Ready pill can say draws no chip of its own, so
+      // the one below covers that way of taking a filter off.
+      mockParams = { source: 'upload' };
+      mockFindNotes.mockResolvedValue(page([hit({ source: 'upload' })]));
+      await render(<HomeScreen />);
+      await fireEvent.press(await screen.findByLabelText('Remove the Upload filter'));
+      expect(mockSetParams).toHaveBeenCalledWith(expect.objectContaining({ source: undefined }));
+    });
+
+    test('the four quick filters are offered, and each one asks the database for its own notes', async () => {
+      mockFindNotes.mockResolvedValue(page([hit()]));
+      await render(<HomeScreen />);
+      await screen.findByTestId('home-quick-all');
+
+      await fireEvent.press(screen.getByTestId('home-quick-needs'));
+      expect(mockSetParams).toHaveBeenCalledWith(expect.objectContaining({ open: '1' }));
+
+      await fireEvent.press(screen.getByTestId('home-quick-ready'));
+      expect(mockSetParams).toHaveBeenCalledWith(
+        // The one it replaces goes, rather than joining it: two answers to "what kind of note"
+        // is a filter nobody can read back.
+        expect.objectContaining({ status: 'Ready', open: undefined }),
+      );
+    });
+
+    test('Working stands for every working status at once, and draws one pill, not seven chips', async () => {
+      mockFindNotes.mockResolvedValue(page([hit()]));
+      await render(<HomeScreen />);
+      await fireEvent.press(await screen.findByTestId('home-quick-working'));
+
+      const asked = mockSetParams.mock.calls.at(-1)?.[0] as { status?: string };
+      expect(asked.status?.split(',')).toEqual(expect.arrayContaining(['Transcribing', 'Summarizing']));
+      expect(screen.queryByLabelText('Remove the Transcribing filter')).toBeNull();
+    });
+
+    test('the quick pill takes off the filter it stands for, instead of a chip repeating it', async () => {
       mockParams = { status: 'Ready' };
       mockFindNotes.mockResolvedValue(page([hit({ status: 'Ready' })]));
       await render(<HomeScreen />);
-      await fireEvent.press(await screen.findByLabelText('Remove the Ready filter'));
+      // Lit, and standing in for the chip, which is why no chip is drawn.
+      expect(screen.queryByLabelText('Remove the Ready filter')).toBeNull();
+      await fireEvent.press(await screen.findByTestId('home-quick-ready'));
       // Undefined rather than empty: that is what takes the key out of the address altogether,
       // so a link somebody keeps is "/?q=pricing" and not "/?q=pricing&status=&source=&open=".
       expect(mockSetParams).toHaveBeenCalledWith(expect.objectContaining({ status: undefined }));

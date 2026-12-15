@@ -92,3 +92,66 @@ describe('the builders-only plan switch', () => {
     expect(fn).toContain("raise exception 'not_a_test_plan'");
   });
 });
+
+/**
+ * THE SETTINGS THAT MAKE RECORDING SURVIVE THE SCREEN LOCKING (prompt 17).
+ *
+ * WHY THESE ARE WORTH A TEST, when they are four lines in app.json nobody is likely to touch.
+ * Because losing any of them is INVISIBLE. The app still builds, still installs, still records
+ * perfectly while you are looking at it -- and stops the instant the phone is locked, which is
+ * the one thing this feature exists to do and the one thing no test on this machine can check.
+ * Somebody would find out on a real phone, in a real meeting, after the meeting.
+ *
+ * It is the same argument as the icon test from 2026-12-07: a failure whose only symptom is on a
+ * device is exactly the failure to pin in a file.
+ *
+ * These read app.json rather than the config Expo resolves, because resolving it needs the
+ * plugin to run. That the plugin really turns these into `UIBackgroundModes: ['audio']` and the
+ * four Android permissions was checked with `npx expo config --type introspect`, which is also
+ * how the absence of FOREGROUND_SERVICE_MEDIA_PLAYBACK below was confirmed.
+ */
+describe('recording with the screen locked', () => {
+  const plugins = JSON.parse(read('app.json')).expo.plugins as unknown[];
+  const audio = plugins.find(
+    (p) => Array.isArray(p) && p[0] === 'expo-audio',
+  ) as [string, Record<string, unknown>] | undefined;
+
+  test('the expo-audio plugin is configured at all', () => {
+    expect(audio).toBeDefined();
+  });
+
+  test('background recording is ON, which is what survives the lock screen', () => {
+    expect(audio?.[1].enableBackgroundRecording).toBe(true);
+  });
+
+  /**
+   * It defaults to TRUE, so leaving it out is not the same as turning it off. On it would add a
+   * media-playback foreground service and its permission to Android, and the audio background
+   * mode to iOS, for something Gyan does not do -- it plays no audio at all. Both stores ask
+   * what each is for, and the only honest answer would be "nothing".
+   */
+  test('background PLAYBACK is explicitly off, because Gyan plays no audio', () => {
+    expect(audio?.[1].enableBackgroundPlayback).toBe(false);
+  });
+
+  test('the microphone explanation says what it is for and when it starts', () => {
+    const why = String(audio?.[1].microphonePermission ?? '');
+    // This is the sentence iOS shows in its own box, and it is the only chance Gyan gets to
+    // explain itself before somebody decides.
+    expect(why).toMatch(/microphone/i);
+    expect(why).toMatch(/transcript|summary/i);
+    expect(why).toMatch(/only ever starts when you press Record/i);
+    expect(why.length).toBeGreaterThan(60);
+    // Apple rejects a purpose string that is vague, and a developer-shaped one is worse than
+    // vague: it tells somebody about our code rather than about their recording.
+    expect(why.toLowerCase()).not.toMatch(/expo|api|sdk|module/);
+  });
+
+  test('expo-asset is installed, which expo-audio needs outside Expo Go', () => {
+    // expo-doctor: "Your app may crash outside of Expo Go without this dependency." Outside
+    // Expo Go is precisely where this feature lives.
+    const pkg = JSON.parse(read('package.json'));
+    expect(pkg.dependencies['expo-asset']).toBeDefined();
+    expect(pkg.dependencies['expo-audio']).toBeDefined();
+  });
+});

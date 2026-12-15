@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Text } from 'react-native';
 
+import { Pressable } from '@/components/ui/pressable';
 import { Colors, FontFamily, MinTouchTarget, Radius } from '@/constants/theme';
 import { getHelp } from '@/content/help';
 

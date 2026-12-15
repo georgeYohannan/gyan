@@ -1,6 +1,7 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
+import { Pressable } from '@/components/ui/pressable';
 import { ScriptText } from '@/components/ui/script-text';
 import { TickBox } from '@/components/ui/tick-box';
 import { DEFAULT_LANGUAGE } from '@/constants/languages';

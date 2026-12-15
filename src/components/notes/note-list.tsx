@@ -7,7 +7,9 @@ import { Spacing } from '@/constants/theme';
 import { dayBucket } from '@/lib/dates';
 import type { NoteHit } from '@/lib/notes-search';
 
-type Entry = { kind: 'heading'; label: string } | { kind: 'note'; note: NoteHit };
+type Entry =
+  | { kind: 'heading'; label: string }
+  | { kind: 'note'; note: NoteHit; bucket?: string };
 
 /**
  * Puts day headings in among the notes.
@@ -28,7 +30,7 @@ export function groupByDay(notes: NoteHit[], searching: boolean, now = new Date(
       out.push({ kind: 'heading', label: bucket });
       last = bucket;
     }
-    out.push({ kind: 'note', note });
+    out.push({ kind: 'note', note, bucket });
   }
   return out;
 }
@@ -99,6 +101,9 @@ export function NoteList({
           <NoteRow
             key={entry.note.id}
             note={entry.note}
+            // Only under Today and Yesterday, and never while searching -- which is exactly
+            // when `bucket` is set, because a searched list has no headings at all.
+            underDayHeading={entry.bucket === 'Today' || entry.bucket === 'Yesterday'}
             divider={!!next && next.kind === 'note'}
             selectable={selecting}
             selected={picked.includes(entry.note.id)}

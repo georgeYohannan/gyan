@@ -87,3 +87,56 @@ export async function recordAgreement(userId: string): Promise<void> {
     /* written on the device either way */
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// ONE-OFF CONFIRMATIONS THAT ARE REMEMBERED FOR THE PERSON, NOT FOR THE DEVICE (prompt 17)
+//
+// The sign-in note above is remembered on the device, because it is a notice and showing it
+// twice costs nothing. The phone-recording confirmation is a statement somebody makes about
+// their right to record, and the founder chose on 2026-12-11 that it is asked ONCE per person.
+// So the answer has to come from the database rather than from this phone: somebody who agreed
+// on their iPhone should not be asked again the first time they open Gyan on an Android.
+//
+// IT NEEDED NO NEW SQL. `consent_records` has had a "Read own consent records" policy since the
+// security baseline on 2026-11-20, granted to authenticated and limited to the person's own
+// rows, so an ordinary read already answers this safely. A security-definer function would have
+// been a second way to do something the database already does.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Has this person already agreed to this exact version, anywhere?
+ *
+ * ERRS TOWARDS ASKING. A read that fails -- no connection, a rule that changed -- comes back
+ * false, so the confirmation is shown again. Being asked twice is a small annoyance; recording
+ * without having asked is the thing this whole feature is built not to do.
+ */
+export async function hasAgreedTo(version: string): Promise<boolean> {
+  try {
+    const { data, error } = await getSupabase()
+      .from('consent_records')
+      .select('id')
+      .eq('consent_version', version)
+      .limit(1);
+    if (error || !Array.isArray(data)) return false;
+    return data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes down that this person agreed to this exact version.
+ *
+ * Unlike `recordAgreement` above, a failure here is NOT swallowed. That one is a notice, and
+ * being unable to reach the server must not stop somebody using the app. This one is the thing
+ * that makes recording allowed, so if it cannot be written down the recording does not start --
+ * otherwise the first recording somebody ever makes could be one with no record behind it.
+ */
+export async function agreeTo(version: string, hash: string): Promise<void> {
+  const { error } = await getSupabase().rpc('record_consent', {
+    p_version: version,
+    p_hash: hash,
+    p_platform: Platform.OS,
+  });
+  if (error) throw new Error('consent_not_saved');
+}

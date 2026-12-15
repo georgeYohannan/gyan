@@ -2555,3 +2555,265 @@ begin
 end $$;
 reset role;
 reset request.jwt.claim.sub;
+
+\echo '--- 24. recording the people in the room with you, on a phone (prompt 17) ---'
+-- WHY THIS SECTION EXISTS AT ALL, and why it goes all the way to Ready rather than stopping at
+-- Queued. On 2026-12-01 the founder found a browser recording stuck at Queued saying "waiting for
+-- its turn", which was true and would have stayed true for ever: claim_transcription branches on
+-- SOURCE, not status, and 'browser' was not on its list. The check written for that round ended
+-- at "the note is queued, exactly like an upload" and stopped there.
+--
+-- docs/decisions.md records the habit that came out of it: "when a feature adds a source, the
+-- test is not 'does it reach the pipeline' but 'does the pipeline finish it'." 'phone' is a new
+-- source. So this follows one all the way to Ready, proves it counts as exactly one meeting, and
+-- proves it can be transcribed again -- and reverting the one-line change in
+-- 20261211100000_phone_recording.sql makes it fail.
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  b_account uuid := (select id from public.accounts where owner_id = 'bbbbbbbb-0000-4000-8000-000000000002');
+  note uuid := '99999999-0000-4000-8000-00000000bb01';
+  good text;
+begin
+  good := a_account::text || '/' || note::text || '/recording.m4a';
+
+  -- A KIND NOBODY RECOGNISES IS REFUSED BY THE DATABASE, not merely absent from the screen.
+  begin
+    perform public.start_browser_recording(note, a_account, good, 'Kitchen table',
+      'p1', 'p1-hash', 'audio/mp4', 'telepathy');
+    raise notice 'FAIL: a recording of an unknown kind was allowed';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a recording of an unknown kind is refused';
+  end;
+
+  -- A PHONE RECORDING WITH NO CONSENT ON IT MUST NOT BE CREATABLE AT ALL.
+  begin
+    perform public.start_browser_recording(note, a_account, good, 'Kitchen table',
+      '', 'p1-hash', 'audio/mp4', 'phone');
+    raise notice 'FAIL: a phone recording with no consent was allowed';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a phone recording with no consent is refused';
+  end;
+
+  -- The 2026-11-21 path attack, aimed at the new kind. The joiner reads these paths with the
+  -- service key, which skips every storage rule, so this is the check that matters most here.
+  begin
+    perform public.start_browser_recording(note, a_account,
+      a_account::text || '/' || note::text || '/../../' || b_account::text || '/x/recording.m4a',
+      'Kitchen table', 'p1', 'p1-hash', 'audio/mp4', 'phone');
+    raise notice 'FAIL: a phone recording path could climb out of its folder';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a phone recording path cannot climb out of its folder';
+  end;
+
+  -- Somebody else's account is out of reach even with a well-formed path.
+  begin
+    perform public.start_browser_recording(note, b_account,
+      b_account::text || '/' || note::text || '/recording.m4a',
+      'Kitchen table', 'p1', 'p1-hash', 'audio/mp4', 'phone');
+    raise notice 'FAIL: a phone recording was started on another account';
+  exception when sqlstate 'P0001' then raise notice 'PASS: a phone recording cannot be started on another account';
+  end;
+
+  -- The real thing.
+  perform public.start_browser_recording(note, a_account, good, 'Kitchen table',
+    'p1', 'p1-58ca43c2-563', 'audio/mp4', 'phone');
+
+  -- THE KIND IS THE SOURCE. One word, not two that could disagree -- and the source is what the
+  -- whole pipeline below branches on.
+  if (select source from public.meetings where id = note) = 'phone'
+     and (select kind from public.browser_recordings where meeting_id = note) = 'phone' then
+    raise notice 'PASS: a phone recording is a note whose source is phone';
+  else
+    raise notice 'FAIL: a phone recording has source % and kind %',
+      (select source from public.meetings where id = note),
+      (select kind from public.browser_recordings where meeting_id = note);
+  end if;
+
+  if (select status from public.meetings where id = note) = 'recording' then
+    raise notice 'PASS: and it starts at Recording';
+  else
+    raise notice 'FAIL: a phone recording starts at %', (select status from public.meetings where id = note);
+  end if;
+
+  -- The pieces land and the recording finishes, exactly as a browser one does. These four doors
+  -- were deliberately not changed for this round: they key on the meeting id and do not read the
+  -- kind, and this is the check that says so rather than the comment claiming it.
+  perform public.record_recording_part(note, 1, 300);
+  perform public.record_recording_part(note, 6, 754);
+  if (select seconds_recorded from public.browser_recordings where meeting_id = note) = 754
+     and (select parts_uploaded from public.browser_recordings where meeting_id = note) = 6 then
+    raise notice 'PASS: a phone recording''s pieces are counted like any other';
+  else
+    raise notice 'FAIL: a phone recording''s pieces were not counted';
+  end if;
+
+  perform public.finish_browser_recording(note, 'stopped');
+  if (select status from public.meetings where id = note) = 'uploading' then
+    raise notice 'PASS: and finishing it moves the note to Uploading';
+  else
+    raise notice 'FAIL: finishing a phone recording left it at %',
+      (select status from public.meetings where id = note);
+  end if;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+-- The joiner's half, which only the server may do.
+set role service_role;
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  note uuid := '99999999-0000-4000-8000-00000000bb01';
+  before_count integer;
+  claimed record;
+begin
+  before_count := coalesce((select meetings_used from public.usage where account_id = a_account), 0);
+
+  perform public.browser_recording_ready(note,
+    a_account::text || '/' || note::text || '/recording.m4a', 754);
+  if (select status from public.meetings where id = note) = 'queued' then
+    raise notice 'PASS: a joined phone recording reaches Queued, exactly like an upload';
+  else
+    raise notice 'FAIL: a joined phone recording is at %', (select status from public.meetings where id = note);
+  end if;
+
+  -- ============================================================================
+  -- AND NOW THE QUESTION THE 2026-12-01 CHECK DID NOT ASK.
+  -- ============================================================================
+  begin
+    select * into claimed from public.claim_transcription(note, person);
+    if claimed.file_path like (a_account::text || '/' || note::text || '/%')
+       and claimed.account_id = a_account then
+      raise notice 'PASS: a phone recording can be transcribed like any other recording';
+    else
+      raise notice 'FAIL: the wrong file was handed to the transcriber (%)', claimed.file_path;
+    end if;
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: claim_transcription refuses a phone recording -- this is the 2026-12-01 bug again';
+    return;
+  end;
+
+  if (select status from public.meetings where id = note) = 'transcribing' then
+    raise notice 'PASS: and the note really moves on to Transcribing';
+  else
+    raise notice 'FAIL: the phone note did not move to Transcribing';
+  end if;
+
+  perform public.finish_transcription(note, 'en', 754, 0.07,
+    '[{"speaker":"Speaker 1","start_ms":0,"end_ms":2000,"text":"Hello from the room."}]'::jsonb);
+  if (select status from public.meetings where id = note) = 'summarizing' then
+    raise notice 'PASS: a phone transcript is accepted and the note moves on to Summarizing';
+  else
+    raise notice 'FAIL: finish_transcription did not accept a phone recording (status is %)',
+      (select status from public.meetings where id = note);
+  end if;
+
+  perform public.claim_summary(note, person);
+  perform public.finish_summary(
+    note, 'en', 'Kitchen table', 'An overview.',
+    '["A key point."]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 100, 0.02);
+  if (select status from public.meetings where id = note) = 'ready' then
+    raise notice 'PASS: a phone recording reaches Ready like any other note';
+  else
+    raise notice 'FAIL: a phone recording did not reach Ready (status is %)',
+      (select status from public.meetings where id = note);
+  end if;
+
+  -- EXACTLY ONE MEETING, the same as an upload and the same as a browser recording. Measured as
+  -- a difference rather than against 1, because earlier sections have already counted some.
+  if coalesce((select meetings_used from public.usage where account_id = a_account), 0) = before_count + 1 then
+    raise notice 'PASS: and it counts as exactly one meeting, the same as an upload';
+  else
+    raise notice 'FAIL: a phone recording counted % meetings instead of one',
+      coalesce((select meetings_used from public.usage where account_id = a_account), 0) - before_count;
+  end if;
+
+  -- The length that was counted while it was being recorded is the length the note ends up with.
+  if (select duration_seconds from public.meetings where id = note) = 754 then
+    raise notice 'PASS: and the note is as long as the recording really was';
+  else
+    raise notice 'FAIL: a 754 second recording became a % second note',
+      (select duration_seconds from public.meetings where id = note);
+  end if;
+
+  -- "Transcribe again as..." copies the same source rule and had the identical hole in it.
+  begin
+    perform public.retranscribe(note, person, 'Malayalam');
+    if (select spoken_language from public.meetings where id = note) = 'Malayalam'
+       and (select status from public.meetings where id = note) = 'transcribing' then
+      raise notice 'PASS: a phone recording can be transcribed again in a named language';
+    else
+      raise notice 'FAIL: retranscribe did not set the language it was asked for';
+    end if;
+  exception when sqlstate 'P0001' then
+    raise notice 'FAIL: retranscribe refuses a phone recording';
+  end;
+end $$;
+reset role;
+
+-- Another account cannot reach any of it.
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+declare
+  note uuid := '99999999-0000-4000-8000-00000000bb01';
+begin
+  if (select count(*) from public.browser_recordings where meeting_id = note) = 0 then
+    raise notice 'PASS: another account cannot see that a phone recording exists';
+  else
+    raise notice 'FAIL: another account can read a phone recording''s row';
+  end if;
+
+  if (select count(*) from public.meetings where id = note) = 0 then
+    raise notice 'PASS: and cannot see the note either';
+  else
+    raise notice 'FAIL: another account can read a phone recording''s note';
+  end if;
+
+  begin
+    perform public.finish_browser_recording(note, 'stopped');
+    raise notice 'FAIL: another account could finish somebody else''s recording';
+  exception when others then
+    raise notice 'PASS: another account cannot finish somebody else''s recording';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+-- The confirmation is remembered for the PERSON, and only they can read it. This is what makes
+-- "asked once" safe: the screen decides whether to ask by reading this table.
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+begin
+  perform public.record_consent('p1', 'p1-58ca43c2-563', 'ios');
+  if (select count(*) from public.consent_records where consent_version = 'p1') = 1 then
+    raise notice 'PASS: a phone-recording confirmation is written down against the person';
+  else
+    raise notice 'FAIL: a phone-recording confirmation was not written down';
+  end if;
+
+  -- Agreeing twice changes nothing, so opening the screen again cannot pile up rows.
+  perform public.record_consent('p1', 'p1-58ca43c2-563', 'android');
+  if (select count(*) from public.consent_records where consent_version = 'p1') = 1 then
+    raise notice 'PASS: and confirming the same wording twice changes nothing';
+  else
+    raise notice 'FAIL: confirming twice wrote a second row';
+  end if;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+begin
+  if (select count(*) from public.consent_records where consent_version = 'p1') = 0 then
+    raise notice 'PASS: nobody can read anybody else''s confirmation';
+  else
+    raise notice 'FAIL: another person can read somebody else''s confirmation';
+  end if;
+end $$;
+reset role;
+reset request.jwt.claim.sub;

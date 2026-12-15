@@ -23,6 +23,7 @@ import {
   readPlatforms,
   type MeetingPlatform,
 } from '@/lib/meeting-links';
+import { newId } from '@/lib/new-id';
 import { getSupabase } from '@/lib/supabase';
 
 export type { LinkReading, MeetingPlatform } from '@/lib/meeting-links';
@@ -325,15 +326,3 @@ async function messageFrom(response: Response | undefined): Promise<string | und
   }
 }
 
-/** A new note id. The same shape the database makes, so nothing has to be told the difference. */
-function newId(): string {
-  const c = globalThis.crypto;
-  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
-  // Older web views have getRandomValues but not randomUUID.
-  const bytes = new Uint8Array(16);
-  c.getRandomValues(bytes);
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}

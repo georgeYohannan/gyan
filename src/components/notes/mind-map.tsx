@@ -18,13 +18,14 @@
  * (docs/decisions.md 2026-11-21). Views also give touch targets and screen-reader labels free.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
+import { Pressable } from '@/components/ui/pressable';
 import { ScriptText } from '@/components/ui/script-text';
 import { SlidePanel } from '@/components/ui/slide-panel';
 import { Colors, MinTouchTarget, Radius, Spacing, Type, WideBreakpoint } from '@/constants/theme';

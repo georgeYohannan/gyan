@@ -16,12 +16,11 @@ import {
 import { isPathInsideAccount } from '../_shared/paths.ts';
 import { runJoin } from './pipeline.ts';
 import {
-  BROWSER_CONSENT_HASH,
-  BROWSER_CONSENT_VERSION,
+  CONTAINERS,
+  containerFor,
+  isRecordingKind,
+  KINDS,
   MAX_JOINED_BYTES,
-  MAX_PARTS,
-  RECORDING_CONTENT_TYPE,
-  RECORDING_FILE_NAME,
 } from './settings.ts';
 
 declare const Deno: { env: { get(name: string): string | undefined }; serve(handler: (req: Request) => Response | Promise<Response>): void };
@@ -71,7 +70,10 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (!visible) return reply({ error: 'not_allowed' }, 403);
   const note = visible as { account_id: string; source: string; status: string; created_by: string | null };
-  if (note.source !== 'browser') return reply({ error: 'not_allowed' }, 403);
+  // CHANGED (prompt 17): a phone recording is joined by this same function. Still a hard gate --
+  // an upload, a bot note or pasted text has no pieces to join and must not be able to ask.
+  if (!isRecordingKind(note.source)) return reply({ error: 'not_allowed' }, 403);
+  const kind = KINDS[note.source];
 
   const admin = createClient(url, secretKey, { auth: { persistSession: false } });
 
@@ -91,16 +93,25 @@ Deno.serve(async (req) => {
   // wording never becomes a note.
   const { data: recordingRow } = await admin
     .from('browser_recordings')
-    .select('consent_version, consent_text_hash, recorded_by')
+    .select('consent_version, consent_text_hash, recorded_by, seconds_recorded, mime_type')
     .eq('meeting_id', meetingId)
     .maybeSingle();
   const recording = recordingRow as
-    | { consent_version?: string; consent_text_hash?: string; recorded_by?: string | null }
+    | {
+        consent_version?: string;
+        consent_text_hash?: string;
+        recorded_by?: string | null;
+        seconds_recorded?: number | null;
+        mime_type?: string | null;
+      }
     | null;
   if (!recording) return reply({ error: 'not_allowed' }, 403);
+  // Compared against THIS KIND's wording. A phone confirmation is a different statement from a
+  // browser one, so they get separate versions and separate fingerprints -- and checking one
+  // against the other would refuse every recording of the other kind.
   if (
-    recording.consent_version !== BROWSER_CONSENT_VERSION ||
-    recording.consent_text_hash !== BROWSER_CONSENT_HASH
+    recording.consent_version !== kind.consentVersion ||
+    recording.consent_text_hash !== kind.consentHash
   ) {
     return reply(
       {
@@ -114,7 +125,11 @@ Deno.serve(async (req) => {
 
   // The same path check the transcript and summary steps do, for the same reason: everything
   // below reads with the service key, which skips every storage rule.
-  if (!isPathInsideAccount(`${note.account_id}/${meetingId}/${RECORDING_FILE_NAME}`, note.account_id)) {
+  // WHAT IT WAS RECORDED IN, asked of the recording rather than guessed from its source. The
+  // Record screen makes a 'phone' recording in a browser too, and a browser writes WebM.
+  const container = containerFor(recording.mime_type);
+
+  if (!isPathInsideAccount(`${note.account_id}/${meetingId}/${container.fileName}`, note.account_id)) {
     return reply({ error: 'not_allowed' }, 403);
   }
 
@@ -123,10 +138,22 @@ Deno.serve(async (req) => {
     meetingId,
     accountId: note.account_id,
     bucket: BUCKET,
-    maxParts: MAX_PARTS,
+    maxParts: container.maxParts,
     maxBytes: MAX_JOINED_BYTES,
-    fileName: RECORDING_FILE_NAME,
-    contentType: RECORDING_CONTENT_TYPE,
+    fileName: container.fileName,
+    contentType: container.contentType,
+    partExtension: container.partExtension,
+    secondsPerPart: container.secondsPerPart,
+    // THE REAL LENGTH, for a phone. Its pieces are measured in bytes, so the piece arithmetic
+    // would be meaningless; the recording's own row already holds the seconds the app counted
+    // while it was being made. A browser leaves this off and the pieces say how long it is.
+    // Asked of the CONTAINER, for the same reason: an MPEG-4 piece is two megabytes and says
+    // nothing about time, so the length the app counted while recording is the only real
+    // figure. A WebM piece is five seconds of audio and the pieces can say it themselves.
+    knownSeconds:
+      container === CONTAINERS.mp4 && typeof recording.seconds_recorded === 'number'
+        ? recording.seconds_recorded
+        : undefined,
     recordedBy: recording.recorded_by ?? note.created_by ?? userId,
     // Chained the way the recap is chained off the summary: our own server calling our own
     // server, carrying the project's secret key, naming the person it is acting for.

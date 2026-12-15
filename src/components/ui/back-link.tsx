@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { HelpButton } from '@/components/help/help-button';
 import { Body } from '@/components/ui/body';
+import { Pressable } from '@/components/ui/pressable';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
 
 type BackLinkProps = {

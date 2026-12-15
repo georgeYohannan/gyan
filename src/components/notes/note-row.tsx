@@ -1,13 +1,14 @@
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 import { Body } from '@/components/ui/body';
 import { HighlightedText } from '@/components/ui/highlighted-text';
+import { Pressable } from '@/components/ui/pressable';
 import { isWorking, StatusBadge } from '@/components/ui/status-badge';
 import { TickBox } from '@/components/ui/tick-box';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
-import { formatMoment, formatNoteDate } from '@/lib/dates';
+import { formatMoment, formatNoteDate, formatNoteTime } from '@/lib/dates';
 import { noteTitle, SOURCE_LABEL, type NoteRow as Note } from '@/lib/notes';
 import { foundInSentence, plainSnippet, type MatchedIn } from '@/lib/notes-search';
 
@@ -41,6 +42,11 @@ export type NoteRowExtras = {
   snippetStartMs?: number;
   /** The transcript line the snippet came from, so the note opens at that moment. */
   snippetSegmentId?: string;
+  /**
+   * A day heading saying Today or Yesterday sits above this row, so the row says the hour
+   * instead of repeating the date. Set by `note-list.tsx`, which is the only thing that knows.
+   */
+  underDayHeading?: boolean;
   /** Draw the hairline that separates this row from the next. Off on the last one. */
   divider?: boolean;
   /** Open the two things you can do to this note: share it, or delete it. */
@@ -81,6 +87,7 @@ export function NoteRow({ note, ...extras }: { note: Note } & NoteRowExtras) {
     hasOpenActions,
     snippetStartMs,
     snippetSegmentId,
+    underDayHeading,
     divider = true,
     onMore,
     onShare,
@@ -89,7 +96,7 @@ export function NoteRow({ note, ...extras }: { note: Note } & NoteRowExtras) {
     onDelete,
   } = extras;
   const router = useRouter();
-  const date = formatNoteDate(note.created_at);
+  const date = underDayHeading ? formatNoteTime(note.created_at) : formatNoteDate(note.created_at);
   const found = foundInSentence(matchedIn);
 
   const ticked = !!(selectable && selected);

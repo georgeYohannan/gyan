@@ -1,6 +1,7 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
+import { Pressable } from '@/components/ui/pressable';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 
 type ToggleRowProps = {

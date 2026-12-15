@@ -1,0 +1,18 @@
+THE LOOK, which is fixed and must not be reinterpreted
+- Phone first. Dark only; there is no light mode.
+- Background #0B1220. Panels #0F172A. Glass panels are white at 6% to 14% opacity with a 14% white border.
+- Brand blue #0066FF is for glows, button fills and borders ONLY. Never use #0066FF as text on the navy background - it fails contrast. Blue text and links are #99CBFF.
+- Headings are #FFFFFF in Schibsted Grotesk Bold. Body text is #E2E8F0 in IBM Plex Sans.
+- The record button and highlights are #C2410C, as a fill only, never as text.
+- Buttons are pills, 999px radius. Panels are about 16px radius.
+- The single main button on a screen carries a soft blue glow beneath it. Only one button per screen gets this.
+- Body text needs at least 4.5:1 contrast against what is behind it. Touch targets are at least 44 by 44 points.
+- Speaker names in a transcript are set small, letter-spaced and in capitals, with a hairline rule between lines, so a transcript reads like a script.
+
+THE BOTTOM TAB BAR, on every screen that has one
+Five tabs, in this order: Home, Search, New note, Ask, Settings. New note is the centre tab and is the
+prominent one. Use these five exactly - do not invent or rename tabs. Screens reached from a tab (a note,
+Settings sub-pages, the record flow) keep the tab bar unless the brief says otherwise.
+
+Quiet and confident, not promotional. This is a tool people open during and after real meetings, often in
+a hurry.

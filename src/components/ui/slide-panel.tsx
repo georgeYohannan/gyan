@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { Pressable } from '@/components/ui/pressable';
 import { Colors, Radius, WideBreakpoint } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
 

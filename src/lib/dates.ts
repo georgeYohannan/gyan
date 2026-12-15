@@ -137,6 +137,20 @@ export function formatNoteDate(when: string | Date): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+/**
+ * "2:30 pm", for a row sitting under a heading that already says which day it was.
+ *
+ * Under "Today", a full date repeats the heading and tells nobody anything; the hour is the
+ * fact that is actually missing. Only `note-list.tsx` asks for this, and only for rows under
+ * Today and Yesterday, because every other heading is a month or a week and an hour under
+ * those would be the lie in the other direction.
+ */
+export function formatNoteTime(when: string | Date): string {
+  const at = typeof when === 'string' ? new Date(when) : when;
+  if (Number.isNaN(at.getTime())) return '';
+  return at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
+}
+
 /** "15 Nov", for places that are tight and already say the year elsewhere. */
 export function shortDate(when: string | Date): string {
   const date = typeof when === 'string' ? new Date(when) : when;

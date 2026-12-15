@@ -9,6 +9,7 @@ import { UsagePanel } from '@/components/notes/usage-panel';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
+import { NavRow } from '@/components/ui/nav-row';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { Section } from '@/components/ui/section';
@@ -16,6 +17,10 @@ import { TextField } from '@/components/ui/text-field';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { canExtractAudio, extractAudio, readDuration } from '@/lib/audio-extract';
 import { canRecordMeeting, unavailableReason } from '@/lib/browser-capture';
+import {
+  canRecord as canRecordRoom,
+  unavailableReason as roomUnavailableReason,
+} from '@/lib/mic-capture';
 import { getCalendar } from '@/lib/calendar';
 import { getBotSettings, getMeetingMinutesAllowed } from '@/lib/meeting-bot';
 import { getPlanAndUsage, type PlanAndUsage } from '@/lib/plans';
@@ -204,12 +209,26 @@ export default function NewNoteScreen() {
       {/* The four ways in come FIRST now. The meetings meter used to sit above them, which
           put a number nobody came here for between the title and the only thing to do. */}
       <Section title="How do you want to add it?">
+        {/* RECORD. Live since prompt 17, after twenty-five days of saying "Coming soon".
+            Always shown, because on a phone it always works and in a browser it is the right
+            thing to point somebody at -- Safari is the only place it cannot run, and there it
+            says which browser to use rather than disappearing, the same choice Record meeting
+            made for the same reason. */}
         <ChoiceCard
           testID="new-note-record"
           title="Record"
-          description="Record the people in the room with you, on your phone."
-          disabled
-          disabledLabel="Coming soon"
+          description="Record the people in the room with you, on this device."
+          disabled={!canRecordRoom || limitReached || !usage}
+          disabledLabel={
+            !canRecordRoom
+              ? roomUnavailableReason === 'browser'
+                ? 'Needs Chrome, Edge or Firefox'
+                : 'Not available here'
+              : limitReached
+                ? 'Limit reached'
+                : undefined
+          }
+          onPress={canRecordRoom && !limitReached ? () => router.push('/record') : undefined}
         />
         {/* RECORD MEETING. Hidden entirely on a phone, because no phone browser can capture the
             sound of another app -- showing a card that cannot ever work there would be worse
@@ -266,19 +285,28 @@ export default function NewNoteScreen() {
           disabledLabel={!botEnabled ? 'Coming soon' : undefined}
           onPress={botEnabled ? () => router.push('/meeting-link') : undefined}
         />
-        {/* Only once a calendar is connected (prompt 15). It is not dimmed when there is no
-            calendar, it is absent: a card that leads to an empty screen tells somebody to do
-            something and then does not help them do it. Connecting one is on Settings >
-            Integrations, which is where the explanation already lives. */}
-        {botEnabled && hasCalendar ? (
-          <ChoiceCard
-            testID="new-note-upcoming"
-            title="Upcoming meetings"
-            description="Choose which meetings in your calendar Gyan joins."
-            onPress={() => router.push('/upcoming')}
-          />
-        ) : null}
       </Section>
+
+      {/* NOT ONE OF THE FIVE WAYS IN, which is why it is no longer drawn as one.
+          `docs/product-spec.md` asks for five choices here and this screen drew six identical
+          cards, so the sixth borrowed the weight of a thing you can do right now. Upcoming
+          meetings does nothing to this note: it is where you say which meetings in the weeks
+          ahead Gyan should join. A door, so it is drawn as the door component the rest of the
+          app uses.
+
+          Only once a calendar is connected (prompt 15). It is not dimmed when there is no
+          calendar, it is absent: a row that leads to an empty screen tells somebody to do
+          something and then does not help them do it. Connecting one is on Settings >
+          Integrations, which is where the explanation already lives. */}
+      {botEnabled && hasCalendar ? (
+        <NavRow
+          testID="new-note-upcoming"
+          title="Upcoming meetings"
+          summary="Choose which meetings in your calendar Gyan joins."
+          href="/upcoming"
+          divider={false}
+        />
+      ) : null}
 
       {mode === 'upload' && !limitReached ? (
         <GlassPanel style={{ gap: Spacing.three }}>

@@ -9,6 +9,9 @@ const mockPush = jest.fn();
 const mockGetUsage = jest.fn();
 const mockSend = jest.fn();
 const mockPick = jest.fn();
+// Both off by default, which is what every test here but one expects: no bot, no calendar.
+const mockGetBotSettings = jest.fn();
+const mockGetCalendar = jest.fn();
 
 // `useLocalSearchParams` since prompt 15.5: ?mode=upload or ?mode=text opens one of the two
 // choices already chosen, which is how a failed bot note sends somebody here.
@@ -18,6 +21,14 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: (...a: unknown[]) => mockPick(...a) }));
 jest.mock('@/lib/audio-extract', () => ({ canExtractAudio: false, extractAudio: jest.fn() }));
+jest.mock('@/lib/meeting-bot', () => ({
+  ...jest.requireActual('@/lib/meeting-bot'),
+  getBotSettings: () => mockGetBotSettings(),
+}));
+jest.mock('@/lib/calendar', () => ({
+  ...jest.requireActual('@/lib/calendar'),
+  getCalendar: () => mockGetCalendar(),
+}));
 jest.mock('@/lib/notes', () => ({
   ...jest.requireActual('@/lib/notes'),
   getUsage: () => mockGetUsage(),
@@ -32,17 +43,73 @@ describe('<NewNoteScreen />', () => {
   beforeEach(() => {
     [mockReplace, mockPush, mockGetUsage, mockSend, mockPick].forEach((m) => m.mockReset());
     mockGetUsage.mockResolvedValue(usage(1, 5));
+    mockGetBotSettings.mockReset().mockResolvedValue({ enabled: false, platforms: [] });
+    mockGetCalendar.mockReset().mockResolvedValue(undefined);
     mockParams = {};
   });
 
-  test('shows the 4 choices. Record and Meeting link are off with a Coming soon label', async () => {
+  /**
+   * CHANGED IN PROMPT 17. This used to assert two "Coming soon" labels, Record being one of them.
+   * Record works now, so the thing worth holding down is the opposite: it is live, it is not
+   * labelled, and it goes to its own screen.
+   */
+  test('shows the 4 choices. Record is live now; Meeting link is still off', async () => {
     await render(<NewNoteScreen />);
     expect(await screen.findByText('Meetings used this month: 1 of 5')).toBeTruthy();
-    expect(screen.getAllByText('Coming soon')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Record, Coming soon' }).props.accessibilityState.disabled).toBe(true);
+    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Record' }).props.accessibilityState.disabled).toBe(false);
     expect(screen.getByRole('button', { name: 'Meeting link, Coming soon' }).props.accessibilityState.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Upload' }).props.accessibilityState.disabled).toBe(false);
     expect(screen.getByRole('button', { name: 'Paste text' }).props.accessibilityState.disabled).toBe(false);
+  });
+
+  /**
+   * Upcoming meetings is NOT one of the five ways in, and is no longer drawn as one.
+   * `docs/product-spec.md` asks for five choices here; a sixth identical card borrowed the
+   * weight of a thing you can do to this note, and it does nothing to this note at all.
+   */
+  test('Upcoming meetings is a door below the five, not a sixth way to add a note', async () => {
+    mockGetBotSettings.mockResolvedValue({ enabled: true, platforms: [] });
+    mockGetCalendar.mockResolvedValue({ id: 'cal-1' });
+    await render(<NewNoteScreen />);
+
+    const door = await screen.findByRole('link', {
+      name: 'Upcoming meetings. Choose which meetings in your calendar Gyan joins.',
+    });
+    expect(door).toBeTruthy();
+    // Not among the choices: those are buttons, and this one is a link to somewhere else.
+    expect(screen.queryByRole('button', { name: 'Upcoming meetings' })).toBeNull();
+
+    fireEvent.press(door);
+    expect(mockPush).toHaveBeenCalledWith('/upcoming');
+  });
+
+  test('without a calendar connected the door is absent, not dimmed', async () => {
+    mockGetBotSettings.mockResolvedValue({ enabled: true, platforms: [] });
+    await render(<NewNoteScreen />);
+    await screen.findByText('Meetings used this month: 1 of 5');
+    expect(screen.queryByText('Upcoming meetings')).toBeNull();
+  });
+
+  test('Record opens the Record screen', async () => {
+    await render(<NewNoteScreen />);
+    await screen.findByText('Meetings used this month: 1 of 5');
+    fireEvent.press(screen.getByRole('button', { name: 'Record' }));
+    expect(mockPush).toHaveBeenCalledWith('/record');
+  });
+
+  /**
+   * At the limit a recording is refused for the same reason an upload is: it counts as one
+   * meeting. Pasted text still works, because it never counts.
+   */
+  test('at the limit, Record is blocked too', async () => {
+    mockGetUsage.mockResolvedValue(usage(5, 5));
+    await render(<NewNoteScreen />);
+    await screen.findByText(/You have used all your meetings for this month/);
+    const card = screen.getByRole('button', { name: 'Record, Limit reached' });
+    expect(card.props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(card);
+    expect(mockPush).not.toHaveBeenCalledWith('/record');
   });
 
   test('at the limit, Upload is blocked with a friendly message but Paste text still works', async () => {
