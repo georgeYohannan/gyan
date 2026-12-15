@@ -9,6 +9,7 @@ import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ProgressBar } from '@/components/ui/progress-bar';
 import { TextField } from '@/components/ui/text-field';
 import { Colors, Spacing } from '@/constants/theme';
 import { looksLikeEmail } from '@/lib/auth-errors';
@@ -132,6 +133,13 @@ export default function TeamScreen() {
         <>
           <GlassPanel strong accessibilityLabel="Seats used">
             <Heading level={2}>{seatsSentence(team)}</Heading>
+            {/* THE SAME METER PLAN AND USAGE USES, and for the same reason it was put there:
+                a small allowance is something a person counts, so five seats drawn as five
+                blocks says "nearly full" before anybody reads the number. Seats are the other
+                countable thing in Gyan and this screen was the only one still saying it in
+                words alone. It is `ui/progress-bar.tsx`, already built, already tested, and it
+                turns itself into one filling bar if a plan ever sells more than twelve. */}
+            <ProgressBar used={team.seatsUsed} limit={team.seatsIncluded} label="seats" />
             <Body small color="textSecondary">
               A seat is taken by somebody on the account, and by an invite that is still waiting.
             </Body>
@@ -148,8 +156,12 @@ export default function TeamScreen() {
                 They get an email with a link. The link only works for the address you type here.
               </Body>
             )}
+            {/* The panel is already headed "Invite somebody" and the box already says
+                name@company.com, so a third label between the two is the same sentence a third
+                time. Hidden, not deleted: a screen reader still hears "Email address". */}
             <TextField
               label="Email address"
+              hideLabel
               value={email}
               onChangeText={(next) => {
                 setEmail(next);

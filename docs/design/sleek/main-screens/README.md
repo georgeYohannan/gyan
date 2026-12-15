@@ -29,3 +29,13 @@ Sleek draws web pages; Gyan is a phone app. Each screen is rebuilt by hand with 
    `record.png` and `meeting-link.png` into its own words, and they are NOT the app's. The real
    lines live in `src/content/bot-consent.ts` and are the ones that ship. Copy the layout from
    these drawings; keep the words from the code.
+
+## All twenty have now been read against the live screens
+
+Finished on 2026-12-14. Six screens changed; the rest were compared and left alone. What was
+taken, what was turned down, and why, is in `docs/decisions.md` under the entries dated
+2026-12-14. Two of the drawings' ideas are open questions for the founder rather than decisions:
+searching inside a transcript, and the fact that Gyan has no "forgot password" at all.
+
+These drawings are now a record of a comparison that has happened. A new one should be drawn
+against the app as it is, not against these.

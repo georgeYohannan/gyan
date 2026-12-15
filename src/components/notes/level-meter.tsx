@@ -97,16 +97,39 @@ export function LevelMeter({ label, level, heard, testID }: LevelMeterProps) {
  *
  * The time is the largest thing on the screen while recording, because it is the only number
  * anybody in a call glances at. Everything else on the screen stands down to let it be that.
+ *
+ * THE DOT IS FILLED ONLY WHILE SOUND IS REALLY BEING TAKEN IN. Orange on this screen means one
+ * thing -- recording is happening now -- and a filled orange dot over a paused recording says
+ * that when it is not true. It is the same overstatement the screen's notice was changed to stop
+ * making on 2026-12-14, in a smaller place: a red or orange dot is the one piece of recording
+ * vocabulary everybody already reads without being taught it, which is exactly why it must not
+ * lie. Paused draws the same circle hollow, in the quiet grey, so the shape stays put and only
+ * the claim goes away.
  */
-export function RecordingTime({ label, testID }: { label: string; testID?: string }) {
+export function RecordingTime({
+  label,
+  paused,
+  testID,
+}: {
+  label: string;
+  /** Hollows the dot out. A paused recording is not taking any sound in. */
+  paused?: boolean;
+  testID?: string;
+}) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
       <View
+        testID={testID ? `${testID}-dot` : undefined}
         style={{
           width: 12,
           height: 12,
           borderRadius: Radius.pill,
-          backgroundColor: Colors.record,
+          // Hollow, not merely a different colour, and not gone. Gone would move the time
+          // sideways every time somebody pauses; a grey disc still reads as a lit indicator at
+          // a glance. A ring reads as the off state of the thing beside it.
+          backgroundColor: paused ? 'transparent' : Colors.record,
+          borderWidth: paused ? 2 : 0,
+          borderColor: Colors.textSecondary,
         }}
       />
       {/* Heading, not a resized Body.

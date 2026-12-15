@@ -445,6 +445,37 @@ describe('<NoteDetailScreen /> the page itself', () => {
     await render(<NoteDetailScreen />);
     expect(await screen.findByRole('button', { name: 'Help' })).toBeTruthy();
   });
+
+  /**
+   * MORE IS NOT A FIFTH TAB. It shared the tab row until 2026-12-14, and on a 390 point phone
+   * four tabs and a pill do not fit on one line -- so it wrapped, and a lone pill sitting under
+   * a tab bar reads as another way of looking at the note. Nothing in that menu is: they are
+   * things done TO the note, so it lives with the back link and the help instead.
+   */
+  test('More is in the top row with the back link and the help, not in the tab row', async () => {
+    mockGetNote.mockResolvedValue(note());
+    await render(<NoteDetailScreen />);
+    await screen.findByTestId('note-more');
+
+    const header = screen.getByTestId('note-back').parent;
+    const idsUnder = (node: unknown): string[] => {
+      const n = node as { props?: { testID?: string }; children?: unknown[] } | null;
+      if (!n || typeof n !== 'object') return [];
+      const mine = n.props?.testID ? [n.props.testID] : [];
+      const kids = Array.isArray(n.children) ? n.children.flatMap(idsUnder) : [];
+      return [...mine, ...kids];
+    };
+    expect(idsUnder(header)).toContain('note-more');
+  });
+
+  test('and there is nothing on the tab row except the four tabs', async () => {
+    mockGetNote.mockResolvedValue(note());
+    await render(<NoteDetailScreen />);
+    const tab = await screen.findByTestId('note-tab-summary');
+    const row = tab.parent;
+    const labels = (row?.children ?? []).length;
+    expect(labels).toBe(4);
+  });
 });
 
 describe('help for the note screen', () => {

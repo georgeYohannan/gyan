@@ -26,7 +26,16 @@ export const ASK_SUGGESTED = [
 export const ASK_BLURB =
   'Ask one question and Gyan reads your notes to answer it. It answers only from what was said in them, and every answer says which note it came from.';
 
-export const ASK_PLACEHOLDER = 'Who is doing what this week?';
+/**
+ * THE PLACEHOLDER IS THE LABEL NOW, so it names the box rather than giving an example of what
+ * could go in it. It used to read "Who is doing what this week?", which worked while the words
+ * "Your question" sat above the box -- the label said what it was and the placeholder showed a
+ * shape of question. The label came off on 2026-12-14 to get the box and Send onto one line, and
+ * an example question with nothing above it is a box that does not say what it is. (It also no
+ * longer fitted: beside the Send button it was clipped mid-word.) The examples did not go
+ * anywhere; they are the pills above, which can be pressed.
+ */
+export const ASK_PLACEHOLDER = 'Ask across your notes';
 
 /** Saved sources come back as JSON, so make sure we always hand back a tidy list. */
 function asSources(value: unknown): ChatSource[] {

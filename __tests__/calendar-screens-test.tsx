@@ -412,6 +412,35 @@ describe('the Upcoming meetings list', () => {
     expect(screen.getByTestId('upcoming-cancel-event-1')).toBeTruthy();
   });
 
+  /**
+   * THE SWITCH KEEPS ITS On OR Off AND LOSES THE WORD "Record" ABOVE IT.
+   *
+   * On and Off are the state in words, and tests/18-calendar.spec.ts holds the whole app to
+   * that: colour must never be the only signal. "Record" was the redundant half -- the row has
+   * one switch, the screen is called Upcoming meetings, the sentence under it begins "Not
+   * recording", and a screen reader is told "Record this meeting" either way. Stacked above the
+   * switch it also cost enough width that the switch did not fit on the line beside the title
+   * on a 390 point phone, and wrapped underneath it.
+   */
+  test('the switch says On or Off, and does not also say what it is for', async () => {
+    mockListUpcoming.mockResolvedValue({
+      connection: connection(),
+      meetings: [meeting({ why: 'you have not turned this meeting on' })],
+    });
+    await draw(UpcomingScreen);
+
+    expect(screen.getByText('Off')).toBeTruthy();
+    expect(screen.queryByText('Record')).toBeNull();
+    // And the sentence underneath still says the thing the switch cannot.
+    expect(screen.getByText('Not recording: you have not turned this meeting on.')).toBeTruthy();
+
+    const toggle = screen.getByTestId('upcoming-toggle-event-1');
+    expect(toggle.props.accessibilityLabel).toBe('Record this meeting');
+    expect(toggle.props.accessibilityState.checked).toBe(false);
+    // The web half of that (`aria-checked`) is enforced across the whole of src/ by
+    // __tests__/accessibility-state-test.ts, which reads the source rather than the tree.
+  });
+
   test('a meeting already under way offers the note rather than a switch', async () => {
     mockListUpcoming.mockResolvedValue({
       connection: connection(),

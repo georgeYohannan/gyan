@@ -272,7 +272,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/ask-390.png'),
-        alt: 'The Ask screen on a phone, headed Ask with the line One question, answered from your notes. A question from You says "What did I promise to do?" and an answer from Gyan says that in Weekly team call you promised to ship the sign up screen on Friday, with a small round number 2, and that in Pricing chat you agreed to send the new numbers, with a small round number 5. The question box and a Send button are pinned along the bottom, above the navigation bar with Ask underlined in blue.',
+        alt: 'The Ask screen on a phone, headed Ask with the line One question, answered from your notes. The conversation fills the screen with nothing boxed around it. Your question sits in a grey bubble on the right reading "What did I promise to do?", and under it, as plain page text across the full width, Gyan answers that in Weekly team call you promised to ship the sign up screen on Friday, with a small round number 2, and that in Pricing chat you agreed to send the new numbers, with a small round number 5. A hairline runs across the screen above a question box reading Ask across your notes with a Send button beside it on the same line, above the navigation bar with Ask underlined in blue.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -821,7 +821,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-summary-390.png'),
-        alt: 'The Summary tab of a note on a phone. The title Weekly team call is set large with a green Ready label under it, then three underlined tabs — Summary, Transcript and Chat — and a More button. The summary opens with one large paragraph, then Key points, Decisions and Open questions as headings with a hairline under each, then Action items with 1 of 3 done, a thin orange meter, and three to-dos with tick boxes. One is ticked and crossed out. Copy and Regenerate sit at the bottom.',
+        alt: 'The Summary tab of a note on a phone. A back link reading Home sits top left, with a More button and a round question-mark button top right. The title Weekly team call is set large with a green Ready label under it, then four tabs on one line — Summary, Transcript, Mind map and Chat — with Summary underlined in blue. The summary opens with one large paragraph, then Key points, Decisions and Open questions as headings with a hairline under each, then Action items with 1 of 3 done, a thin orange meter, and three to-dos with tick boxes. One is ticked and crossed out. Copy and Regenerate sit at the bottom.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1013,7 +1013,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-chat-390.png'),
-        alt: 'The Chat tab of a note on a phone. The tabs read Summary, Transcript and Chat, with Chat underlined in blue. A question from You says "What were the decisions?" and an answer from Gyan says the sign up screen ships on Friday, with a small round number 3 at the end. The question box and a Send button are pinned along the bottom.',
+        alt: 'The Chat tab of a note on a phone. The tabs read Summary, Transcript, Mind map and Chat, with Chat underlined in blue, and a More button sits at the top of the screen beside the round question mark. Your question sits in a grey bubble on the right reading "What were the decisions?", and under it, as plain page text with no box around it, Gyan answers that the sign up screen ships on Friday, with a small round number 3 at the end. A question box reading Ask about this note and a Send button share one line along the bottom.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1239,7 +1239,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-profile-390.png'),
-        alt: 'The Profile page on a phone, with a name box, an email, the language, and two password boxes.',
+        alt: 'The Profile page on a phone. A panel headed Your name holds one box with no label above it, then panels for the email address, the language Gyan writes in, and the password, whose three boxes each keep their own label because they look alike.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1314,7 +1314,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-team-390.png'),
-        alt: 'The Team page on a phone, showing seats used, a box to invite somebody by email, and a list of made up people.',
+        alt: 'The Team page on a phone. A panel reads 3 of 5 seats with a meter of five blocks under it, three filled and the third of them burnt orange. Below, a panel headed Invite somebody has a box reading name@company.com with no label above it and a Send invite button, then a panel of invites waiting to be accepted, then the list of made up people on the account with their roles.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1447,7 +1447,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/upcoming-390.png'),
-        alt: 'The Upcoming meetings list on a phone, with three meetings and a Record switch on each.',
+        alt: 'The Upcoming meetings list on a phone. Each meeting is a panel giving when it is, its title, the platform and who is in it, with On or Off and a switch on the right-hand end of the same line. Under each one a plain sentence says what will happen, such as Not recording: you have not turned this meeting on.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

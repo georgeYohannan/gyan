@@ -633,7 +633,11 @@ export default function RecordScreen() {
               follows. On a phone this is the only thing anybody glances at mid-conversation, so
               it sits in the middle of the glass with nothing beside it to share the line with. */}
           <View style={wide ? undefined : { alignItems: 'center' }}>
-            <RecordingTime label={formatTime(elapsed * 1000)} testID="record-timer" />
+            <RecordingTime
+              label={formatTime(elapsed * 1000)}
+              paused={stage.paused}
+              testID="record-timer"
+            />
           </View>
 
           <LevelMeter

@@ -4,7 +4,6 @@ import { View } from 'react-native';
 import { ChatBody } from '@/components/notes/chat-body';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
-import { Colors, Radius } from '@/constants/theme';
 import { allNotesChat, ASK_BLURB, ASK_PLACEHOLDER, ASK_SUGGESTED } from '@/lib/ask';
 import type { ChatSource } from '@/lib/chat';
 
@@ -35,15 +34,13 @@ export default function AskScreen() {
     <Screen testID="ask-screen" scroll={false} style={{ flex: 1 }}>
       <PageHeader title="Ask" lead="One question, answered from your notes." helpId="ask" />
 
-      <View
-        style={{
-          flex: 1,
-          minHeight: 320,
-          borderWidth: 1,
-          borderColor: Colors.glassBorder,
-          borderRadius: Radius.panel,
-          overflow: 'hidden',
-        }}>
+      {/* NO BOX ROUND IT. The conversation IS this screen, and a bordered panel inside a page
+          turned the whole of Ask into a small window with the answer scrolling about inside it
+          -- on a phone, roughly a third of the screen. A box earns its border by separating one
+          thing from the things beside it; there is nothing beside this. The line above the
+          question box is kept, because that one divides two things that really are different.
+          Taken off on 2026-12-14, with the one round the note's Chat tab. */}
+      <View style={{ flex: 1, minHeight: 320 }}>
         <ChatBody
           testID="ask-chat"
           transport={allNotesChat}

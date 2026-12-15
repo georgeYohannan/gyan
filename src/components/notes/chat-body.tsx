@@ -277,17 +277,33 @@ export function ChatBody({ transport, blurb, suggestions, placeholder, active, o
               </View>
             ) : null}
 
-            <TextField
-              label="Your question"
-              placeholder={placeholder}
-              value={question}
-              onChangeText={setQuestion}
-              maxLength={MAX_QUESTION_LENGTH}
-              onSubmitEditing={() => send(question)}
-              returnKeyType="send"
-              editable={!pending}
-            />
-            <Button label="Send" loading={!!pending && !problem} disabled={question.trim() === ''} onPress={() => send(question)} />
+            {/* ONE LINE, NOT THREE. A label, a field and a full-width Send used to stack up
+                three rows deep at the bottom of a phone screen -- on the one screen where a
+                keyboard is about to take half of what is left. The label said "Your question"
+                over a box whose placeholder says "Ask about this note", which is the same
+                sentence twice; it is still there for a screen reader. Send keeps its word
+                rather than becoming an arrow, because this app is read by people who have
+                never used it before, and an arrow is a thing you have to already know. */}
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.two }}>
+              <TextField
+                label="Your question"
+                hideLabel
+                grow
+                placeholder={placeholder}
+                value={question}
+                onChangeText={setQuestion}
+                maxLength={MAX_QUESTION_LENGTH}
+                onSubmitEditing={() => send(question)}
+                returnKeyType="send"
+                editable={!pending}
+              />
+              <Button
+                label="Send"
+                loading={!!pending && !problem}
+                disabled={question.trim() === ''}
+                onPress={() => send(question)}
+              />
+            </View>
             {lowLeft ? (
               <Body small color="textSecondary">
                 {remaining === 1 ? '1 question left today.' : `${remaining} questions left today.`}
@@ -300,25 +316,42 @@ export function ChatBody({ transport, blurb, suggestions, placeholder, active, o
   );
 }
 
-/** One message: the person's question, or Gyan's answer with its passage numbers. */
+/**
+ * One message: the person's question, or Gyan's answer with its passage numbers.
+ *
+ * THE TWO ARE NOT THE SAME SHAPE, AND THEY USED TO BE. Both were boxes with a small grey name
+ * over them -- "You", "Gyan" -- which is how a chat between two people looks, and this is not
+ * one. Only one side of it is a person. The answer is the thing the screen is FOR, so it is
+ * ordinary page text at full width: no box, no name, nothing around it to read past. The
+ * question is the aside that produced it, so it keeps a box and sits on the right, which is
+ * where the thing you typed sits in every messaging app anybody has already used.
+ *
+ * The names are gone from the screen and not from the screen reader, which cannot see which
+ * side a thing is on. `accessibilityLabel` still says who is speaking, as it always did.
+ */
 function Bubble({ message, onJump }: { message: ChatMessage; onJump: (source: ChatSource) => void }) {
   const mine = message.role === 'user';
+  if (!mine) {
+    return (
+      <View accessibilityLabel={`Gyan: ${message.content}`} style={{ paddingVertical: Spacing.one }}>
+        <AnswerText text={message.content} sources={message.sources} onJump={onJump} />
+      </View>
+    );
+  }
   return (
     <View
-      accessibilityLabel={`${mine ? 'You' : 'Gyan'}: ${message.content}`}
+      accessibilityLabel={`You: ${message.content}`}
       style={{
-        alignSelf: mine ? 'flex-end' : 'flex-start',
-        maxWidth: '92%',
-        padding: Spacing.three,
+        alignSelf: 'flex-end',
+        maxWidth: '88%',
+        paddingVertical: Spacing.two,
+        paddingHorizontal: Spacing.three,
         borderRadius: Radius.panel,
         borderWidth: 1,
         borderColor: Colors.glassBorder,
-        backgroundColor: mine ? Colors.backgroundSelected : Colors.glass,
+        backgroundColor: Colors.backgroundSelected,
       }}>
-      <Body small color="textSecondary" style={{ marginBottom: Spacing.half }}>
-        {mine ? 'You' : 'Gyan'}
-      </Body>
-      {mine ? <Body>{message.content}</Body> : <AnswerText text={message.content} sources={message.sources} onJump={onJump} />}
+      <Body>{message.content}</Body>
     </View>
   );
 }

@@ -678,3 +678,103 @@ the deliberate emptiness out rather than collecting all of it below the panel.
 already answers the real one — "Heard", in green, which is a thing that has happened and does not
 un-happen. And Stop and Pause as two circles: the Record button is a circle because it is the one
 hot element on a cold screen (2026-11-24), and a second disc beside it takes that away.
+
+## 2026-12-14 — The rest of the screens, read against the Sleek drawings
+
+Sleek Pro access arrived, so the twenty drawings in `docs/design/sleek/main-screens/` were read
+against every live screen. Most needed nothing: the live screens say more, in plainer words, than
+the drawings do, and several of the drawings' ideas are things this project has already turned
+down with reasons. What follows is what did change, and what did not.
+
+**The dot beside the clock while recording is hollow when paused.** Orange means one thing on that
+screen -- recording is happening now -- and a filled orange dot over a paused recording says that
+when it is not true. The same overstatement the notice above it was changed to stop making, in the
+one piece of recording vocabulary everybody reads without being taught it. A ring, not a gap: the
+circle stays so the clock does not shuffle sideways on every pause.
+
+**More left the tab row on the note screen.** It shared the line with the tabs, and on a 390 point
+phone four tabs and a pill do not fit -- so it wrapped, and a lone pill under a tab bar reads as a
+fifth tab. Nothing behind it is a way of reading the note; they are things done TO the note, so it
+sits with the back link and the help, which are the other controls about the page rather than in
+it. The tab row is now four tabs and nothing else.
+
+**The box came off the chat, on the note's Chat tab and on Ask.** A bordered panel inside a page
+turned Ask into a small window with the answer scrolling about inside it -- about a third of a
+phone screen. A box earns its border by separating one thing from the things beside it, and there
+is nothing beside this. The hairline above the question box stays, because that divides two things
+that really are different.
+
+**The two sides of a chat stopped being the same shape.** Both were boxes with a small grey name
+above -- "You", "Gyan" -- which is how a chat between two people looks, and only one side of this
+is a person. The answer is what the screen is for, so it is ordinary page text at full width with
+nothing around it to read past; the question is the aside that produced it, so it keeps a box and
+sits on the right. The names are off the screen and still in `accessibilityLabel`, because a screen
+reader cannot see which side a thing is on.
+
+**The question box and Send share one line.** A label, a box and a full-width button stacked three
+rows deep at the bottom of the one screen where a keyboard is about to take half of what is left.
+Send keeps its word rather than becoming the drawing's arrow: this app is read by people who have
+never used it, and an arrow is a thing you have to already know.
+
+**A hidden label is now a thing a `TextField` can have** (`hideLabel`), and three fields use it:
+the chat question, the team invite and the profile name. In each the panel's own heading already
+says what the box is. It is hidden, never removed -- the label still goes to `accessibilityLabel`,
+which is also why every test that looks a field up by its label still passes. The three password
+boxes on Profile keep their labels, because three boxes that look alike cannot be told apart by
+anything else.
+
+**The chat placeholders changed from example questions to names for the box.** "Who is doing what
+this week?" worked while "Your question" sat above it. With the label hidden the placeholder IS the
+label, so it says "Ask across your notes" and "Ask about this note". The examples did not go
+anywhere: they are the pills above, and those can be pressed.
+
+**The switch on Upcoming meetings dropped the word "Record" above it, and kept its On and Off.**
+Stacked two words high, the switch did not fit on the line beside the meeting's title on a 390
+point phone, so it wrapped underneath and stopped looking like the thing the row is for.
+"Record" is the half nobody was asking for: the row has one switch, the screen is called Upcoming
+meetings, the sentence under it begins "Not recording", and a screen reader is told "Record this
+meeting" either way.
+
+**Both words came off first, and the browser suite caught it within the hour.** The reasoning was
+that `rowSentence` under every row already states what will happen in full, so the switch did not
+need to repeat it. `tests/18-calendar.spec.ts` disagrees, in a test written long before this one:
+"every switch says On or Off in words, so colour is never the only signal". It is right. The
+sentence under the row says what will happen; it is not the sentence's job to rescue a switch
+whose own state can only be read as a colour, and somebody who cannot see the colour is exactly
+who that rule exists for. Dropping one word rather than two also turned out to be all the width
+that was needed. Recorded here because the wrong version was reasoned about carefully and was
+still wrong: the gap between "the information is on the screen" and "this control says what it
+is doing" is the whole of that rule.
+
+**Seats are drawn as well as counted.** Team said "3 of 5 seats" in words alone; it now also shows
+`ui/progress-bar.tsx`, the same meter Plan and usage uses, which draws one block per seat up to
+twelve. Seats are the other countable thing in Gyan and this was the last screen counting out loud.
+
+### What the drawings asked for and did not get
+
+- **A decibel scale (−40, −20, −10, −3) under the recording meter.** Engineer language for a
+  question nobody is asking. "Heard", in green, answers the real one.
+- **Stop and Pause as two circles.** The Record button is a circle because it is the one hot
+  element on a cold screen (2026-11-24); a second disc beside it takes that away.
+- **Icons down the left of every Settings row.** Refused on 2026-11-24 for cards and refused again
+  here. The rows already say what they are, and each carries a sentence of real state under it.
+- **Right-aligned values on Settings rows** ("9 of 10", "3 of 5 seats") in place of those
+  sentences. Shorter, and it throws away the half that is worth reading.
+- **A "Tue 14 May · 52 min · 4 speakers" line under a note's title.** Turned down on 2026-11-18 and
+  guarded by a test ever since.
+- **Numbered consent lines, and reworded consent.** The words that ship are the ones in
+  `src/content/bot-consent.ts`, which a lawyer has still to read; `record.tsx` already says why the
+  four lines are not an order of operations.
+- **A "Meeting platforms" list on Integrations,** with a Connect button beside Zoom, Google Meet,
+  Teams and Webex. Gyan does not connect to any of them and does not need to: a bot joins from a
+  link or from the calendar. Four buttons that cannot do anything would be a lie about what the
+  product is, told in the place somebody goes to find out.
+- **"Add an address" on Recap emails,** so a recap could be sent to somebody typed in by hand.
+  This is not a look, it is the opposite of a rule the screen already states out loud: a recap can
+  only ever go to people on this account, and Gyan never emails an address typed in by hand. The
+  drawing also previews the email itself, which is a feature and not a drawing.
+- **Search within a transcript**, with "2 of 6" and next/previous arrows. Not in
+  docs/product-spec.md, so not built: it is a question for the founder, not a decision for here.
+- **"Forgot password?" and "Continue with Google" on the log-in screen.** Gyan has no password
+  reset at all today, which is a real gap rather than a design one, and both are features rather
+  than drawings. Raised with the founder on 2026-12-14.
