@@ -4,7 +4,7 @@
 the main one, and Gyan did not have it. Now it does, on Log in and on Sign up, on the web, the
 iPhone and Android, from one piece of code.
 
-**What you have to do:** three things in two dashboards, below. Nothing goes in a file and no key
+**What you have to do:** four things in two dashboards, below. Nothing goes in a file and no key
 comes anywhere near the app — which is worth saying plainly, because it is the part that makes
 this cheaper than it sounds.
 
@@ -75,7 +75,45 @@ opens no window — Gyan asks Supabase which ways in are switched on before it o
 
 ---
 
-## Step 3 — let Supabase send people back to Gyan
+## Step 3 — set the Site URL, which is almost certainly still wrong
+
+Supabase dashboard → **Authentication → URL Configuration → Site URL**.
+
+Set it to:
+
+```
+https://gyan.expo.app
+```
+
+**It is `http://localhost:3000` today.** That is Supabase's factory default and nothing in Gyan
+has ever run on port 3000 — I asked your project directly rather than guessing.
+
+Site URL does two jobs, and the default is wrong for both:
+
+1. **It is where Supabase sends anybody whose return address it does not recognise.** That is
+   the page your phones landed on: `localhost:3000`, loaded *by the phone*, where nothing is
+   listening. Pointing it at the real web app means a mistake lands somebody on Gyan instead of
+   on a browser error.
+2. **It is the address in links Supabase emails**, whenever the app has not named one itself.
+   Gyan names one on the web, and **cannot on a phone** — so right now somebody signing up with
+   an email address on a phone gets a confirmation link pointing at `localhost:3000`. It goes
+   nowhere. This has been true since the first day and nobody has hit it, because you are the
+   only person who has signed up on a phone and you were already confirmed.
+
+`https://gyan.expo.app` is the right value because it is reachable from anything — a phone, a
+laptop, somebody else's computer — and it is already what `CALENDAR_APP_URL` and `GYAN_APP_URL`
+are set to, so the whole project agrees about where Gyan lives.
+
+> When the web app moves to its own **gyantechai.com** subdomain, this is one of the places that
+> has to change with it. The live Supabase project will need its own value too; this one is the
+> test project.
+
+Changing it does **not** on its own fix the phones — step 4 is what does that. It makes the
+failure land somewhere sensible instead of somewhere baffling.
+
+---
+
+## Step 4 — let Supabase send people back to Gyan
 
 **This is the step that goes wrong, and it goes wrong late.** Read it twice.
 
@@ -148,7 +186,7 @@ Tick these off. The first two are the ones that matter.
 - [ ] **On your phone.** `npx expo start --go`, open Gyan, press **Continue with Google**. The
       phone's own browser opens over the app, and closes again when you are done. If you get
       *"could not connect to the server"* or *"site can't be reached"* after granting access,
-      `exp://**` is missing from step 3 — that is the only thing that causes it.
+      `exp://**` is missing from step 4 — that is the only thing that causes it.
 - [ ] **With a Google account that has never used Gyan.** You should get a brand new Gyan account
       on the Free plan, with the recording notice shown once, exactly like an email sign-up —
       **and your name already filled in** on Settings → Profile, taken from Google.
