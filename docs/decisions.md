@@ -817,6 +817,14 @@ twelve. Seats are the other countable thing in Gyan and this was the last screen
   setting (6 to 10). "The 6-digit code" would quietly become a lie the day somebody changes it,
   so the label is "The code from your email" and the box accepts 6 to 10. A unit test holds the
   wording to it.
+  Read off the dashboard on 2026-12-15 it is **6**, and the box accepting 6 to 10 is what makes
+  that number nobody's business but Supabase's.
+  **The expiry is treated the other way round, and deliberately.** It is 3600 seconds, one hour,
+  and the email and the in-app help both say "one hour" rather than "a while". The two cases are
+  not the same: a wrong digit count is caught the instant somebody types the code, whereas
+  "a while" leaves a locked-out person with no idea whether to hurry, and that is the moment
+  they are least able to guess. So the number is stated, and the two places it is stated are
+  listed in docs/testing/prompt-18.md beside the setting they come from.
 
 - **A wrong code and an expired code get one sentence between them.** Supabase does not tell
   them apart reliably — a code that was never right can come back as `otp_expired` — so naming
@@ -833,3 +841,36 @@ twelve. Seats are the other countable thing in Gyan and this was the last screen
   `supabase/migrations/20261120100000_security_baseline.sql`. A separate `password_reset` line
   would read better in Settings → Security and needs a migration to the action list, the
   `AuditAction` union and `sentenceFor`. Worth doing, not worth smuggling into this change.
+
+## 2026-12-15 — Supabase sends its email through Gyan's own mailbox
+
+- **Custom SMTP is not an optimisation, it is the way in.** The founder is on Supabase's free
+  plan and found the email templates locked. That is real and documented: "On the Free plan,
+  projects created on or after June 3, 2026 can't change email templates while they use the
+  built-in email service. To edit templates, set up custom SMTP, turn on the Send Email hook,
+  or upgrade to a paid plan." Custom SMTP itself is free — "Both work on the Free Plan" — so
+  pointing Supabase at the gyan@gyantechai.com mailbox at Hostinger unlocks the template edit
+  that the forgot-password code needs, at no cost. No app code changes; it is entirely a
+  dashboard setting. Steps in docs/testing/prompt-18.md.
+
+- **FOUND WHILE CHECKING THAT: nobody but the founder can finish signing up today.** Without
+  custom SMTP, Supabase Auth "will refuse to deliver messages to addresses that are not part of
+  the project's team". Email confirmation is on, so a stranger signing up never receives the
+  confirmation and never gets in. This has been true since the project was made and has gone
+  unnoticed because every test has used either a fake server or the founder's own address. The
+  same one setting fixes it. This is a launch blocker that was found by accident and would have
+  been found by a customer.
+
+- **The port in `supabase/functions/_shared/sender.ts` does NOT apply here.** That file uses 465
+  because Supabase's EDGE FUNCTIONS may not open ports 25 and 587. Supabase Auth's own mail
+  client runs on Supabase's infrastructure, not in the function sandbox, and their documented
+  example uses `"smtp_port": "587"`. Two different rules for two different things, one address,
+  which is exactly the sort of pair that gets conflated at 11pm. 587 first, 465 as the fallback.
+
+- **Hostinger stays, for now, with eyes open.** Supabase's recommended services are Resend, SES,
+  Postmark, SendGrid, ZeptoMail and Brevo — transactional senders, built for this. Hostinger is
+  an ordinary mailbox with a 1,000-a-day ceiling, already used for recap emails and team
+  invites. Keeping auth email in the same place is one less thing to run and costs nothing, and
+  the project is pre-launch. The two things to revisit before launch are written at the bottom
+  of docs/testing/prompt-18.md: the 30-an-hour project-wide Auth limit, and whether a real
+  sending service is worth it by then.

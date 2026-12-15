@@ -1638,7 +1638,11 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'If it will not work',
         items: [
-          'The code only works once, and only for a while. Ask for a new one.',
+          // ONE HOUR IS A SETTING, NOT A FACT ABOUT THE CODE. It is Supabase's Email OTP
+          // Expiration, 3600 seconds as read off the dashboard on 2026-12-15. If that is ever
+          // changed, this line and the reset email are the two places a number is written
+          // down; docs/testing/prompt-18.md lists both so they can be found again.
+          'The code only works once, and only for an hour. Ask for a new one.',
           'Gyan never says whether an email has an account. That is on purpose, so nobody can use this screen to find out who uses Gyan.',
           'Too many tries in a row and Gyan asks you to wait a few minutes.',
         ],
