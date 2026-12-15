@@ -21,6 +21,7 @@ import {
   PHONE_CONSENT_TICK,
   PHONE_CONSENT_TITLE,
   PHONE_CONSENT_VERSION,
+  PHONE_RECORDING_NOTICE,
   phoneConsentFingerprint,
 } from '@/content/bot-consent';
 import {
@@ -489,8 +490,15 @@ export default function RecordScreen() {
     );
   }
 
+  // Live. Worth a name of its own because three things on this screen turn over together the
+  // moment a recording starts: the title stands down so the clock can be the one large thing, the
+  // instruction about telling the room is replaced by a notice the room can read, and the screen
+  // stretches to the window so that notice can sit at the bottom where somebody leaning over the
+  // phone will find it.
+  const live = stage.name === 'recording';
+
   return (
-    <Screen testID="record-screen">
+    <Screen testID="record-screen" style={live ? { flex: 1 } : undefined}>
       <BackLink label="New note" href="/new-note" helpId="record" />
       {/* THE LEAD IS THE INSTRUCTION, NOT A DESCRIPTION, and the first version had it the other
           way round. Under the title it said "Gyan records the people in the room with you and
@@ -499,10 +507,19 @@ export default function RecordScreen() {
           as everything else. Telling the room is the only thing that tells the other people
           anything, so it goes where the eye lands and nothing competes with it. It is also the
           half of the consent promise that survives asking the long confirmation once. */}
-      <View style={{ gap: Spacing.two }}>
-        <Heading level={1}>Record</Heading>
-        <Body testID="record-reminder">{PHONE_CONSENT_REMINDER}</Body>
-      </View>
+      {/* AND IT GOES AWAY ONCE RECORDING STARTS, both halves of it. The instruction asks for
+          something that can only be done "before you start", so from the moment there is a
+          recording it is asking for a moment that has gone -- and it was asking for it from the
+          most prominent spot on the screen, which is the place a notice that IS still true has to
+          go. PHONE_RECORDING_NOTICE takes over at the bottom of this screen. The title steps
+          aside with it because `display` means the single largest thing on a screen: a 26 point
+          "Record" above a 40 point clock makes two large things, and then neither is. */}
+      {live ? null : (
+        <View style={{ gap: Spacing.two }}>
+          <Heading level={1}>Record</Heading>
+          <Body testID="record-reminder">{PHONE_CONSENT_REMINDER}</Body>
+        </View>
+      )}
 
       {limitReached ? (
         <Body color="danger" accessibilityRole="alert" testID="record-limit">
@@ -605,8 +622,19 @@ export default function RecordScreen() {
       {/* Recording. Almost empty on purpose: the person is in a conversation, not on a screen. */}
       {/* ----------------------------------------------------------------------------------- */}
       {stage.name === 'recording' ? (
-        <GlassPanel style={{ gap: Spacing.four }} testID="record-recording">
-          <RecordingTime label={formatTime(elapsed * 1000)} testID="record-timer" />
+        /* `marginTop: 'auto'` here and on the notice below splits the empty half of the screen in
+           two rather than leaving all of it in one lump. The screen is deliberately almost empty
+           while recording, but emptiness collected at the bottom reads as a page that failed to
+           finish loading; the same emptiness shared out reads as room. It drops the clock to
+           about a third of the way down, which is where a phone lying flat on a table is read
+           from. */
+        <GlassPanel style={{ gap: Spacing.four, marginTop: 'auto' }} testID="record-recording">
+          {/* Centred on a phone and left on a wide window, the same rule the Record button
+              follows. On a phone this is the only thing anybody glances at mid-conversation, so
+              it sits in the middle of the glass with nothing beside it to share the line with. */}
+          <View style={wide ? undefined : { alignItems: 'center' }}>
+            <RecordingTime label={formatTime(elapsed * 1000)} testID="record-timer" />
+          </View>
 
           <LevelMeter
             label={stage.paused ? 'Paused' : 'You and the room'}
@@ -666,6 +694,29 @@ export default function RecordScreen() {
             </Body>
           ) : null}
         </GlassPanel>
+      ) : null}
+
+      {/* ----------------------------------------------------------------------------------- */}
+      {/* THE NOTICE FOR THE ROOM, at the bottom and outside the glass.                        */}
+      {/*                                                                                      */}
+      {/* It is not in the panel with the clock and the buttons because it is not addressed to  */}
+      {/* the same person. Everything inside that panel is for whoever is holding the phone;    */}
+      {/* this is for whoever picks it up or leans over to read it, which is why it sits at the  */}
+      {/* far edge of the screen in plain body text rather than as one more line of controls.   */}
+      {/*                                                                                      */}
+      {/* NOT WHILE PAUSED. It says Gyan is recording this conversation, and while paused that  */}
+      {/* is not true. A consent notice that overstates by even one sentence is worse than the  */}
+      {/* silence, and the panel already says Paused in three places -- the meter's label, the  */}
+      {/* stopped clock and the line under the buttons.                                        */}
+      {/*                                                                                      */}
+      {/* THE SLOT STAYS EVEN WHEN THE WORDS DO NOT. Pausing emptied it, the auto margin above   */}
+      {/* swallowed the whole bottom half, and the clock slid to the bottom of the screen and    */}
+      {/* back again on resume. A panel that jumps about is a panel somebody looks at instead of */}
+      {/* the conversation they are in. An empty view with the same auto margin holds the shape. */}
+      {live ? (
+        <View style={{ marginTop: 'auto' }}>
+          {stage.paused ? null : <Body testID="record-notice">{PHONE_RECORDING_NOTICE}</Body>}
+        </View>
       ) : null}
 
       {/* ----------------------------------------------------------------------------------- */}

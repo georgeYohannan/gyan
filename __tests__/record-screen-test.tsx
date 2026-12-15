@@ -18,6 +18,7 @@ import {
   PHONE_CONSENT_REMINDER,
   PHONE_CONSENT_TICK,
   PHONE_CONSENT_VERSION,
+  PHONE_RECORDING_NOTICE,
   phoneConsentFingerprint,
 } from '@/content/bot-consent';
 import { MESSAGES, PHONE_RECORDING_OPTIONS } from '@/lib/phone-recording';
@@ -374,6 +375,85 @@ describe('starting a recording', () => {
     fireEvent.press(await screen.findByTestId('record-start'));
     await screen.findByTestId('record-recording');
     expect(screen.getByText(MESSAGES.closingIsSafe)).toBeTruthy();
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
+/**
+ * WHAT THE SCREEN SAYS TO THE ROOM WHILE IT IS RECORDING.
+ *
+ * CLAUDE.md hard rule 8 asks for a clear consent notice for the people being recorded. Before this
+ * block existed the screen met that rule in the before stage and then, for the whole of the actual
+ * recording, showed "Tell everyone in the room that you are recording, before you start" -- an
+ * instruction for a moment that had already passed, in the most prominent place on the screen.
+ * These tests are what stops it going back.
+ */
+describe('the notice the room can read', () => {
+  test('the stale instruction goes away the moment recording starts', async () => {
+    await render(<RecordScreen />);
+    expect(await screen.findByTestId('record-reminder')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('record-start'));
+    await screen.findByTestId('record-recording');
+
+    // Gone, not merely further down. It asks for something that can only be done before the
+    // start, so once there is a recording it is asking for nothing anybody can give.
+    expect(screen.queryByTestId('record-reminder')).toBeNull();
+    expect(screen.queryByText(PHONE_CONSENT_REMINDER)).toBeNull();
+  });
+
+  test('and a present-tense notice takes its place', async () => {
+    await render(<RecordScreen />);
+    fireEvent.press(await screen.findByTestId('record-start'));
+    await screen.findByTestId('record-recording');
+
+    expect(screen.getByTestId('record-notice')).toBeTruthy();
+    expect(screen.getByText(PHONE_RECORDING_NOTICE)).toBeTruthy();
+  });
+
+  /**
+   * The notice says Stop recording ends it straight away, so the thing it names has to be on the
+   * screen under that exact name. A way out somebody cannot find is not one.
+   */
+  test('the way out it names is really there, in the same words', async () => {
+    await render(<RecordScreen />);
+    fireEvent.press(await screen.findByTestId('record-start'));
+    await screen.findByTestId('record-stop');
+    expect(PHONE_RECORDING_NOTICE).toContain('Stop recording');
+    // The button is labelled with those words, not "Stop" or "Finish". Renaming it without
+    // changing the notice would leave the notice pointing at something that is not there.
+    expect(screen.getByText('Stop recording')).toBeTruthy();
+  });
+
+  /**
+   * NOT WHILE PAUSED. The notice states that Gyan is recording this conversation, and while
+   * paused it is not. A consent notice may understate and must never overstate.
+   */
+  test('it is not on the screen while paused, because it would not be true', async () => {
+    await render(<RecordScreen />);
+    fireEvent.press(await screen.findByTestId('record-start'));
+    fireEvent.press(await screen.findByTestId('record-pause'));
+    await screen.findByTestId('record-resume');
+
+    expect(screen.queryByTestId('record-notice')).toBeNull();
+
+    // And it comes back on resume, rather than being gone for the rest of the recording.
+    fireEvent.press(screen.getByTestId('record-resume'));
+    expect(await screen.findByTestId('record-notice')).toBeTruthy();
+  });
+
+  /**
+   * `display` means the single largest thing on a screen. A 26 point title above a 40 point clock
+   * makes two large things, and then neither of them is large.
+   */
+  test('the title stands down so the clock is the one large thing', async () => {
+    await render(<RecordScreen />);
+    // By role, because "Record" is also the words on the button: the title is the heading one.
+    expect(await screen.findByRole('header', { name: 'Record' })).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('record-start'));
+    await screen.findByTestId('record-timer');
+    expect(screen.queryByRole('header', { name: 'Record' })).toBeNull();
   });
 });
 

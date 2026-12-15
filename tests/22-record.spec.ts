@@ -397,6 +397,73 @@ test.describe('a whole recording', () => {
 });
 
 // ===============================================================================================
+/**
+ * WHAT THE SCREEN SAYS TO THE ROOM WHILE IT IS RECORDING.
+ *
+ * No sound is needed for any of this, so none of it is behind `requireWorkingAudio`: a recording
+ * starts whether or not the fake device produces a tone, and these are rules about words and where
+ * they sit. CLAUDE.md hard rule 8 is the reason they are tested at all.
+ */
+test.describe('the notice the room can read', () => {
+  test('the instruction for before gives way to a notice about now', async ({ page }) => {
+    await installFakes(page, { phoneConsentGiven: true });
+    await signIn(page);
+    await page.setViewportSize(PHONE);
+    await openRecord(page);
+
+    await expect(byId(page, 'record-reminder')).toBeVisible();
+    await byId(page, 'record-start').click();
+    await expectRecording(page);
+
+    // GONE, not merely moved. "before you start" is asking for a moment that has passed, and it
+    // was sitting in the most prominent spot on the screen for the whole of every recording.
+    await expect(byId(page, 'record-reminder')).toHaveCount(0);
+    await expect(byId(page, 'record-notice')).toBeVisible();
+    await expect(byId(page, 'record-notice')).toContainText('Gyan is recording this conversation');
+  });
+
+  /**
+   * IT IS AT THE BOTTOM, which is the whole reason the screen stretches to the window while
+   * recording. Somebody leaning over a phone on a table reads the bottom of it, and the panel it
+   * would otherwise sit inside is at the top with two thirds of the screen empty underneath.
+   */
+  test('it sits at the bottom of a phone screen, below the buttons', async ({ page }) => {
+    await installFakes(page, { phoneConsentGiven: true });
+    await signIn(page);
+    await page.setViewportSize(PHONE);
+    await openRecord(page);
+    await byId(page, 'record-start').click();
+    await expectRecording(page);
+
+    const notice = await byId(page, 'record-notice').boundingBox();
+    const stop = await byId(page, 'record-stop').boundingBox();
+    expect(notice).not.toBeNull();
+    expect(stop).not.toBeNull();
+    expect(notice!.y).toBeGreaterThan(stop!.y + stop!.height);
+    // In the bottom third of the window, rather than tucked under the panel with a screen of
+    // nothing below it.
+    expect(notice!.y).toBeGreaterThan(PHONE.height * 0.66);
+  });
+
+  /** A consent notice may understate and must never overstate. Paused is not recording. */
+  test('it is not shown while paused, and comes back on resume', async ({ page }) => {
+    await installFakes(page, { phoneConsentGiven: true });
+    await signIn(page);
+    await openRecord(page);
+    await byId(page, 'record-start').click();
+    await expectRecording(page);
+    await expect(byId(page, 'record-notice')).toBeVisible();
+
+    await byId(page, 'record-pause').click();
+    await expect(byId(page, 'record-resume')).toBeVisible();
+    await expect(byId(page, 'record-notice')).toHaveCount(0);
+
+    await byId(page, 'record-resume').click();
+    await expect(byId(page, 'record-notice')).toBeVisible();
+  });
+});
+
+// ===============================================================================================
 test.describe('an interrupted upload', () => {
   test('the recording carries on, says the pieces are safe, and still finishes', async ({ page }) => {
     const recorder = await installFakes(page, { phoneConsentGiven: true, recordUploadFailures: 3 });

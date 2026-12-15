@@ -36,6 +36,14 @@ import {
   QUIET_BOT_CONSENT_TICK,
   QUIET_BOT_CONSENT_TITLE,
   QUIET_BOT_CONSENT_VERSION,
+  PHONE_CONSENT_LINES,
+  PHONE_CONSENT_NOT_TICKED,
+  PHONE_CONSENT_REMINDER,
+  PHONE_CONSENT_TICK,
+  PHONE_CONSENT_TITLE,
+  PHONE_CONSENT_VERSION,
+  PHONE_RECORDING_NOTICE,
+  phoneConsentFingerprint,
   autoJoinConsentFingerprint,
   quietBotConsentFingerprint,
   botChatNotice as appNotice,
@@ -529,6 +537,88 @@ describe('WHICH CONFIRMATION THE SERVER DEMANDS COMES FROM THE PLATFORM, not the
     const quiet = consentExpectedFor({ chatNotice: false });
     expect(ordinary.hash).not.toBe(quiet.hash);
     expect(ordinary.version).not.toBe(quiet.version);
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
+/**
+ * RECORDING THE ROOM, AND THE ONE LINE WRITTEN FOR THE ROOM RATHER THAN FOR THE PERSON.
+ *
+ * The phone set is the only one of the five with no server half -- a phone recording never asks a
+ * bot to join anything -- so what is held to account here is the wording itself, and in particular
+ * the difference between the two short lines. One is an instruction to the person before they
+ * start. The other is a notice other people read while it is running. Collapsing them back into
+ * one line is the mistake this block exists to catch.
+ */
+describe('the words for recording a room', () => {
+  test('the reminder is an instruction about the moment BEFORE', () => {
+    expect(PHONE_CONSENT_REMINDER).toContain('before you start');
+  });
+
+  test('and the live notice is a statement about NOW', () => {
+    expect(PHONE_RECORDING_NOTICE).toContain('is recording this conversation');
+    // Which is the whole reason it is a second line. An instruction for a moment that has passed
+    // was on the screen for the entire length of every recording until 2026-12-14.
+    expect(PHONE_RECORDING_NOTICE).not.toContain('before you start');
+    expect(PHONE_RECORDING_NOTICE).not.toBe(PHONE_CONSENT_REMINDER);
+  });
+
+  test('the notice names a way out, in the words really printed on the button', () => {
+    expect(PHONE_RECORDING_NOTICE).toContain('Stop recording');
+    expect(PHONE_RECORDING_NOTICE.toLowerCase()).toContain('ask you to stop');
+  });
+
+  /**
+   * It is read off somebody else's phone by somebody who did not set it up, so it is addressed to
+   * them. TELL_THE_MEETING_SENTENCE was the first thing tried here and is the counter-example:
+   * first person, written to be pasted into a meeting chat, and addressed to nobody if it is
+   * simply sitting on a screen.
+   */
+  test('it is not written in the first person, unlike the sentence meant for a chat', () => {
+    expect(PHONE_RECORDING_NOTICE).not.toMatch(/\bI\b|\bI’m\b|\bmy\b/);
+    expect(TELL_THE_MEETING_SENTENCE).toMatch(/\bI’m\b/);
+    expect(PHONE_RECORDING_NOTICE).not.toBe(TELL_THE_MEETING_SENTENCE);
+  });
+
+  /**
+   * DELIBERATELY OUTSIDE THE FINGERPRINT, which is the opposite of the choice made for the
+   * reminder on the line above it. The reminder is part of what the person agreed to -- line four
+   * promises to tell the room and the reminder is what makes that promise actionable. The notice
+   * is what Gyan shows to other people afterwards. Folding it in would mean rewording a line on a
+   * screen silently threw away every confirmation already stored.
+   */
+  test('rewording the live notice does NOT invalidate confirmations already given', () => {
+    const before = phoneConsentFingerprint();
+    expect(phoneConsentFingerprint(PHONE_CONSENT_LINES, PHONE_CONSENT_REMINDER)).toBe(before);
+    expect(before).not.toContain('Stop recording');
+    // The reminder, by contrast, IS in it.
+    expect(phoneConsentFingerprint(PHONE_CONSENT_LINES, 'Something else.')).not.toBe(before);
+  });
+
+  test('the heading, the tick and the nudge all exist and count the lines right', () => {
+    expect(PHONE_CONSENT_TITLE).toBe('Before Gyan records the room');
+    expect(PHONE_CONSENT_TICK).toContain('four');
+    expect(PHONE_CONSENT_LINES).toHaveLength(4);
+    expect(PHONE_CONSENT_NOT_TICKED).toContain('Tick the box');
+  });
+
+  test('it is a FIFTH separate fingerprint, not a reused one', () => {
+    const prints = [
+      botConsentFingerprint(),
+      browserConsentFingerprint(),
+      autoJoinConsentFingerprint(),
+      quietBotConsentFingerprint(),
+      phoneConsentFingerprint(),
+    ];
+    expect(new Set(prints).size).toBe(5);
+    const versions = [
+      BOT_CONSENT_VERSION,
+      BROWSER_CONSENT_VERSION,
+      AUTO_JOIN_CONSENT_VERSION,
+      QUIET_BOT_CONSENT_VERSION,
+      PHONE_CONSENT_VERSION,
+    ];
+    expect(new Set(versions).size).toBe(5);
   });
 });
 

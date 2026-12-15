@@ -639,3 +639,42 @@ picture already in the repo. Of the three outcomes — a true picture, a false o
 picture — only the false one is unacceptable, because a help picture is what somebody checks
 their own screen against. Same reasoning as `requireWorkingAudio`, which skips rather than stub
 the thing being tested.
+
+## 2026-12-14 — While recording, the screen says what is happening rather than what to do
+
+The line under the Record title is `PHONE_CONSENT_REMINDER`: "Tell everyone in the room that you
+are recording, **before you start**." It was rendered in every stage, so for the whole of every
+recording the most prominent words on the screen asked for a moment that had already gone. A
+notice that is stale is worse than no notice, because it occupies the place a true one would go.
+
+`PHONE_RECORDING_NOTICE` now takes over the moment recording starts, at the **bottom** of the
+screen (the founder's choice of 2026-12-14, over the top where the stale one was): "Gyan is
+recording this conversation. Anyone in the room can ask you to stop, and Stop recording ends it
+straight away."
+
+**A new line rather than a reuse of the two that exist.** `TELL_THE_MEETING_SENTENCE` was tried
+first and is written in the first person to be pasted into a meeting chat; read off somebody
+else's phone it is addressed to nobody. This is the only wording in `bot-consent.ts` whose reader
+is not the person who set the recording up, which is why it is in the present tense, says what is
+happening rather than what will, and names the way out in the exact words printed on the button.
+
+**Deliberately NOT folded into `phoneConsentFingerprint`**, which is the opposite of the choice
+made for the reminder directly above it. The reminder is part of what the person agreed to — line
+four promises to tell the room and the reminder is what makes that promise actionable. The notice
+is what Gyan shows other people afterwards. Folding it in would mean rewording a line on a screen
+silently threw away every confirmation already stored.
+
+**Not shown while paused.** It says Gyan is recording this conversation, and while paused that is
+not true. A consent notice may understate and must never overstate. Its empty slot stays, with
+the same auto margin, so the clock does not slide down the screen and back on resume.
+
+**The title stands down with the reminder**, because `display` means the single largest thing on
+a screen: a 26 point "Record" above a 40 point clock makes two large things, and then neither is.
+The clock is centred on a phone and the panel floats about a third of the way down, which shares
+the deliberate emptiness out rather than collecting all of it below the panel.
+
+**Two things in the Sleek drawing were refused.** A decibel scale under the meter (−40, −20, −10,
+−3): that is engineer language for a question the person is not asking, and `level-meter.tsx`
+already answers the real one — "Heard", in green, which is a thing that has happened and does not
+un-happen. And Stop and Pause as two circles: the Record button is a circle because it is the one
+hot element on a cold screen (2026-11-24), and a second disc beside it takes that away.

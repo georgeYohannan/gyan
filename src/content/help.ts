@@ -423,7 +423,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/record-recording-390.png'),
-        alt: 'The Record screen on a phone while it is recording. A glass panel holds a small burnt-orange dot beside a large white 0:04, then a row labelled You and the room with sixteen small blocks of which ten are lit bright blue, and the word Heard in green at the right. Under it a quiet line reads Saved so far: 0:00 of 0:04. At the bottom of the panel, a burnt-orange Stop recording button and a quiet Pause button side by side.',
+        alt: 'The Record screen on a phone while it is recording. The heading and the reminder are gone, and a glass panel sits about a third of the way down the screen. In the middle of it, a small burnt-orange dot beside a large white 0:04, then a row labelled You and the room with sixteen small blocks of which seven are lit bright blue, and the word Heard in green at the right. Under it a quiet line reads Saved so far: 0:00 of 0:04. At the bottom of the panel, a burnt-orange Stop recording button and a quiet Pause button side by side. At the very bottom of the screen, outside the panel, two lines of plain text for anybody in the room to read: Gyan is recording this conversation. Anyone in the room can ask you to stop, and Stop recording ends it straight away.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
