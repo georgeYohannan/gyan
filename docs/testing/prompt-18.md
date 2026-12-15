@@ -68,7 +68,7 @@ carries it. This step is not possible until step 1 is saved.
 <h2>Reset your Gyan password</h2>
 <p>Somebody asked to reset the password for this Gyan account. Type this code into Gyan:</p>
 <p style="font-size:28px;letter-spacing:4px;"><strong>{{ .Token }}</strong></p>
-<p>The code works for a short while, and only once.</p>
+<p>The code works for one hour, and only once.</p>
 <p>If this was not you, you can ignore this email. Your password has not changed.</p>
 ```
 
@@ -76,11 +76,17 @@ carries it. This step is not possible until step 1 is saved.
 
 5. Save.
 
-### One thing to tell me afterwards
+### The two settings this depends on, as they stand
 
-**How long a code lasts.** Under **Authentication → Sign In / Providers → Email** there is a
-setting called **Email OTP Expiration**, in seconds. Tell me the number and I will put the real
-figure into the email instead of "a short while".
+Read off the dashboard on 2026-12-15, under **Authentication → Sign In / Providers → Email**:
+
+| Setting | Value | What depends on it |
+| --- | --- | --- |
+| Email OTP Expiration | `3600` seconds, so **one hour** | The sentence "The code works for one hour" in the template above, and the same line in the in-app help |
+| Email OTP Length | `6` digits | Nothing in the app names a number. The box accepts 6 to 10 on purpose, so changing this setting cannot break anything |
+
+**If you ever change the expiry, change the email and the help to match.** They are the only two
+places a number is written down, and both are listed above so they can be found again.
 
 ---
 
@@ -126,6 +132,23 @@ figure into the email instead of "a short while".
   That is the thing step 1 changed, and it is worth seeing with your own eyes once.
 - **Check it on a phone**, not only in the browser. The whole thing happens inside the app —
   you should never be thrown out into a browser.
+
+### If you test it on one of the two test users, update .env.local
+
+Resetting the password of `TEST_USER_A` or `TEST_USER_B` really does change it, which is the
+whole point — and it leaves the password in your `.env.local` stale. The next `npm test` then
+fails about 57 tests in `supabase-rls-test.ts` and `notes-storage-test.ts` with
+**"Test user could not log in: Invalid login credentials"**.
+
+Nothing is broken. Those are the tests that sign in to the real test project to prove one
+person cannot read another person's notes, and they are reading the old password.
+
+**The fix:** open `.env.local` and set `TEST_USER_A_PASSWORD` (or `TEST_USER_B_PASSWORD`) to the
+new password you chose. Nothing else. `.env.local` is never committed, so the new password stays
+on your machine.
+
+It is worth knowing that this failure is itself proof the reset worked: the old password really
+did stop working, which is step 5 of the check above.
 
 ### What is deliberately not there
 

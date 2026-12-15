@@ -817,6 +817,14 @@ twelve. Seats are the other countable thing in Gyan and this was the last screen
   setting (6 to 10). "The 6-digit code" would quietly become a lie the day somebody changes it,
   so the label is "The code from your email" and the box accepts 6 to 10. A unit test holds the
   wording to it.
+  Read off the dashboard on 2026-12-15 it is **6**, and the box accepting 6 to 10 is what makes
+  that number nobody's business but Supabase's.
+  **The expiry is treated the other way round, and deliberately.** It is 3600 seconds, one hour,
+  and the email and the in-app help both say "one hour" rather than "a while". The two cases are
+  not the same: a wrong digit count is caught the instant somebody types the code, whereas
+  "a while" leaves a locked-out person with no idea whether to hurry, and that is the moment
+  they are least able to guess. So the number is stated, and the two places it is stated are
+  listed in docs/testing/prompt-18.md beside the setting they come from.
 
 - **A wrong code and an expired code get one sentence between them.** Supabase does not tell
   them apart reliably — a code that was never right can come back as `otp_expired` — so naming
