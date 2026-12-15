@@ -449,6 +449,10 @@ describe('Data and privacy', () => {
     await act(async () => {
       render(<DataPrivacyScreen />);
     });
+    // Delete a note folds shut now, so that this screen's seven phone screens of scrolling do
+    // not end on the one thing that cannot be undone. The warning is still the first thing
+    // inside it, which is what this test is really about.
+    await act(async () => fireEvent.press(await screen.findByTestId('data-delete-note')));
     expect(await screen.findByText(/does not give you the meeting back this month/)).toBeTruthy();
   });
 });
