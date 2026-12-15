@@ -1200,14 +1200,16 @@ export const HELP: Record<string, HelpEntry> = {
       },
       {
         heading: 'Signing out',
-        items: ['Log out is at the bottom of the page, under the email you are signed in as.'],
+        items: [
+          'Log out is in the Your account group, in blue, above the email you are signed in as.',
+        ],
       },
     ],
     images: [
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-390.png'),
-        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage, Team and Log out, which says Signed in as test.a@example.com underneath it; How Gyan works holds Integrations, Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now. Log out is the one row with no arrow, because it does something rather than opening a screen.',
+        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage, Team and Log out, which says Signed in as test.a@example.com underneath it; How Gyan works holds Integrations, Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now. Log out is the one row with no arrow and the one written in blue, because it does something rather than opening a screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

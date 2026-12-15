@@ -157,8 +157,33 @@ And the address is not what you would guess. It depends on how the app is runnin
 | **Expo Go** (`npx expo start --go`) | `exp://192.168.x.x:8081/--/` — **your laptop's address on your home network** |
 | The web | `http://localhost:8081/` while developing |
 
-So in Expo Go it is not `gyan://` at all, and it changes when your network does. `exp://**`
-covers every version of it.
+So in Expo Go it is not `gyan://` at all, and it changes when your network does.
+
+### Expo Go cannot be made to work with a wildcard, and that was tested
+
+`exp://**` was added and **Supabase still refused the real address.** Probing the project one
+shape at a time showed exactly where the line is:
+
+| Address | |
+| --- | --- |
+| `exp://host` | allowed |
+| `exp://host:8081/path` | allowed |
+| `exp://a.b` | allowed |
+| `exp://1.2.3.4` | **refused** |
+| `exp://192.168.1.50:8081/--/` | **refused** |
+
+**It is the IP address.** Supabase's wildcard matching will not match a numeric host, and an
+Expo Go address is always a numeric host, because it is your laptop on the local network. No
+pattern fixes that.
+
+So there are two ways to sign in with Google on a phone, and only one of them is any good:
+
+1. **Make a development build** — `eas build --profile development`, the same build recording
+   already needs. The address becomes `gyan://`, which is **already on your list and already
+   allowed**. This is the answer.
+2. Add the literal address for today only. Open **/design** in Gyan on that phone, copy the
+   exact `exp://...` line it prints, and paste it into Redirect URLs. It will stop working the
+   next time your laptop gets a different address on the network.
 
 ### Check it rather than hope — one command
 

@@ -487,3 +487,38 @@ describe('Profile, for somebody who signs in with Google', () => {
     expect(screen.getByRole('button', { name: 'Change password' })).toBeTruthy();
   });
 });
+
+/**
+ * "There is no sign out on the phone applications" -- the founder, 2026-12-15.
+ *
+ * There always has been one, four rows down Settings. It did not LOOK like anything: every
+ * other row on that screen carries a `›` and this one deliberately does not, because a chevron
+ * promises a screen and logging out is not a screen. What was left was plain white text over a
+ * grey line reading "Signed in as ..." -- the exact shape of a row that states a fact.
+ */
+describe('Log out looks like something you can press', () => {
+  test('it is there, it is a button, and it is not a link to anywhere', async () => {
+    await act(async () => {
+      render(<SettingsScreen />);
+    });
+    const logOut = await screen.findByRole('button', { name: /^Log out\./ });
+    expect(logOut).toBeTruthy();
+    // Not a link: there is no screen on the other side of it.
+    expect(screen.queryByRole('link', { name: /^Log out\./ })).toBeNull();
+  });
+
+  test('its words are coloured like a control, and a row that goes somewhere is not', async () => {
+    await act(async () => {
+      render(<SettingsScreen />);
+    });
+    const colourOf = (text: string) => {
+      const node = screen.getByText(text);
+      const style = Object.assign({}, ...[node.props.style].flat(3).filter(Boolean)) as Record<string, unknown>;
+      return style.color;
+    };
+    // Link blue is how Gyan colours a control made of words. Profile goes to a screen, so it
+    // stays ordinary body white -- if both were blue the colour would mean nothing.
+    expect(colourOf('Log out')).toBe('#99CBFF');
+    expect(colourOf('Profile')).toBe('#E2E8F0');
+  });
+});
