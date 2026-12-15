@@ -384,7 +384,10 @@ test('Data and privacy: the note list opens with ten, and Show more brings the r
   await shown(page.getByRole('button', { name: 'Show more' })).first().click();
 
   await expect(shown(page.getByText('Note 12')).first()).toBeVisible();
-  await expect(shown(page.getByText('12 notes'))).toBeVisible();
+  // `exact` matters now. getByText matches a SUBSTRING, and the panel's own shut summary
+  // reads "12 notes on this workspace", so a loose match finds two elements and Playwright
+  // refuses. The same trap as "Show password" inside "Password", written up on 2026-12-15.
+  await expect(shown(page.getByText('12 notes', { exact: true }))).toBeVisible();
   // Everything is drawn, so there is nothing more to ask for.
   await expect(shown(page.getByRole('button', { name: 'Show more' }))).toBeHidden();
 
