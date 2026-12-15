@@ -186,3 +186,93 @@ describe('Setting the new password', () => {
     expect(screen.getByLabelText('The code from your email').props.value).toBe('');
   });
 });
+
+/**
+ * The screen read as a screen, which had never been done: it was built on 2026-12-15, after
+ * the Sleek comparison had finished, so no drawing and no pass has ever looked at it.
+ */
+describe('Forgot password, looked at as a screen', () => {
+  test('the good news is not shown where the bad news goes', async () => {
+    await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'sam@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send me a code' }));
+
+    const sent = await screen.findByText(/a code is on its way/);
+    expect(sent).toBeTruthy();
+    // It sits ABOVE the boxes, not between the last one and the button, which is the place
+    // this screen keeps for what you just got wrong.
+    const panel = screen.getByLabelText('The code from your email');
+    const order = JSON.stringify(screen.toJSON());
+    expect(order.indexOf('a code is on its way')).toBeLessThan(order.indexOf('The code from your email'));
+    expect(panel).toBeTruthy();
+  });
+
+  test('both new passwords can be read back', async () => {
+    await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'sam@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send me a code' }));
+    await screen.findByLabelText('New password');
+
+    await fireEvent.changeText(screen.getByLabelText('New password'), 'a-long-fake-password');
+    await fireEvent.changeText(screen.getByLabelText('New password again'), 'a-long-fake-password');
+    expect(screen.getAllByRole('button', { name: 'Show what I typed' })).toHaveLength(2);
+  });
+
+  test('"not the same" waits until there is a second password to compare', async () => {
+    await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'sam@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send me a code' }));
+    await screen.findByLabelText('New password');
+
+    await fireEvent.changeText(screen.getByLabelText('The code from your email'), '123456');
+    await fireEvent.changeText(screen.getByLabelText('New password'), 'a-long-fake-password');
+    await fireEvent.press(screen.getByRole('button', { name: 'Set my new password' }));
+    // Nothing in the second box at all: on the button that IS a mismatch and is said so.
+    expect(screen.getByText(/not the same/)).toBeTruthy();
+
+    // And as the second one is typed, the complaint goes as soon as it matches.
+    await fireEvent.changeText(screen.getByLabelText('New password again'), 'a-long-fake-password');
+    expect(screen.queryByText(/not the same/)).toBeNull();
+  });
+
+  test('Send another code is a link, not a second button of equal weight', async () => {
+    await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'sam@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send me a code' }));
+    await screen.findByLabelText('New password');
+
+    // Still pressable and still named the same -- it is what it LOOKS like that changed.
+    expect(screen.getByRole('button', { name: 'Send another code' })).toBeTruthy();
+
+    // A Button always paints itself a background and a border. This one paints neither, so
+    // it cannot be mistaken for a second answer of equal weight to "Set my new password".
+    const resend = screen.getByTestId('forgot-resend');
+    const style = Object.assign({}, ...[resend.props.style].flat(3).filter(Boolean)) as Record<string, unknown>;
+    expect(style.backgroundColor).toBeUndefined();
+    expect(style.borderWidth).toBeUndefined();
+
+    // And the pill above it still is one.
+    const submit = screen.getByTestId('forgot-submit');
+    expect(submit).toBeTruthy();
+  });
+
+  test('it lifts clear of the keyboard, like its two neighbours', async () => {
+    await render(<ForgotPasswordScreen />);
+    expect(screen.getByTestId('keyboard-avoid')).toBeTruthy();
+  });
+
+  test('the lockup is the same size as the one on Log in', async () => {
+    // A front door that is almost but not quite the one next to it is the wrong thing to show
+    // somebody who is already unsure they are in the right place.
+    const source = require('fs').readFileSync(
+      require('path').join(__dirname, '..', 'src', 'app', '(auth)', 'forgot-password.tsx'),
+      'utf8',
+    );
+    const form = require('fs').readFileSync(
+      require('path').join(__dirname, '..', 'src', 'components', 'auth', 'auth-form.tsx'),
+      'utf8',
+    );
+    const lockup = /<Logo size=\{(\d+)\} nameSize=\{(\d+)\} withName \/>/;
+    expect(source.match(lockup)?.slice(1)).toEqual(form.match(lockup)?.slice(1));
+  });
+});
