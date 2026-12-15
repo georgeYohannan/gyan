@@ -23,7 +23,7 @@ import { MAX_NAME_LENGTH, useProfile } from '@/lib/profile';
  * here acts on whoever is signed in, which is what makes that true rather than just intended.
  */
 export default function ProfileScreen() {
-  const { session, changePassword } = useAuth();
+  const { session, changePassword, hasPassword } = useAuth();
   const { displayName, languageCode, setDisplayName, setLanguage } = useProfile();
 
   const [name, setName] = useState(displayName);
@@ -150,69 +150,85 @@ export default function ProfileScreen() {
         </Body>
       </GlassPanel>
 
-      <GlassPanel>
-        <Heading level={3}>Password</Heading>
-        <Body small color="textSecondary">
-          Type the password you use now, then pick a new one and type it twice. You stay
-          signed in on this device.
-        </Body>
-        {/*
-          ASKING FOR THE CURRENT PASSWORD IS THE POINT OF THIS BOX.
-          It used to be enough to be signed in. That turned an unattended laptop, or a
-          stolen session, straight into a full account takeover: whoever had it could set a
-          new password and lock the real person out of their own meetings.
-        */}
-        <TextField
-          label="Your current password"
-          value={current}
-          onChangeText={(next) => {
-            setCurrent(next);
-            setPasswordError(undefined);
-            setPasswordSaved(false);
-          }}
-          secureTextEntry
-          autoComplete="current-password"
-          textContentType="password"
-          placeholder="The one you use now"
-        />
-        <TextField
-          label="New password"
-          value={password}
-          onChangeText={(next) => {
-            setPassword(next);
-            setPasswordSaved(false);
-          }}
-          secureTextEntry
-          autoCapitalize="none"
-          autoComplete="new-password"
-          textContentType="newPassword"
-        />
-        <TextField
-          label="New password again"
-          value={again}
-          onChangeText={(next) => {
-            setAgain(next);
-            setPasswordSaved(false);
-          }}
-          secureTextEntry
-          autoCapitalize="none"
-          autoComplete="new-password"
-          textContentType="newPassword"
-          error={passwordError}
-        />
-        <Button
-          label="Change password"
-          variant="secondary"
-          loading={passwordSaving}
-          disabled={password === '' || again === ''}
-          onPress={savePassword}
-        />
-        {passwordSaved && !passwordError ? (
-          <Body small color="success" accessibilityRole="alert">
-            Your password is changed.
+      {hasPassword ? (
+        <GlassPanel>
+          <Heading level={3}>Password</Heading>
+          <Body small color="textSecondary">
+            Type the password you use now, then pick a new one and type it twice. You stay
+            signed in on this device.
           </Body>
-        ) : null}
-      </GlassPanel>
+          {/*
+            ASKING FOR THE CURRENT PASSWORD IS THE POINT OF THIS BOX.
+            It used to be enough to be signed in. That turned an unattended laptop, or a
+            stolen session, straight into a full account takeover: whoever had it could set a
+            new password and lock the real person out of their own meetings.
+          */}
+          <TextField
+            label="Your current password"
+            value={current}
+            onChangeText={(next) => {
+              setCurrent(next);
+              setPasswordError(undefined);
+              setPasswordSaved(false);
+            }}
+            revealable
+            autoComplete="current-password"
+            textContentType="password"
+            placeholder="The one you use now"
+          />
+          <TextField
+            label="New password"
+            value={password}
+            onChangeText={(next) => {
+              setPassword(next);
+              setPasswordSaved(false);
+            }}
+            revealable
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+          />
+          <TextField
+            label="New password again"
+            value={again}
+            onChangeText={(next) => {
+              setAgain(next);
+              setPasswordSaved(false);
+            }}
+            revealable
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            error={passwordError}
+          />
+          <Button
+            label="Change password"
+            variant="secondary"
+            loading={passwordSaving}
+            disabled={password === '' || again === ''}
+            onPress={savePassword}
+          />
+          {passwordSaved && !passwordError ? (
+            <Body small color="success" accessibilityRole="alert">
+              Your password is changed.
+            </Body>
+          ) : null}
+        </GlassPanel>
+      ) : (
+        /* AN ACCOUNT MADE WITH GOOGLE HAS NO PASSWORD, and this panel would have been a trap
+           for it. Every box is fillable, the button looks ready, and the change can only ever
+           fail -- `changePassword` sends the current password Supabase has never been given,
+           so it would come back as "that is not your current password" to somebody who has
+           never had one. Saying where the password actually lives is the only useful thing
+           this space can hold. */
+        <GlassPanel>
+          <Heading level={3}>Password</Heading>
+          <Body small color="textSecondary">
+            You sign in with Google, so Gyan has no password for you to change. Your password
+            is your Google one, and you change it with Google.
+          </Body>
+        </GlassPanel>
+      )}
 
       <LanguagePicker
         title="Your language"

@@ -249,3 +249,31 @@ test.describe('forgetting a password', () => {
     expect(widths.scroll).toBeLessThanOrEqual(widths.client + 1);
   });
 });
+
+
+test.describe('Continue with Google', () => {
+  test('is offered on both ways in', async ({ page }) => {
+    await installFakes(page);
+    await gotoApp(page, '/log-in');
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Sign up' }).click();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  });
+
+  test('before it is switched on, it says so and opens no window', async ({ page }) => {
+    // This is the state Gyan SHIPS in: the button is built, and nobody has pasted a client
+    // id into the Supabase dashboard yet. Left to itself Supabase answers the authorize
+    // address with a 400 and a line of JSON rather than redirecting back, so the window
+    // would sit there showing it and closing it would say nothing at all.
+    await installFakes(page);
+    await gotoApp(page, '/log-in');
+
+    const popups: unknown[] = [];
+    page.context().on('page', (opened) => popups.push(opened));
+
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    await expect(page.getByText(/not switched on yet/)).toBeVisible();
+    expect(popups).toHaveLength(0);
+  });
+});

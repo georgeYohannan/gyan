@@ -26,11 +26,14 @@ jest.mock('expo-router', () => ({
 
 const mockSignOut = jest.fn(async () => ({}));
 const mockChangePassword = jest.fn(async () => ({}));
+/** Does this account have a password of its own? False means it was made with Google. */
+let mockHasPassword = true;
 jest.mock('@/lib/auth', () => ({
   useAuth: () => ({
     session: { user: { id: 'u1', email: 'sam@example.test' } },
     signOut: mockSignOut,
     changePassword: mockChangePassword,
+    hasPassword: mockHasPassword,
   }),
 }));
 
@@ -447,5 +450,36 @@ describe('Data and privacy', () => {
       render(<DataPrivacyScreen />);
     });
     expect(await screen.findByText(/does not give you the meeting back this month/)).toBeTruthy();
+  });
+});
+
+/**
+ * An account made with Google has no password, and the Profile screen must not pretend it does.
+ */
+describe('Profile, for somebody who signs in with Google', () => {
+  afterEach(() => {
+    mockHasPassword = true;
+  });
+
+  test('offers no password to change, and says where the real one lives', async () => {
+    mockHasPassword = false;
+    await act(async () => {
+      render(<ProfileScreen />);
+    });
+
+    // Every box is gone: left there, all three could be filled in and the change could only
+    // ever fail, because there is no current password for Supabase to check against.
+    expect(screen.queryByLabelText('Your current password')).toBeNull();
+    expect(screen.queryByLabelText('New password')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change password' })).toBeNull();
+    expect(screen.getByText(/You sign in with Google/)).toBeTruthy();
+  });
+
+  test('and somebody with a password still gets the boxes', async () => {
+    await act(async () => {
+      render(<ProfileScreen />);
+    });
+    expect(screen.getByLabelText('Your current password')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeTruthy();
   });
 });

@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
+import { Colors } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 
@@ -99,7 +100,7 @@ export function AuthForm({
   notice?: string;
 }) {
   const w = words[mode];
-  const { signUp, signIn } = useAuth();
+  const { signUp, signIn, signInWithGoogle } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState<string>();
@@ -107,11 +108,17 @@ export function AuthForm({
   const [formError, setFormError] = useState<string>();
   const [notice, setNotice] = useState<string | undefined>(openingNotice);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  // Google's own problems are kept APART from the form's. They belong under the button they
+  // are about: shown in the panel, "Signing in with Google is not switched on yet" sits above
+  // the Sign up button and reads as a reason that button will not work.
+  const [googleError, setGoogleError] = useState<string>();
   const passwordBox = useRef<ComponentRef<typeof TextInput>>(null);
 
   async function submit() {
     setFormError(undefined);
     setNotice(undefined);
+    setGoogleError(undefined);
     const emailProblem = emailFault(email);
     const passwordProblem = passwordFault(password, mode);
     setEmailError(emailProblem);
@@ -127,6 +134,18 @@ export function AuthForm({
       setNotice('Almost done. We sent a link to your email. Open it, then come back and log in.');
     }
     // Otherwise the person is now logged in and the app moves them to Home by itself.
+  }
+
+  async function withGoogle() {
+    setFormError(undefined);
+    setNotice(undefined);
+    setGoogleError(undefined);
+    setGoogleBusy(true);
+    const result = await signInWithGoogle();
+    setGoogleBusy(false);
+    // `cancelled` is somebody closing Google's window, and it says nothing at all. Telling
+    // them something went wrong when they changed their mind would simply be untrue.
+    if (result.error) setGoogleError(result.error);
   }
 
   return (
@@ -239,6 +258,44 @@ export function AuthForm({
         ) : null}
         <Button testID="auth-submit" label={w.button} loading={busy} onPress={submit} />
       </GlassPanel>
+
+      {/* THE OTHER WAY IN, below the panel rather than inside it. The panel is one job --
+          email and password -- and a second way of doing the same thing belongs beside it,
+          not folded into the middle of it. The rule is a hairline either side of the word,
+          which is the one piece of pure decoration on this screen and earns its place by
+          saying "these two are alternatives" in a way that stacking them cannot. */}
+      <View style={{ gap: Spacing.three }}>
+        <View
+          // `importantForAccessibility` and `aria-hidden` together: the rule and the word are
+          // a picture of a choice, and a screen reader that reads out a lone "or" between two
+          // buttons has been told less than nothing.
+          importantForAccessibility="no-hide-descendants"
+          aria-hidden
+          style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
+          <View style={{ flex: 1, height: 1, backgroundColor: Colors.glassBorder }} />
+          <Body small color="textSecondary">
+            or
+          </Body>
+          <View style={{ flex: 1, height: 1, backgroundColor: Colors.glassBorder }} />
+        </View>
+        <Button
+          testID="auth-google"
+          label="Continue with Google"
+          // Glass, and no glow. The blue button above it is the one thing this screen is for,
+          // and two glowing buttons is a screen with no focal point -- the rule `button.tsx`
+          // states. Google's own branding rules are about their mark and their colours; this
+          // uses neither, and Gyan has no icon set to draw the G with.
+          variant="secondary"
+          glow={false}
+          loading={googleBusy}
+          onPress={withGoogle}
+        />
+        {googleError ? (
+          <Body small color="danger" accessibilityRole="alert">
+            {googleError}
+          </Body>
+        ) : null}
+      </View>
 
       <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
         <Body color="textSecondary">{w.switchText}</Body>

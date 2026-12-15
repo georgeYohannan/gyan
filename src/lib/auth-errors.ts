@@ -33,6 +33,15 @@ export function friendlyAuthError(error: { code?: string; message?: string; stat
       return 'Too many tries. Wait a few minutes, then try again.';
     case 'signup_disabled':
       return 'Sign ups are turned off right now.';
+    // The three Google ones. The first two are about Gyan being half set up rather than about
+    // anything the person did, so they say so plainly instead of blaming the sign in: an
+    // owner reading "Something went wrong" has nothing to go and fix.
+    case 'google_not_set_up':
+      return 'Signing in with Google is not switched on yet. Use your email and password for now.';
+    case 'google_no_session':
+      return 'Google sent you back, but without a sign in. Try again, or use your email and password.';
+    case 'no_password_on_this_account':
+      return 'You sign in with Google, so there is no password here to change.';
   }
   if (error.status === 0 || /network|fetch/i.test(error.message ?? '')) {
     return 'We could not reach the internet. Check your connection and try again.';

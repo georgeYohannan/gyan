@@ -5,8 +5,9 @@ import SignUpScreen from '@/app/(auth)/sign-up';
 
 const mockSignUp = jest.fn();
 const mockSignIn = jest.fn();
+const mockGoogle = jest.fn();
 jest.mock('@/lib/auth', () => ({
-  useAuth: () => ({ signUp: mockSignUp, signIn: mockSignIn }),
+  useAuth: () => ({ signUp: mockSignUp, signIn: mockSignIn, signInWithGoogle: mockGoogle }),
 }));
 // Links need a navigator. Tests only need to see the words.
 jest.mock('expo-router', () => {
@@ -22,6 +23,7 @@ jest.mock('expo-router', () => {
 beforeEach(() => {
   mockSignUp.mockReset();
   mockSignIn.mockReset();
+  mockGoogle.mockReset();
 });
 
 async function fill(email: string, password: string) {
@@ -290,5 +292,56 @@ describe('Sign up claims no limit it did not read', () => {
     // Comments explain the rule; code must not break it. Strip the comments, then look.
     const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     expect(code).not.toMatch(/\d+\s*(meetings|seats|minutes)/i);
+  });
+});
+
+/**
+ * The second way in, which both drawings asked for and the app did not have.
+ */
+describe('Continue with Google', () => {
+  test.each([
+    ['log in', <LogInScreen />],
+    ['sign up', <SignUpScreen />],
+  ])('is offered on %s', async (_name, element) => {
+    await render(element);
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeTruthy();
+  });
+
+  test('it does not glow, so the screen keeps one focal point', async () => {
+    // The same walk as the test above, which asserts every glowing surface is brand blue.
+    // This is the other half: the glass button beside it must not have picked one up.
+    const { toJSON } = await render(<LogInScreen />);
+    const tree = JSON.stringify(toJSON());
+    expect(tree).toContain('Continue with Google');
+    const glows = tree.split('boxShadow').length - 1;
+    // Reanimated renders the glowing button's style twice, so this is 2 for the one that
+    // glows. A third would be the Google button having gained one.
+    expect(glows).toBeLessThanOrEqual(2);
+  });
+
+  test('closing Google says nothing at all', async () => {
+    mockGoogle.mockResolvedValue({ cancelled: true });
+    await render(<LogInScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue with Google' }));
+    await waitFor(() => expect(mockGoogle).toHaveBeenCalled());
+    // No red line anywhere. Somebody who changed their mind was told nothing went wrong,
+    // because nothing did.
+    expect(screen.queryByText(/went wrong/)).toBeNull();
+    expect(screen.queryByText(/could not/)).toBeNull();
+  });
+
+  test('a real failure is shown', async () => {
+    mockGoogle.mockResolvedValue({ error: 'Signing in with Google is not switched on yet. Use your email and password for now.' });
+    await render(<SignUpScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue with Google' }));
+    expect(await screen.findByText(/not switched on yet/)).toBeTruthy();
+  });
+
+  test('the word between the two ways in is not read out as a sentence', async () => {
+    // "or" on its own, between two buttons, tells a listener less than nothing.
+    const { toJSON } = await render(<LogInScreen />);
+    const tree = JSON.stringify(toJSON());
+    expect(tree).toContain('"importantForAccessibility":"no-hide-descendants"');
+    expect(tree).toContain('"aria-hidden":true');
   });
 });
