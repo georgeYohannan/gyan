@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
-import { View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { Screen } from '@/components/ui/screen';
+import { TextButton } from '@/components/ui/text-button';
 import { TextField } from '@/components/ui/text-field';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
@@ -94,15 +94,14 @@ export function TwoFactorGate({ children }: PropsWithChildren) {
           error={error}
         />
         <Button label="Confirm" loading={busy} disabled={code.length !== 6} onPress={() => void confirm()} />
-        <View>
-          <Button
-            label="Sign in as somebody else"
-            variant="secondary"
-            onPress={() => {
-              void signOut();
-            }}
-          />
-        </View>
+        {/* Words, not a second pill. Confirm is what somebody who got this far is here to do;
+            signing in as somebody else is the escape hatch. See `TextButton`. */}
+        <TextButton
+          label="Sign in as somebody else"
+          onPress={() => {
+            void signOut();
+          }}
+        />
         <Body small color="textSecondary">
           Lost the app on your phone? Email gyan@gyantechai.com from the address you sign in
           with, and we will switch the code off for you so you can get back in.

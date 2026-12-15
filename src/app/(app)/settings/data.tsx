@@ -334,7 +334,13 @@ export default function DataPrivacyScreen() {
               error={privacyError}
             />
             {privacy?.isOwner ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+              // See the note on the same wrapper in `settings/security.tsx`: four radios with
+              // nothing grouping them are four unrelated controls to anybody listening.
+              <View
+                accessibilityRole="radiogroup"
+                aria-label="How long notes are kept"
+                accessibilityLabel="How long notes are kept"
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
                 {KEEPING_CHOICES.map((days) => (
                   <Choice
                     key={String(days)}

@@ -8,6 +8,7 @@ import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TextButton } from '@/components/ui/text-button';
 import { Spacing } from '@/constants/theme';
 import { takeInviteToken } from '@/lib/invite-link';
 import { acceptInvite, MESSAGES } from '@/lib/team';
@@ -88,15 +89,18 @@ export default function JoinScreen() {
           <Body color="danger" accessibilityRole="alert">
             {state.message}
           </Body>
+          {/* ONE OF THESE LEADS. They used to be two identical glass buttons, which says the
+              two are equally likely answers -- and they are not: an invite that failed is
+              almost always worth one more try, and going to Home is giving up on it. See
+              `TextButton`. */}
           <Button
             label="Try again"
-            variant="secondary"
             onPress={() => {
               setState({ step: 'joining' });
               void join();
             }}
           />
-          <Button label="Go to Home" variant="secondary" onPress={() => router.replace('/')} />
+          <TextButton label="Go to Home" onPress={() => router.replace('/')} />
         </GlassPanel>
       ) : null}
 

@@ -363,7 +363,14 @@ export default function IntegrationsScreen() {
                 hint="Whatever you choose here, you can always turn a single meeting on or off in Upcoming meetings."
               >
                 <GlassPanel>
-                  <View style={{ gap: Spacing.two }}>
+                  {/* A radiogroup, for the reason set out on the same wrapper in
+                      `settings/security.tsx`: loose radios are unrelated controls to
+                      anybody listening to the screen. */}
+                  <View
+                    accessibilityRole="radiogroup"
+                    aria-label="When Gyan joins by itself"
+                    accessibilityLabel="When Gyan joins by itself"
+                    style={{ gap: Spacing.two }}>
                     {RULES.map((option) => (
                       <RuleChoice
                         key={option}

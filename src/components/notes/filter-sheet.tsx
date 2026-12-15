@@ -139,6 +139,7 @@ export function FilterSheet({ visible, view, onApply, onClose, onClear, now = ne
                 options={DATE_PRESETS.map((p) => ({ key: p, label: PRESET_LABEL[p] }))}
                 chosen={[draft.preset]}
                 role="radio"
+                label="When"
                 onPress={(key) => setDraft({ ...draft, preset: key as DatePreset })}
               />
               {draft.preset === 'custom' ? (
@@ -163,6 +164,7 @@ export function FilterSheet({ visible, view, onApply, onClose, onClear, now = ne
               <Chips
                 options={STATUSES.map((s) => ({ key: s, label: s }))}
                 chosen={draft.statuses}
+                label="Status"
                 onPress={(key) => setDraft({ ...draft, statuses: toggle(draft.statuses, key as Status) })}
               />
             </Group>
@@ -171,6 +173,7 @@ export function FilterSheet({ visible, view, onApply, onClose, onClear, now = ne
               <Chips
                 options={ALL_SOURCES.map((s) => ({ key: s, label: SOURCE_LABEL[s] }))}
                 chosen={draft.sources}
+                label="Where it came from"
                 onPress={(key) => setDraft({ ...draft, sources: toggle(draft.sources, key as Source) })}
               />
             </Group>
@@ -179,6 +182,7 @@ export function FilterSheet({ visible, view, onApply, onClose, onClear, now = ne
               <Chips
                 options={[{ key: 'open', label: 'Still has something to do' }]}
                 chosen={draft.openActions ? ['open'] : []}
+                label="To-dos"
                 onPress={() => setDraft({ ...draft, openActions: !draft.openActions })}
               />
             </Group>
@@ -217,14 +221,25 @@ function Chips({
   chosen,
   onPress,
   role = 'checkbox',
+  label,
 }: {
   options: Option[];
   chosen: string[];
   onPress: (key: string) => void;
   role?: 'checkbox' | 'radio';
+  /** The question these pills answer, which is the group's own name. Pass the Group's title. */
+  label: string;
 }) {
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+    // THE PILLS ARE A GROUP, not a row of unrelated controls. Without this a screen reader
+    // reads each pill alone: no "3 of 5", and for the radio row no way to tell that choosing
+    // one unchooses the others. The heading above them is only a heading, and a heading is
+    // not what a listener is told when they land ON one of the pills.
+    <View
+      accessibilityRole={role === 'radio' ? 'radiogroup' : 'group'}
+      aria-label={label}
+      accessibilityLabel={label}
+      style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
       {options.map((option) => {
         const on = chosen.includes(option.key);
         return (

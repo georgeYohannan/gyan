@@ -9,6 +9,7 @@ import { Logo } from '@/components/ui/logo';
 import { PageHeader } from '@/components/ui/page-header';
 import { Pressable } from '@/components/ui/pressable';
 import { Screen } from '@/components/ui/screen';
+import { TextButton } from '@/components/ui/text-button';
 import { TextField } from '@/components/ui/text-field';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
@@ -242,24 +243,16 @@ export default function ForgotPasswordScreen() {
               loading={busy}
               onPress={() => void setNewPassword()}
             />
-            {/* A LINK, NOT A SECOND BUTTON. Two full-width buttons stacked are two things of
-                equal weight asking to be chosen between, and these are not equal: one is
-                what everybody is here to do and the other is for the minority whose email
-                never arrived. The 2026-12-11 entry on the Record screen makes the same
-                argument about a screen that exists to press one thing. */}
-            <Pressable
+            {/* Words, not a second pill. Two full-width buttons stacked are two answers of
+                equal weight asking to be chosen between, and these are not equal: one is what
+                everybody is here to do and the other is for the minority whose email never
+                arrived. See `TextButton`. */}
+            <TextButton
               testID="forgot-resend"
-              accessibilityRole="button"
-              accessibilityLabel="Send another code"
-              accessibilityState={{ disabled: busy }}
-              aria-disabled={busy}
+              label="Send another code"
               disabled={busy}
-              style={{ minHeight: MinTouchTarget, justifyContent: 'center', alignItems: 'center' }}
-              onPress={() => void send(true)}>
-              <Body small color={busy ? 'textSecondary' : 'link'}>
-                Send another code
-              </Body>
-            </Pressable>
+              onPress={() => void send(true)}
+            />
           </>
         )}
       </GlassPanel>

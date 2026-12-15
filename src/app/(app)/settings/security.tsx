@@ -319,7 +319,15 @@ export default function SecurityScreen() {
               error={signOutError}
             />
             {settings.isOwner ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+              // A radiogroup, not four loose radios. Without it a screen reader reads each
+              // chip on its own, so there is no "2 of 4" and no way to tell that choosing one
+              // unchooses the rest. `language-picker.tsx` has done it this way since it was
+              // built; these were the copies that did not.
+              <View
+                accessibilityRole="radiogroup"
+                aria-label="How long before Gyan signs you out"
+                accessibilityLabel="How long before Gyan signs you out"
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
                 {SIGN_OUT_CHOICES.map((minutes) => (
                   <Choice
                     key={minutes}
