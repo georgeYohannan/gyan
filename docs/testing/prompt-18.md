@@ -6,17 +6,63 @@ them one either.
 
 ---
 
-## The one thing you have to do, before this works at all
+## Two things to set up, in this order
+
+Yes — your own mailbox is the answer, and it solves more than the one problem.
+
+You are on the free Supabase plan, so you cannot edit the reset email while the project uses
+Supabase's built-in mail. Supabase's own words:
+
+> On the Free plan, projects created on or after June 3, 2026 can't change email templates
+> while they use the built-in email service. To edit templates, **set up custom SMTP**, turn on
+> the Send Email hook, or upgrade to a paid plan.
+
+So setting up SMTP is not a workaround. It is the door that unlocks the template edit, and it
+is free. Do step 1, and step 2 becomes possible.
+
+**It also fixes something you did not know was broken.** Without custom SMTP, Supabase "will
+refuse to deliver messages to addresses that are not part of the project's team". That means
+right now, today, a confirmation email can only reach you — nobody else can finish signing up
+for Gyan at all. Step 1 fixes that too, for every email Supabase sends, not just this one.
+
+And the sending limit goes from **2 emails an hour** to **30 an hour** for the whole project.
+
+---
+
+### Step 1 — point Supabase at the gyan@gyantechai.com mailbox
+
+Open the Supabase dashboard for the **test** project (not the live one), go to
+**Authentication → SMTP Settings** (dashboard → your project → Authentication → the SMTP
+Settings page), turn custom SMTP on, and fill it in:
+
+| Field | What to put |
+| --- | --- |
+| Sender email | `gyan@gyantechai.com` |
+| Sender name | `gyan` |
+| Host | `smtp.hostinger.com` |
+| Port | `587` — see the note below |
+| Username | `gyan@gyantechai.com` (the whole address, not just "gyan") |
+| Password | the mailbox password. It is the one already in your `.env.local` as `EXPO_SMTP_PASSWORD`. Copy it from there — do not type it into a chat or a file that gets committed |
+
+Save.
+
+**About the port.** Supabase's own example uses **587**, so try that first. If mail does not
+arrive, try **465** instead. Hostinger offers both.
+
+Ignore what `supabase/functions/_shared/sender.ts` says about port 587 being blocked — that is
+a rule about Gyan's *server functions*, which run somewhere else. This setting is Supabase's own
+mail server and is not subject to it. The two are genuinely different things, which is exactly
+why it is written down here.
+
+### Step 2 — put the code into the reset email
 
 Gyan emails a **short code**, not a link. The code only reaches people if the reset email
-carries it, and that email lives in the Supabase dashboard, not in the app. Until you do this,
-the app works perfectly and the email arrives with **no code in it**.
+carries it. This step is not possible until step 1 is saved.
 
-1. Open the Supabase dashboard for the **test** project (not the live one).
-2. Go to **Authentication → Emails** (it may be called Email Templates).
-3. Choose **Reset Password**.
-4. Set the subject to: `Your Gyan code`
-5. Replace the message with exactly this:
+1. Go to **Authentication → Emails** (it may be called Email Templates).
+2. Choose **Reset Password**.
+3. Set the subject to: `Your Gyan code`
+4. Replace the message with exactly this:
 
 ```html
 <h2>Reset your Gyan password</h2>
@@ -28,18 +74,30 @@ the app works perfectly and the email arrives with **no code in it**.
 
 `{{ .Token }}` is the code. Keep those two curly braces exactly as they are.
 
-6. Save.
+5. Save.
 
-### Two things to tell me afterwards
+### One thing to tell me afterwards
 
-- **How long a code lasts.** In the dashboard, under **Authentication → Sign In / Providers →
-  Email**, there is a setting called **Email OTP Expiration**, in seconds. Tell me the number
-  and I will put the real figure into the email instead of "a short while".
-- **Whether the reset emails are going through your own mailbox.** Supabase's built-in mail
-  sends **2 emails an hour, for the whole project**, which is fine for you testing and nowhere
-  near enough for real customers. Gyan's own gyan@gyantechai.com mailbox at Hostinger is
-  already used for recap emails; the Supabase sign-in emails are a separate setting
-  (**Project Settings → Authentication → SMTP**). This needs to be filled in before launch.
+**How long a code lasts.** Under **Authentication → Sign In / Providers → Email** there is a
+setting called **Email OTP Expiration**, in seconds. Tell me the number and I will put the real
+figure into the email instead of "a short while".
+
+---
+
+## Two things for before launch, not for today
+
+- **30 emails an hour is for the whole project, not per person.** Fine for you testing. At
+  launch, every sign-up confirmation and every password reset for every customer shares that
+  one allowance. It can be raised, and should be looked at before real customers arrive.
+- **Hostinger is a mailbox, not a sending service.** It works, and Gyan already sends recap
+  emails and team invites through it, so this keeps everything in one place. But Supabase's
+  recommended services are Resend, Amazon SES, Postmark, SendGrid, ZeptoMail and Brevo — built
+  for this, with better deliverability and far higher limits. The mailbox also has its own
+  ceiling: 1,000 emails a day on Hostinger Business Starter, which is written down in
+  `supabase/functions/_shared/sender.ts`. Worth revisiting before launch, not worth changing now.
+- Supabase also advises setting up **SPF, DKIM and DMARC** for the sending domain, to stop the
+  emails landing in spam. Hostinger sets these up for mail on your own domain; worth confirming
+  they are there when you check the first real email arrives.
 
 ---
 
@@ -62,7 +120,10 @@ the app works perfectly and the email arrives with **no code in it**.
   account with that email", anybody could use this screen to find out, one address at a time,
   who uses Gyan.
 - **Tap Send me a code several times quickly.** You should see "Too many tries. Wait a few
-  minutes, then try again" rather than anything technical.
+  minutes, then try again" rather than anything technical. The allowance is 30 an hour for the
+  whole project once step 1 is done, so this takes a while to trigger on purpose.
+- **Check the email really came from gyan@gyantechai.com**, and that it did not land in spam.
+  That is the thing step 1 changed, and it is worth seeing with your own eyes once.
 - **Check it on a phone**, not only in the browser. The whole thing happens inside the app —
   you should never be thrown out into a browser.
 
