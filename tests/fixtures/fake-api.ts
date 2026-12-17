@@ -108,6 +108,35 @@ export type FakeData = {
   askAnswers: ChatAnswer[];
   /** The words inside a pasted-text note, as the private bucket would hand them back. */
   textWords: string;
+
+  // --- prompt 20: the player, highlights and share links ---
+  /** The highlights already on the open note. */
+  highlights: Row[];
+  /** Make saving a highlight fail, with the database's own word for it. */
+  highlightError?: string;
+  /** The share links already made for the open note. */
+  shareLinks: Row[];
+  /** Whether this account allows link sharing at all, and whether this person is the owner. */
+  sharingAllowed: boolean;
+  sharingIsOwner: boolean;
+  /** Make making a link fail, with the database's own word for it, e.g. 'sharing_off'. */
+  shareError?: string;
+  /**
+   * What the `share-view` function answers.
+   *
+   * Set to a refusal to test an expired or turned-off link. The default is a live link that
+   * carries the transcript, because that is the one a test usually wants to read.
+   */
+  shareView?: Record<string, unknown>;
+  /**
+   * Whether the private bucket will sign a playing address for the recording.
+   *
+   * False stands in for a note whose file is not there, which is what the player's "Gyan could
+   * not play this recording" is for.
+   */
+  canSignAudio: boolean;
+  /** How long the stand-in recording is, in seconds. The player reads it from the file itself. */
+  audioSeconds: number;
   /** The person's preferred language, as the profiles table would hand it back. */
   preferredLanguage: string;
   /**
@@ -781,6 +810,47 @@ function whyFor(m: FakeMeeting, calendar: FakeCalendar): string {
   return 'your auto-join rule covers it';
 }
 
+/**
+ * A made-up share code of the shape `create_share_link` really makes: 64 hex characters.
+ *
+ * CALLED A CODE AND NOT A TOKEN ON PURPOSE. `scripts/scan-secrets.js` reads any name ending in
+ * TOKEN with a long random-looking value as a key about to be committed, and it stopped this
+ * very commit. The founder chose renaming over switching the scanner off for this file
+ * (2026-12-16): the check stays exactly as strict everywhere, and "code" is what this is --
+ * the code in a share link's address.
+ */
+export const SHARE_CODE = 'ab12cd34'.repeat(8);
+export const SHARE_LINK_ID = '77777777-0000-4000-8000-00000000s101'.replace('s1', 'a1');
+
+/**
+ * A REAL, PLAYABLE RECORDING, built here rather than kept as a file in the repo.
+ *
+ * The player has to load something a browser will really decode, or every test of it proves
+ * only that a button can be pressed. Silence at 4 kHz, 8-bit, mono: Chromium decodes it, it
+ * reports a true duration, and two minutes of it is under half a megabyte, built in a
+ * millisecond and never committed.
+ */
+export function silentWav(seconds: number): Buffer {
+  const rate = 4000;
+  const samples = rate * seconds;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + samples, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // the size of this block
+  header.writeUInt16LE(1, 20); // plain PCM
+  header.writeUInt16LE(1, 22); // one channel
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate, 28); // bytes a second
+  header.writeUInt16LE(1, 32); // bytes per sample
+  header.writeUInt16LE(8, 34); // bits per sample
+  header.write('data', 36);
+  header.writeUInt32LE(samples, 40);
+  // 128 is the middle of an 8-bit sample, which is silence rather than a click.
+  return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+}
+
 export const DEFAULTS: FakeData = {
   notes: [noteRow()],
   segments: SEGMENTS,
@@ -794,6 +864,12 @@ export const DEFAULTS: FakeData = {
   askMessages: [],
   askAnswers: [{ ok: true, answer: ASK_ANSWER, sources: ASK_SOURCES, remaining: 18 }],
   textWords: TEXT_NOTE_WORDS,
+  highlights: [],
+  shareLinks: [],
+  sharingAllowed: true,
+  sharingIsOwner: true,
+  canSignAudio: true,
+  audioSeconds: 120,
   preferredLanguage: 'en',
   savedTranslations: {},
   translations: ALL_TRANSLATIONS,
@@ -918,6 +994,8 @@ export type Recorder = {
    * to-do saves nothing but the tick should not have to step over them to find out.
    */
   searches: { name: string; body: unknown }[];
+  /** Every playing address the app asked the private bucket to sign (prompt 20). */
+  signedLinks: string[];
 };
 
 const session = () => ({
@@ -948,7 +1026,25 @@ const json = (route: Route, body: unknown, status = 200) =>
  * Returns a recorder, so a script can check what the app asked the server to do.
  */
 export async function installFakes(page: Page, overrides: Partial<FakeData> = {}): Promise<Recorder> {
-  const data: FakeData = { ...DEFAULTS, ...overrides };
+  /**
+   * EVERY LIST THE FAKE SERVER CHANGES GETS A COPY OF ITS OWN.
+   *
+   * `{ ...DEFAULTS }` copies the fields, not the arrays inside them -- so a handler that pushes
+   * a row onto `data.highlights` was pushing it onto the module-level DEFAULTS array, and the
+   * next script in the file started with the last one's leftovers. The highlight scripts found
+   * it the hard way: starring a line turned the star OFF, because the fakes said it was already
+   * on. `docs/security/audit-1.md` records the same shape of bug from 2026-11-21 ("a test
+   * fixture leaked settings between browser scripts"), which is why this is a named step with a
+   * reason rather than a spread.
+   */
+  const data: FakeData = {
+    ...DEFAULTS,
+    highlights: [...(overrides?.highlights ?? DEFAULTS.highlights)],
+    shareLinks: [...(overrides?.shareLinks ?? DEFAULTS.shareLinks)],
+    ...overrides,
+  };
+  data.highlights = [...data.highlights];
+  data.shareLinks = [...data.shareLinks];
   const recorder: Recorder = {
     functionCalls: [],
     updates: [],
@@ -956,6 +1052,7 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     storageRemovals: [],
     searches: [],
     resetCodesAsked: [],
+    signedLinks: [],
   };
 
   // Login, logout and "who am I". No real account is used.
@@ -1103,6 +1200,64 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     // fake storage route above, so this stands in for the joining and the note is simply queued.
     // SEARCHING BY MEANING. No OpenAI is ever called: the real function never runs here. The
     // app sends its words and its filters and gets passages back, exactly as it would.
+    // OPENING A SHARE LINK (prompt 20). The only function in Gyan answered without a login, so
+    // this is also the only one these scripts call with the session cleared.
+    if (name === 'share-view') {
+      const asked = body as { token?: string } | undefined;
+      if (data.shareView) return json(route, data.shareView, 200);
+      if (asked?.token !== SHARE_CODE) {
+        return json(
+          route,
+          {
+            ok: false,
+            reason: 'not_found',
+            message: 'This link does not work. Check it was copied in full, or ask whoever sent it for a new one.',
+          },
+          200,
+        );
+      }
+      const link = data.shareLinks[0];
+      const withTranscript = link ? !!link.include_transcript : true;
+      return json(
+        route,
+        {
+          ok: true,
+          include_transcript: withTranscript,
+          note: {
+            title: data.notes[0]?.title ?? 'Shared note',
+            created_at: data.notes[0]?.created_at ?? new Date().toISOString(),
+            spoken_language: 'en',
+            duration_seconds: 600,
+          },
+          summary: data.summary
+            ? {
+                language: data.summary.language,
+                overview: data.summary.overview,
+                key_points: data.summary.key_points,
+                decisions: data.summary.decisions,
+                open_questions: data.summary.open_questions,
+              }
+            : null,
+          action_items: data.actionItems.map((a) => ({
+            text: a.text,
+            owner_name: a.owner_name ?? null,
+            due_text: a.due_text ?? null,
+            done: !!a.done,
+          })),
+          highlights: data.highlights.map((h) => ({ quote: h.quote, note: h.note ?? null, start_ms: h.start_ms })),
+          // Null, not an empty list: a hidden transcript was never read at all.
+          transcript: withTranscript
+            ? data.segments.map((seg) => ({
+                speaker_label: seg.speaker_label,
+                start_ms: seg.start_ms,
+                text: seg.text,
+              }))
+            : null,
+        },
+        200,
+      );
+    }
+
     if (name === 'embed') {
       const asked = body as { query?: string; limit?: number; offset?: number } | undefined;
       recorder.searches.push({ name: 'embed', body });
@@ -1424,8 +1579,35 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
   await page.route('**/storage/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    // Reading a pasted-text note's words back out of the bucket.
+
+    // SIGNING A PLAYING ADDRESS for a note's recording (prompt 20). supabase-js posts to
+    // /object/sign/<bucket>/<path> and reads `signedURL` back, which it then hangs off the
+    // project's own address -- so the address it ends up with is routed by this same handler.
+    if (request.method() === 'POST' && path.includes('/object/sign/')) {
+      recorder.signedLinks.push(path);
+      if (!data.canSignAudio) {
+        return route.fulfill({
+          status: 404,
+          contentType: 'application/json',
+          body: '{"error":"Object not found"}',
+        });
+      }
+      const after = path.slice(path.indexOf('/object/sign/') + '/object/sign/'.length);
+      return json(route, { signedURL: `/object/sign/${after}?token=fake-playing-token` });
+    }
+
     if (request.method() === 'GET') {
+      // The recording itself. A real WAV, so the player really loads it, really knows how long
+      // it is and really plays -- see silentWav.
+      if (/\.(mp3|m4a|wav|webm|mp4|mov)(\?|$)/.test(path) || path.includes('/object/sign/')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'audio/wav',
+          headers: { 'Accept-Ranges': 'bytes' },
+          body: silentWav(data.audioSeconds),
+        });
+      }
+      // Reading a pasted-text note's words back out of the bucket.
       return route.fulfill({ status: 200, contentType: 'text/plain', body: data.textWords });
     }
     // Deleting a note's recording. supabase-js sends the paths as "prefixes".
@@ -1504,6 +1686,88 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         body = request.postDataJSON();
       } catch {
         body = undefined;
+      }
+
+      // --- highlights and share links (prompt 20) ---
+      if (fn === 'save_highlight') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.highlightError) {
+          return json(route, { message: data.highlightError, code: 'P0001' }, 400);
+        }
+        const asked = body as { p_segment_id: string; p_quote: string; p_note?: string | null };
+        // The real function holds ONE highlight per line per person, so saving the same line
+        // again changes that row rather than making a second one. A fake that piled them up
+        // would make the star look like it worked when the database had refused.
+        const already = data.highlights.findIndex((h) => h.segment_id === asked.p_segment_id);
+        const row = {
+          id: already >= 0 ? data.highlights[already].id : `h-${data.highlights.length + 1}`,
+          segment_id: asked.p_segment_id,
+          // The real one takes the moment from the LINE, never from the request.
+          start_ms: data.segments.find((seg) => seg.id === asked.p_segment_id)?.start_ms ?? 0,
+          quote: asked.p_quote,
+          note: asked.p_note ?? (already >= 0 ? data.highlights[already].note : null),
+          created_by: FAKE_USER.id,
+          created_at: new Date().toISOString(),
+        };
+        if (already >= 0) data.highlights[already] = row;
+        else data.highlights.push(row);
+        return json(route, row.id);
+      }
+
+      if (fn === 'set_highlight_note') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_id: string; p_note: string };
+        const at = data.highlights.findIndex((h) => h.id === asked.p_id);
+        if (at >= 0) data.highlights[at] = { ...data.highlights[at], note: asked.p_note || null };
+        return json(route, null);
+      }
+
+      if (fn === 'delete_highlight') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_id: string };
+        data.highlights = data.highlights.filter((h) => h.id !== asked.p_id);
+        return json(route, null);
+      }
+
+      if (fn === 'get_sharing_settings') {
+        return json(route, [
+          { account_id: ACCOUNT_ID, is_owner: data.sharingIsOwner, sharing_allowed: data.sharingAllowed },
+        ]);
+      }
+
+      if (fn === 'save_sharing_settings') {
+        recorder.functionCalls.push({ name: fn, body });
+        data.sharingAllowed = !!(body as { p_allowed: boolean }).p_allowed;
+        return json(route, data.sharingAllowed);
+      }
+
+      if (fn === 'create_share_link') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.shareError) {
+          return json(route, { message: data.shareError, code: 'P0001' }, 400);
+        }
+        const asked = body as { p_include_transcript: boolean; p_expires_at: string };
+        const row = {
+          id: `share-${data.shareLinks.length + 1}`,
+          token: SHARE_CODE,
+          include_transcript: !!asked.p_include_transcript,
+          expires_at: asked.p_expires_at,
+          revoked_at: null,
+          view_count: 0,
+          last_viewed_at: null,
+          created_at: new Date().toISOString(),
+        };
+        data.shareLinks = [row, ...data.shareLinks];
+        return json(route, [row]);
+      }
+
+      if (fn === 'revoke_share_link') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_id: string };
+        data.shareLinks = data.shareLinks.map((l) =>
+          l.id === asked.p_id ? { ...l, revoked_at: new Date().toISOString() } : l,
+        );
+        return json(route, null);
       }
 
       // --- recording a meeting from the browser (prompt 14.6) ---
@@ -1797,6 +2061,12 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
             },
           ];
         }
+        // Both of these are read by the app as plain rows under the database's own rules, so
+        // they belong here with the other tables rather than among the function calls.
+        case 'highlights':
+          return data.highlights;
+        case 'share_links':
+          return data.shareLinks;
         case 'transcript_segments':
           return data.segments;
         case 'summaries':

@@ -274,6 +274,13 @@ test('DELETING AN ACCOUNT SAYS WHAT STAYS, and no longer claims gyan keeps no co
   await installFakes(page);
   await signIn(page);
   await openData(page);
+  // THIS LINE WAS MISSING AND THIS TEST HAS BEEN FAILING SINCE 2026-12-15, when the panels on
+  // this screen were folded shut so that the end of the scroll would not land on Delete your
+  // account. Every other test in this block was given an `openPanel` that day and this one was
+  // not, so it has been looking for words that are no longer drawn until somebody opens the
+  // panel. Found on 2026-12-16 while re-running every script, and checked against the code
+  // WITHOUT that round's changes to be sure it was not caused by them.
+  await openPanel(page, 'data-delete-account');
 
   await expect(page.getByText('What stays, and why:')).toBeVisible();
   await expect(page.getByText('The record of what happened on the account')).toBeVisible();

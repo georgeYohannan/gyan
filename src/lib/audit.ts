@@ -28,7 +28,15 @@ export type AuditAction =
   // supabase/migrations/20261203100000_calendar.sql. A word in one and not the others is either
   // a row the database refuses to write or a row the screen cannot read.
   | 'calendar_connect'
-  | 'calendar_disconnect';
+  | 'calendar_disconnect'
+  // Share links (prompt 20). `note_share` already existed and means "emailed a recap", so these
+  // get their own words rather than being folded into it -- a sentence that cannot tell an
+  // email to a colleague apart from a public link is no use to the person reading the record.
+  // `share_view` is the only action in Gyan with NOBODY behind it: a shared page has no login,
+  // so there is no actor and `sentenceFor` says so rather than inventing one.
+  | 'share_create'
+  | 'share_view'
+  | 'share_revoke';
 
 export type AuditEntry = {
   id: number;
@@ -85,6 +93,14 @@ export function sentenceFor(entry: AuditEntry): string {
       return `${who} connected ${calendarName(entry.detail)}`;
     case 'calendar_disconnect':
       return `${who} disconnected ${calendarName(entry.detail)}`;
+    case 'share_create':
+      return `${who} made a share link${entry.detail.include_transcript ? ', with the transcript' : ', without the transcript'}`;
+    case 'share_view':
+      // No actor on purpose. Whoever opened it has no Gyan login, and Gyan deliberately keeps
+      // nothing about them -- no address, no browser, no country.
+      return 'Somebody opened a share link';
+    case 'share_revoke':
+      return `${who} turned off a share link`;
     default:
       return `${who} did something`;
   }
@@ -100,6 +116,8 @@ function settingName(detail: Record<string, unknown>): string {
       return 'the automatic sign out time';
     case 'calendar_rule':
       return 'when Gyan joins meetings by itself';
+    case 'sharing_allowed':
+      return 'whether notes may be shared by link';
     default:
       return 'a setting';
   }
@@ -180,7 +198,10 @@ export async function listAudit(
  * Writes down something the person just did. Fire and forget on purpose: the record is
  * worth having, and never worth stopping somebody from using the app over.
  */
-export async function recordMyAction(action: 'sign_in' | 'note_view' | 'consent_accept', meetingId?: string): Promise<void> {
+export async function recordMyAction(
+  action: 'sign_in' | 'note_view' | 'consent_accept' | 'note_export',
+  meetingId?: string,
+): Promise<void> {
   try {
     await getSupabase().rpc('record_my_action', { p_action: action, p_meeting_id: meetingId ?? null });
   } catch {

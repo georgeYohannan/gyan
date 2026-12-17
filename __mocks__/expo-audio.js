@@ -118,6 +118,155 @@ const recorder = {
   },
 };
 
+
+/**
+ * THE PLAYER STAND-IN, added for the note audio player (prompt 20).
+ *
+ * The same rule as the recorder above: as unhelpful as the real thing. In particular
+ * `seekTo` returns a promise and `setPlaybackRate` does not, because that is what the real
+ * API does and code that awaits the wrong one has to be found here rather than on a phone.
+ *
+ * `duration` is 0 and `isLoaded` is false until a source is given, which is the real
+ * behaviour and the reason the bar has a loading state at all.
+ */
+/**
+ * Who to tell when the player changes.
+ *
+ * THE REAL HOOK RE-RENDERS, SO THIS ONE HAS TO. `useAudioPlayerStatus` subscribes to the
+ * player's own events, so pressing play really does redraw the bar with "Pause" on it. The
+ * first version of this stand-in only returned a snapshot when something else happened to
+ * redraw, which made every test of a control look as if the control did nothing.
+ */
+const listeners = new Set();
+
+function notify() {
+  for (const fn of [...listeners]) fn();
+}
+
+const playerState = {
+  source: null,
+  playing: false,
+  currentTime: 0,
+  duration: 0,
+  isLoaded: false,
+  isBuffering: false,
+  playbackRate: 1,
+  /** Everything that was asked of it, in order, so a test can assert what happened. */
+  calls: [],
+  /** Set to make `seekTo` reject, standing in for a signed link that has lapsed. */
+  failSeek: false,
+  /** How many players were made. A second one means a leak. */
+  made: 0,
+};
+
+function resetPlayer() {
+  listeners.clear();
+  playerState.source = null;
+  playerState.playing = false;
+  playerState.currentTime = 0;
+  playerState.duration = 0;
+  playerState.isLoaded = false;
+  playerState.isBuffering = false;
+  playerState.playbackRate = 1;
+  playerState.calls = [];
+  playerState.failSeek = false;
+  playerState.made = 0;
+}
+
+const player = {
+  id: 'stand-in-player',
+  get currentTime() {
+    return playerState.currentTime;
+  },
+  set currentTime(value) {
+    playerState.currentTime = value;
+  },
+  get duration() {
+    return playerState.duration;
+  },
+  get playing() {
+    return playerState.playing;
+  },
+  get paused() {
+    return !playerState.playing;
+  },
+  get isLoaded() {
+    return playerState.isLoaded;
+  },
+  get isBuffering() {
+    return playerState.isBuffering;
+  },
+  get playbackRate() {
+    return playerState.playbackRate;
+  },
+  set playbackRate(value) {
+    playerState.playbackRate = value;
+  },
+  play() {
+    playerState.calls.push('play');
+    playerState.playing = true;
+    notify();
+  },
+  pause() {
+    playerState.calls.push('pause');
+    playerState.playing = false;
+    notify();
+  },
+  async seekTo(seconds) {
+    playerState.calls.push(`seekTo:${seconds}`);
+    if (playerState.failSeek) throw new Error('link lapsed');
+    playerState.currentTime = seconds;
+    notify();
+  },
+  setPlaybackRate(rate) {
+    playerState.calls.push(`rate:${rate}`);
+    playerState.playbackRate = rate;
+    notify();
+  },
+  replace(source) {
+    playerState.calls.push(`replace:${source}`);
+    playerState.source = source;
+    // A real player starts from the beginning of a new source and has to load it.
+    playerState.currentTime = 0;
+    playerState.isLoaded = true;
+    playerState.duration = playerState.duration || 120;
+    notify();
+  },
+  remove() {
+    playerState.calls.push('remove');
+  },
+  setActiveForLockScreen() {},
+  clearLockScreenControls() {},
+  addListener() {
+    return { remove() {} };
+  },
+};
+
+/**
+ * Moves the play head, the way the real player's `updateInterval` does four times a second.
+ * A test wraps this in `act` and the bar redraws, exactly as it does on a device.
+ */
+function tick(seconds) {
+  playerState.currentTime = seconds;
+  notify();
+}
+
+function playerStatus() {
+  return {
+    id: player.id,
+    currentTime: playerState.currentTime,
+    duration: playerState.duration,
+    playing: playerState.playing,
+    isLoaded: playerState.isLoaded,
+    isBuffering: playerState.isBuffering,
+    playbackRate: playerState.playbackRate,
+    mute: false,
+    loop: false,
+    didJustFinish: false,
+    reasonForWaitingToPlay: null,
+  };
+}
+
 function permissionResponse() {
   const granted = state.permission === 'granted';
   return {
@@ -133,12 +282,36 @@ function permissionResponse() {
 module.exports = {
   __recorder: state,
   __reset: reset,
+  __player: playerState,
+  __resetPlayer: resetPlayer,
+  __tick: tick,
 
   PermissionStatus,
   useAudioRecorder: () => recorder,
   useAudioRecorderState: () => recorder.getStatus(),
-  createAudioPlayer: () => ({ play() {}, pause() {}, remove() {} }),
-  useAudioPlayer: () => ({ play() {}, pause() {} }),
+  createAudioPlayer: (source) => {
+    playerState.made += 1;
+    if (source) player.replace(source);
+    return player;
+  },
+  useAudioPlayer: (source, options) => {
+    playerState.made += 1;
+    playerState.lastOptions = options;
+    if (source) player.replace(source);
+    return player;
+  },
+  useAudioPlayerStatus: () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const React = require('react');
+    const [, bump] = React.useReducer((n) => n + 1, 0);
+    React.useEffect(() => {
+      listeners.add(bump);
+      return () => {
+        listeners.delete(bump);
+      };
+    }, []);
+    return playerStatus();
+  },
 
   async getRecordingPermissionsAsync() {
     state.calls.push('getPermission');

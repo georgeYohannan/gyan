@@ -913,3 +913,174 @@ twelve. Seats are the other countable thing in Gyan and this was the last screen
 - 2026-12-15: **The deployed web app at gyan.expo.app is still the 11 December build, and Google will not work there until it is redeployed.** Checked rather than assumed: its JavaScript chunks contain no "Continue with Google" at all, which also means it has none of the `detectSessionInUrl` fix. This matters more than usual now, because gyan.expo.app is also the Site URL -- so it is where Supabase sends anybody whose address is refused, and an old build is what they land on. That is exactly what the founder saw as "the old log in screen" on every device at once.
 - 2026-12-15: **Expo Go cannot sign in with Google and no wildcard will fix it, because Supabase will not match a numeric host.** `exp://**` was added to the Redirect URLs list and the real address was still refused, so the project was probed one shape at a time: `exp://host`, `exp://host:8081/path` and `exp://a.b` are all ALLOWED, while `exp://1.2.3.4` and `exp://192.168.1.50:8081/--/` are REFUSED. It is not the port, it is not the path and it is not the dots -- it is the host being an IP address, and an Expo Go address ALWAYS has one, because it is the laptop on the local network. The answer is a development build, where the address is `gyan://` and already allowed; the same build recording has needed since 2026-12-11. The only other way is pasting today's literal address in, which stops working when the network hands out a different one. Worth writing down mostly because `exp://**` looks exactly like it ought to work, and the way to find out took four minutes of probing rather than four hours of guessing -- which is what `npm run check:redirects` is for.
 - 2026-12-15: **A Settings row that DOES something is coloured like a control; a row that goes somewhere is not.** The founder said there was "no sign out on the phone applications". There always has been one, four rows down Settings -- it simply did not look like anything. Every other row on that screen carries a `›` and Log out deliberately does not, because a chevron promises a screen that is coming and logging out is not a screen (the reasoning in `nav-row.tsx` from prompt 10, which is still right). What that left was ordinary white text over a grey line reading "Signed in as sam@…" -- which is precisely the shape of a row that states a FACT rather than offers an action, and it is sitting in a group with three rows that do state facts. The title now takes `Colors.link` when the row has an `onPress` rather than an `href`. That is how Gyan colours a control made of words everywhere else, it says "press me" without promising somewhere to go, and because it is driven off which prop was passed there is nothing for the next person to remember.
+
+## 2026-12-16 — Listening to a note, marking it, sharing it, exporting it (prompt 20)
+
+### What the founder chose, before anything was built
+
+- **The PDF is made by the DEVICE, not by Gyan's server.** The founder was shown both and chose
+  this one knowing the cost: on a computer the PDF arrives through the browser's print box rather
+  than as a download, and no browser script can press a button inside that box. The reason it is
+  the right trade is languages. A PDF has to carry its own letter shapes, and nine of the
+  twenty-five languages Gyan offers need letters that STACK (Devanagari, Malayalam, Tamil and the
+  rest) and two need letters that JOIN (Arabic, Urdu). No library that runs on a server does that
+  without a text-shaping engine, so a server-made PDF would have been perfect in English and
+  broken in Hindi — and broken in a way nobody here would ever have noticed, because every test
+  anybody writes is in English. The phone's and the browser's own print engines shape text
+  properly because that is what they are for. **Word and Markdown are plain UTF-8 and correct
+  everywhere**, which is why the dialog offers Word as the always-right option.
+
+- **A share link never carries the recording.** Offered as an option and turned down. A recording
+  is the most sensitive thing a note holds and the hardest to take back once it has been
+  forwarded; the summary, the action items and the highlights are what somebody actually wants to
+  show. It is enforced in SQL rather than on a screen: `read_share_link` returns no file path at
+  all, so there is nothing a shared page could ask storage to sign even if a later edit wanted to.
+
+- **Marking part of a line works on a computer and not on a phone**, and the help says so. React
+  Native gives an app no way to read a text selection — `selectable` text gets the operating
+  system's own copy menu and the app is never told what was in it. The only workaround is drawing
+  the transcript in a web view, which would cost the whole screen and is banned by
+  `__tests__/no-html-rendering-test.ts` anyway. So the **star** is how a line is marked everywhere,
+  and dragging is a computer-only extra. `src/lib/text-selection.ts` is the phone half and it
+  deliberately does nothing, with the reason written in it.
+
+- **The checklist is `docs/testing/prompt-20.md`.** The brief asked for prompt-18.md, which already
+  held the forgot-password checklist from the 15th. Overwriting it would have destroyed the written
+  record of a feature tested three days ago.
+
+### Decisions taken while building
+
+- **Sharing is ALLOWED when nobody has said otherwise, which is the opposite of the meeting bot.**
+  A missing `meeting_bot` row means OFF because a bot records people who did not ask to be
+  recorded; a missing `sharing` row means ON because nothing is shared until an owner deliberately
+  makes a link with an expiry date on it. A switch nobody can find is a feature nobody uses. The
+  switch exists so a workspace can refuse link sharing outright, and it is checked when a link is
+  **made** and again every time one is **opened** — so switching it off kills links that have
+  already been sent, at once. `docs/data-model.md` says "missing means the safe default in both
+  cases"; the safe default is not the same word in both cases, and that is the argument.
+
+- **One SQL function decides what a shared page shows, and the app cannot call it.**
+  `public.read_share_link` is `security definer`, granted to `service_role` and nothing else, and
+  it is never asked what to include — so the TypeScript in front of it cannot widen a link, now or
+  after somebody edits it in a hurry. It returns one jsonb document with no note id, no account id,
+  no file path, nobody's name, no mind map and no chat. The live database checks prove a hidden
+  transcript is **absent** from that answer rather than merely unshown.
+
+- **The shared page had to be a server function, not a loosened database rule.**
+  `__tests__/migrations-test.ts` fails the build if any migration ever writes
+  `grant … to anon` or `create policy … to anon`, which is the sharpest single constraint in this
+  project and worth keeping. So `share-view` is the **fourth and last** function that opens without
+  a login, and `__tests__/env-safety-test.ts` was updated from THREE to FOUR deliberately, with the
+  reason written beside it: the first three answer another computer, this one answers a person with
+  somebody's own words in it, which is why what it may answer with is decided in SQL.
+
+- **The share token is stored as written, not as a hash.** A stored hash would be safer against a
+  database leak, and it would also mean the owner could never copy their own link again — the link
+  would have to be shown once and then be unrecoverable. `invites.token` has worked the same way
+  since the first week and this follows it. 64 hex characters is 256 bits; it is not guessable.
+
+- **A `share_view` row is written once an hour per link, not once per reload.** Every reload of a
+  shared page is a view, and a record of what happened on an account is no use if one shared page
+  can fill it. The same idea as the one-minute rule `record_my_action` has always had, at the scale
+  this needs. **Nothing about the reader is kept at all** — no address, no browser, no country — so
+  the sentence is "Somebody opened a share link" and there is no actor.
+
+- **`note_export` finally does something.** It has been an allowed `audit_log` action since the
+  table was made on 2026-11-21 and nothing ever wrote one, exactly as `mind_maps` sat empty for a
+  month. It is written by `record_my_action` rather than by a server function, because the file is
+  built on the device and there is no server call to hang it off; that is safe for the same reasons
+  the other three are, and the function still hard-codes its short list.
+
+- **The player is docked at the bottom of the screen, under every tab.** It belongs to the note
+  rather than to one tab, and a player that scrolls off the top of the page cannot be paused —
+  which is the one thing somebody always wants to do in a hurry.
+
+- **Following the audio stops the moment the reader scrolls themselves**, and comes back with a
+  quiet button. `onScrollBeginDrag` was the obvious way to notice and is the wrong one: it fires
+  for a finger and not for a mouse wheel, so on a computer it would never have fired at all.
+  `Screen` gained an `onScroll` prop instead, and scrolls Gyan did itself are ignored for 700ms
+  afterwards — comparing positions does not separate them, because an animated scroll arrives
+  thirty times at positions nowhere near the target.
+
+- **An export carries the note's own words, never a translation.** A translation in Gyan always
+  comes with "Translated by AI" and a **Show original** beside it, which rule 7 of CLAUDE.md
+  requires, and a file has nowhere to put a toggle. So a translation is deliberately not exported
+  and the dialog says so, rather than shipping a file that breaks a rule quietly.
+
+- **The highlights list sits at the top of the Summary tab, not above the tab bar.** A note opens
+  on Summary, so the top of that tab IS the top of the note — and a list above the tabs would push
+  the four ways of reading a note down the screen on every note, including the great majority that
+  have no highlights at all. It draws nothing when there is nothing in it, for the same reason.
+
+- **A highlight belongs to the note, not the person.** Everybody on the account sees it, like the
+  summary and the to-dos, because it travels into the note's export and onto its shared page. The
+  side chat remains the one private thing. Only the person who made a highlight, or the account
+  owner, can remove it — the rule `delete_note` already uses.
+
+- **The zip writer is duplicated on purpose**, and a test makes that safe. A `.docx` is a zip of
+  XML, which is why exporting to Word needs no outside package at all — but a Deno server function
+  is bundled from `supabase/functions` and cannot import out of it, and pulling server code into
+  the app's bundle would tie a phone release to a change made for a server. So `src/lib/zip.ts` is
+  a copy, and `__tests__/zip-agreement-test.ts` feeds both the same files and compares the bytes.
+  The only thing wrong with two copies is that they drift.
+
+### Three things found while building, and all three were real
+
+- **The star on every unmarked line was disabled**, which is the one control the whole highlight
+  feature depends on. The check read `busy === lineId || busy === marked.get(lineId)`; with nothing
+  being saved both sides are `undefined`, and `undefined === undefined` is true. It type-checked,
+  it read correctly, and nothing threw. A browser script found it on its first run; no unit test
+  and no screenshot would have. It is now a named function with its own test
+  (`isHighlightBusy`), because the mistake is invisible inside markup.
+
+- **A hidden transcript does not hide a line you have highlighted**, and the first version of the
+  live database check asserted that it did — and failed, correctly. A highlight is a **quote from
+  the transcript**, and highlights are shared because the owner marked them on purpose. The
+  behaviour is right; what was missing was saying so, so the share dialog, the highlights list and
+  the help all now say it in words, and the check was rewritten to use a line nobody highlighted.
+
+- **`helpId="transcript"` pointed at a help entry that has never existed.** `HelpButton` draws
+  nothing for an id it does not know, so the "What language was spoken?" picker has had no help
+  button at all since it was built, and nothing said so. It points at `notePlayer` now.
+
+### One more, about the tools rather than the product
+
+- **`npm run check:db` threw away its own output when a check failed.** The checks run with
+  `ON_ERROR_STOP`, so one bad line makes psql exit non-zero — and with `set -e` on, that killed
+  the script while `OUT=$(…)` was still being assigned, so every line psql had printed was
+  discarded. The result was "Trying to break the rules:" followed by nothing at all, with no clue
+  which line was wrong. It cost a cycle here and would have cost the founder one. Fixed with
+  `|| true` and a comment saying why, and `psql:` lines now count as failures so a broken check
+  cannot read as a pass.
+
+### The design pass, and the one thing it caught
+
+Run over the five new surfaces (the player bar, the highlights list, the Share a link panel, the
+Export panel and the shared page) with the frontend-design skill, which CLAUDE.md asks for on any
+screen work and which a round in November was corrected for skipping.
+
+- **It caught four middle-dot joins that I had just written.** `Works until Jan 15, 2027 · no
+  transcript`, `Nov 17, 2026 · English`, `Priya · Friday`, and `Speaker 2 · 1:05` in the exported
+  files. Joining two facts with a middle dot is named in this log twice already — on 2026-11-21,
+  when the date and the source came apart on a note row, and on 2026-12-14, when a Sleek drawing
+  asked for `14:00 · Zoom` and was refused — and `home-screen-test.tsx` has guarded it with an
+  assertion ever since. It went in anyway, in four places, in one afternoon, which is the whole
+  argument for running the pass rather than trusting that a rule written down is a rule followed.
+  **When it stops working and what is on it are two facts, so they are two lines**; an owner and a
+  due date are joined with a comma, which is what `action-item-row.tsx` has always done; and the
+  shared page says **"Spoken language: English"**, which is the note page's own wording, so a
+  shared note reads like the note it came from.
+
+- **Two things the pass looked at and left alone.** The uppercase speaker label on a transcript
+  line is an all-caps label, which the same list names as a tell — and it is argued for in
+  `[id].tsx` already: a transcript is set like a script, and the capitals are `textTransform`, so
+  the real words are what a screen reader and `getByText` see. And the new surfaces use `Section`,
+  a heading with a hairline under it, rather than stacking glass cards, which is this project's
+  stated alternative to the identical-rounded-card look.
+
+- **Three things the pictures caught that no test could.** The shared page drew the Gyan mark with
+  no name beside it — on the one page in Gyan that a complete stranger lands on, which is the
+  exact fault the 2026-12-07 entry records about the login screen. The tick box in the Share panel
+  was centred against a two-line block, so it sat beside the explanation rather than beside the
+  thing it ticks (`tick-box.tsx` has `nudgeDown` for precisely this). And one help picture caught
+  Expo's own floating dev button sitting over the Home tab, so it was retaken.

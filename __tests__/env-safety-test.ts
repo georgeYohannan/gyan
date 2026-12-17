@@ -273,19 +273,30 @@ describe('supabase/config.toml', () => {
     }
   });
 
-  test('and exactly THREE of them are allowed in without a Supabase token', () => {
+  test('and exactly FOUR of them are allowed in without a Supabase token', () => {
     const toml = fs.readFileSync(path.join(root, 'supabase/config.toml'), 'utf8');
     const open = [...toml.matchAll(/\[functions\.([^\]]+)\]\s*\nverify_jwt = false/g)].map((m) => m[1]);
-    // These three, and only these three. Anything else appearing here is a mistake.
+    // These four, and only these four. Anything else appearing here is a mistake.
     //
     //   bot-webhook, calendar-webhook -- the bot service holds no Supabase token, so its
     //     signature is its whole identity, checked against MEETING_BOT_WEBHOOK_SECRET.
     //   calendar-oauth -- Google and Microsoft send the BROWSER back here, and a redirect is an
     //     ordinary navigation carrying no token at all. Its identity is the signed `state`.
+    //   share-view (prompt 20) -- a share link exists so that somebody with NO Gyan login can
+    //     read one note, so there is no token to ask for. Its identity is the 64 random hex
+    //     characters in the address, checked for shape here and looked up in SQL.
+    //
+    // WHY THE FOURTH IS DIFFERENT FROM THE OTHER THREE, and why it was still allowed. The first
+    // three answer another computer; this one answers a person, with somebody's own words in it.
+    // That is a bigger thing to open, so the words it may answer with are not decided in
+    // TypeScript at all: `public.read_share_link` decides, it is granted to `service_role` and
+    // to nobody else, and the function in front of it is never asked what to include -- so a
+    // careless edit to the function cannot widen a link. The live database checks prove a
+    // hidden transcript is ABSENT from that answer rather than merely unshown.
     //
     // This list growing is the single most consequential change anybody can make to this
     // project, which is why it is written down as a number and not as a pattern.
-    expect(open.sort()).toEqual(['bot-webhook', 'calendar-oauth', 'calendar-webhook']);
+    expect(open.sort()).toEqual(['bot-webhook', 'calendar-oauth', 'calendar-webhook', 'share-view']);
   });
 
   test('every server secret the calendar functions read is written down in two places', () => {

@@ -60,11 +60,16 @@ done
 
 echo ""
 echo "Trying to break the rules:"
-OUT=$(docker exec -i "$NAME" psql -U postgres -d gyan -q < "$HERE/02-behaviour-checks.sql" 2>&1)
-echo "$OUT" | grep -E '^---|PASS|FAIL|ERROR' | sed 's/^NOTICE:  //' | sed 's/^/  /'
+# `|| true` matters more than it looks. The checks run with ON_ERROR_STOP, so one bad line makes
+# psql exit non-zero -- and with `set -e` on, that used to kill this script while OUT was still
+# being assigned, which threw away every line psql had printed. The result was "Trying to break
+# the rules:" followed by nothing at all, with no clue which line was wrong. Keep the output,
+# then decide.
+OUT=$(docker exec -i "$NAME" psql -U postgres -d gyan -q < "$HERE/02-behaviour-checks.sql" 2>&1 || true)
+echo "$OUT" | grep -E '^---|PASS|FAIL|ERROR|^psql:' | sed 's/^NOTICE:  //' | sed 's/^/  /'
 
 PASSED=$(echo "$OUT" | grep -c 'PASS' || true)
-FAILED=$(echo "$OUT" | grep -cE 'FAIL|ERROR' || true)
+FAILED=$(echo "$OUT" | grep -cE 'FAIL|ERROR|^psql:' || true)
 
 echo ""
 if [ "$FAILED" -gt 0 ]; then

@@ -2817,3 +2817,561 @@ begin
 end $$;
 reset role;
 reset request.jwt.claim.sub;
+
+-- ======================================================================
+-- PROMPT 20. Highlights, and showing one note without a login.
+-- ======================================================================
+
+\echo '--- 29. highlights: your own account only, and a quote that was really said (prompt 20) ---'
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  a_account uuid := (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001');
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  line uuid := '99999999-0000-4000-8000-00000000c101';
+  made uuid;
+begin
+  -- A finished note of account A's, with one transcript line, written with the server key the
+  -- way the real pipeline writes one.
+  set local role service_role;
+  insert into public.meetings (id, account_id, created_by, title, source, status, file_path)
+  values (note_id, a_account, 'aaaaaaaa-0000-4000-8000-000000000001', 'Pricing call', 'upload', 'ready',
+          a_account::text || '/' || note_id::text || '/call.mp3');
+  insert into public.transcript_segments (id, meeting_id, speaker_label, start_ms, end_ms, text)
+  values (line, note_id, 'Speaker 1', 12000, 18000, 'We agreed to hold the price at forty pounds.'),
+         -- A second line that nobody highlights. It is what proves a hidden transcript is really
+         -- hidden, further down: the first line cannot prove it, because it gets highlighted and
+         -- a highlight is a quote FROM the transcript.
+         ('99999999-0000-4000-8000-00000000c102', note_id, 'Speaker 2', 40000, 44000,
+          'Leaky private words that were never highlighted.');
+  set local role authenticated;
+
+  made := public.save_highlight(note_id, line::text, 'hold the price at forty pounds', 'Check this with Sam');
+  if made is not null then
+    raise notice 'PASS: a line can be highlighted, with a note on it';
+  else
+    raise notice 'FAIL: saving a highlight gave nothing back';
+  end if;
+
+  -- The moment comes from the LINE, not from the request, so a highlight can never claim to be
+  -- at a time the line is not at.
+  if (select start_ms from public.highlights where id = made) = 12000 then
+    raise notice 'PASS: the moment is taken from the line itself';
+  else
+    raise notice 'FAIL: the moment was not taken from the line';
+  end if;
+
+  -- Starring the same line again is not a second highlight. The star is a toggle, so this is
+  -- what makes pressing it twice harmless rather than a pile of rows.
+  perform public.save_highlight(note_id, line::text, 'We agreed to hold the price at forty pounds.', null);
+  if (select count(*) from public.highlights where meeting_id = note_id) = 1 then
+    raise notice 'PASS: highlighting the same line twice is still one highlight';
+  else
+    raise notice 'FAIL: highlighting the same line twice made two rows';
+  end if;
+
+  -- And the note written on it is not thrown away by the second save.
+  if (select h.note from public.highlights h where h.id = made) = 'Check this with Sam' then
+    raise notice 'PASS: and the note written on it survives';
+  else
+    raise notice 'FAIL: the note on the highlight was lost';
+  end if;
+
+  -- THE ONE THAT MATTERS MOST HERE. A highlight travels into an export and onto a page
+  -- somebody outside Gyan reads, so words that were never said must not be storable as a quote.
+  begin
+    perform public.save_highlight(note_id, line::text, 'we agreed to double the price', null);
+    raise notice 'FAIL: a quote that was never said was accepted';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a quote that is not in the line is refused';
+  end;
+
+  begin
+    perform public.save_highlight(note_id, line::text, '   ', null);
+    raise notice 'FAIL: an empty quote was accepted';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: an empty quote is refused';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  line uuid := '99999999-0000-4000-8000-00000000c101';
+begin
+  if (select count(*) from public.highlights) = 0 then
+    raise notice 'PASS: another account cannot read your highlights';
+  else
+    raise notice 'FAIL: another account can read your highlights';
+  end if;
+
+  begin
+    perform public.save_highlight(note_id, line::text, 'hold the price', null);
+    raise notice 'FAIL: another account could highlight your note';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: another account cannot highlight your note';
+  end;
+
+  -- Writing straight into the table, with no function in the way.
+  begin
+    insert into public.highlights (meeting_id, account_id, segment_id, quote)
+    values (note_id, (select id from public.accounts where owner_id = 'bbbbbbbb-0000-4000-8000-000000000002'),
+            'x', 'words I made up');
+    raise notice 'FAIL: a highlight could be written straight into the table';
+  exception when others then
+    raise notice 'PASS: nobody can write a highlight from the app';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+\echo '--- 30. share links: expiry, turning off, and the account switch (prompt 20) ---'
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  made record;
+  answer jsonb;
+begin
+  select * into made from public.create_share_link(note_id, true, now() + interval '7 days');
+  if made.token ~ '^[0-9a-f]{64}$' then
+    raise notice 'PASS: a link is made, with a long random address';
+  else
+    raise notice 'FAIL: the address was not 64 random characters';
+  end if;
+
+  -- Making one is written down.
+  if (select count(*) from public.audit_log where action = 'share_create' and target_id = made.id) = 1 then
+    raise notice 'PASS: making a link is written down';
+  else
+    raise notice 'FAIL: making a link was not written down';
+  end if;
+
+  -- A link that never expires cannot be asked for.
+  begin
+    perform public.create_share_link(note_id, false, now() + interval '400 days');
+    raise notice 'FAIL: a link lasting over a year was allowed';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a link cannot be made to last more than a year';
+  end;
+  begin
+    perform public.create_share_link(note_id, false, now() - interval '1 day');
+    raise notice 'FAIL: a link that had already expired was allowed';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a link cannot be made already expired';
+  end;
+
+  -- THE APP CANNOT READ A SHARED PAGE. Only the server key may, which is the whole reason
+  -- there is no `anon` rule anywhere in this project.
+  begin
+    perform public.read_share_link(made.token);
+    raise notice 'FAIL: a signed-in person could call read_share_link';
+  exception when others then
+    raise notice 'PASS: the app cannot call read_share_link at all';
+  end;
+
+  -- Now as the server, which is what the share-view function is.
+  set local role service_role;
+  answer := public.read_share_link(made.token);
+  if (answer ->> 'ok')::boolean then
+    raise notice 'PASS: a live link opens';
+  else
+    raise notice 'FAIL: a live link did not open: %', answer ->> 'reason';
+  end if;
+
+  if jsonb_array_length(answer -> 'transcript') = 2 then
+    raise notice 'PASS: a link that allows the transcript carries every line of it';
+  else
+    raise notice 'FAIL: a link that allows the transcript carried % lines',
+      jsonb_array_length(answer -> 'transcript');
+  end if;
+
+  if jsonb_array_length(answer -> 'highlights') = 1 then
+    raise notice 'PASS: the highlights are on the page';
+  else
+    raise notice 'FAIL: the highlights are missing';
+  end if;
+
+  -- NOTHING ON THAT PAGE CARRIES A GYAN ID. A page outside the login must hold nothing that
+  -- could be tried somewhere else.
+  if answer::text not like '%' || note_id::text || '%' then
+    raise notice 'PASS: the page carries no note id';
+  else
+    raise notice 'FAIL: the note id is on the shared page';
+  end if;
+  if answer::text not like '%call.mp3%' then
+    raise notice 'PASS: the page carries no path to the recording';
+  else
+    raise notice 'FAIL: the recording path is on the shared page';
+  end if;
+
+  -- Opening it is written down, and only once an hour however many times it is opened.
+  perform public.read_share_link(made.token);
+  perform public.read_share_link(made.token);
+  if (select count(*) from public.audit_log where action = 'share_view' and target_id = made.id) = 1 then
+    raise notice 'PASS: opening a link is written down once an hour, not once a reload';
+  else
+    raise notice 'FAIL: % view rows were written',
+      (select count(*) from public.audit_log where action = 'share_view' and target_id = made.id);
+  end if;
+
+  -- But every open is still counted on the link itself, so the owner can see it is being read.
+  if (select view_count from public.share_links where id = made.id) = 3 then
+    raise notice 'PASS: every open is counted on the link';
+  else
+    raise notice 'FAIL: the link counted % opens', (select view_count from public.share_links where id = made.id);
+  end if;
+  set local role authenticated;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+-- ======================================================================
+-- THE ONE THAT MATTERS: a hidden transcript is ABSENT, not merely hidden.
+-- ======================================================================
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  quiet record;
+  answer jsonb;
+begin
+  select * into quiet from public.create_share_link(note_id, false, now() + interval '1 day');
+  set local role service_role;
+  answer := public.read_share_link(quiet.token);
+
+  -- Not an empty list and not a shortened one: the key is null, because nothing was read.
+  if answer -> 'transcript' = 'null'::jsonb or (answer -> 'transcript') is null then
+    raise notice 'PASS: a hidden transcript is absent from the answer entirely';
+  else
+    raise notice 'FAIL: the transcript key was % on a link that hides it', answer -> 'transcript';
+  end if;
+
+  -- And no line of the transcript is anywhere else in the document either.
+  --
+  -- THE LINE THIS USES IS A LINE NOBODY HIGHLIGHTED, and that distinction is the whole point.
+  -- The first version of this check looked for the highlighted line and failed, correctly: a
+  -- highlight is a QUOTE FROM THE TRANSCRIPT, and highlights are shared because the owner
+  -- marked them on purpose. So hiding the transcript does not hide a line you have
+  -- highlighted -- which is right, and is a thing the owner has to be told, so the share
+  -- dialog and the help both say it in words.
+  if answer::text not like '%Leaky private words%' then
+    raise notice 'PASS: a line nobody highlighted is nowhere in the answer';
+  else
+    raise notice 'FAIL: an unhighlighted transcript line came back on a link that hides it';
+  end if;
+
+  -- And the line that WAS highlighted does come through, as the owner chose.
+  if answer::text like '%hold the price at forty pounds%' then
+    raise notice 'PASS: a line the owner highlighted is still shared, as a highlight';
+  else
+    raise notice 'FAIL: a highlighted line was dropped';
+  end if;
+
+  -- The summary, the to-dos and the highlights still come through, because that is what the
+  -- owner chose to share.
+  if (answer ->> 'ok')::boolean and jsonb_array_length(answer -> 'highlights') = 1 then
+    raise notice 'PASS: the rest of the note is still shared';
+  else
+    raise notice 'FAIL: hiding the transcript hid everything else too';
+  end if;
+  set local role authenticated;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+-- ======================================================================
+-- THE OTHER ONE THAT MATTERS: expired and turned off stop working AT ONCE.
+-- ======================================================================
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  soon record;
+  off_one record;
+  answer jsonb;
+begin
+  -- A link with a minute left on it, then pushed into the past with the server key -- which is
+  -- the only honest way to test an expiry without waiting.
+  select * into soon from public.create_share_link(note_id, true, now() + interval '1 minute');
+  set local role service_role;
+  update public.share_links set expires_at = now() - interval '1 second' where id = soon.id;
+  answer := public.read_share_link(soon.token);
+  if (answer ->> 'ok')::boolean is false and answer ->> 'reason' = 'expired' then
+    raise notice 'PASS: an expired link stops working, and says it expired';
+  else
+    raise notice 'FAIL: an expired link answered %', answer::text;
+  end if;
+  -- Not one word of the note comes back with the refusal.
+  if answer::text not like '%hold the price%' and answer -> 'note' is null then
+    raise notice 'PASS: an expired link gives back nothing about the note';
+  else
+    raise notice 'FAIL: an expired link still carried the note';
+  end if;
+  set local role authenticated;
+
+  -- Turning one off.
+  select * into off_one from public.create_share_link(note_id, true, now() + interval '7 days');
+  perform public.revoke_share_link(off_one.id);
+  set local role service_role;
+  answer := public.read_share_link(off_one.token);
+  if (answer ->> 'ok')::boolean is false and answer ->> 'reason' = 'turned_off' then
+    raise notice 'PASS: a link that was turned off stops working at once';
+  else
+    raise notice 'FAIL: a turned-off link answered %', answer::text;
+  end if;
+  if (select count(*) from public.audit_log where action = 'share_revoke' and target_id = off_one.id) = 1 then
+    raise notice 'PASS: turning a link off is written down';
+  else
+    raise notice 'FAIL: turning a link off was not written down';
+  end if;
+  set local role authenticated;
+
+  -- Turning off a link that is already off writes nothing more.
+  perform public.revoke_share_link(off_one.id);
+  if (select count(*) from public.audit_log where action = 'share_revoke' and target_id = off_one.id) = 1 then
+    raise notice 'PASS: turning it off twice does not write a second row';
+  else
+    raise notice 'FAIL: turning it off twice wrote a second row';
+  end if;
+
+  -- An address nobody ever made, and a made-up one.
+  set local role service_role;
+  if (public.read_share_link(repeat('a', 64)) ->> 'reason') = 'not_found' then
+    raise notice 'PASS: an address nobody made does not work';
+  else
+    raise notice 'FAIL: a made-up address was accepted';
+  end if;
+  if (public.read_share_link('not-a-token') ->> 'reason') = 'not_found' then
+    raise notice 'PASS: an address of the wrong shape is refused before anything is looked up';
+  else
+    raise notice 'FAIL: an address of the wrong shape was looked up';
+  end if;
+  if (public.read_share_link(null) ->> 'reason') = 'not_found' then
+    raise notice 'PASS: no address at all is refused';
+  else
+    raise notice 'FAIL: a missing address was not refused';
+  end if;
+  set local role authenticated;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+-- ======================================================================
+-- THE ACCOUNT SWITCH KILLS LINKS THAT ALREADY EXIST.
+-- ======================================================================
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  live record;
+  answer jsonb;
+begin
+  select * into live from public.create_share_link(note_id, true, now() + interval '7 days');
+
+  -- Sharing is ON when nobody has said otherwise. That is the opposite of the meeting bot and
+  -- the reason is at the top of the migration: nothing is shared until an owner makes a link.
+  if (select sharing_allowed from public.get_sharing_settings()) then
+    raise notice 'PASS: sharing is allowed when nobody has said otherwise';
+  else
+    raise notice 'FAIL: sharing was off by default';
+  end if;
+
+  perform public.save_sharing_settings(false);
+
+  set local role service_role;
+  answer := public.read_share_link(live.token);
+  if (answer ->> 'ok')::boolean is false and answer ->> 'reason' = 'turned_off' then
+    raise notice 'PASS: switching sharing off stops a link that was already live';
+  else
+    raise notice 'FAIL: a live link survived sharing being switched off';
+  end if;
+  set local role authenticated;
+
+  -- And no new one can be made while it is off.
+  begin
+    perform public.create_share_link(note_id, false, now() + interval '1 day');
+    raise notice 'FAIL: a link could be made with sharing switched off';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: no new link can be made with sharing switched off';
+  end;
+
+  -- Switching it back on brings the live link back, because turning the account switch off is
+  -- not the same as turning that one link off.
+  perform public.save_sharing_settings(true);
+  set local role service_role;
+  if (public.read_share_link(live.token) ->> 'ok')::boolean then
+    raise notice 'PASS: switching it back on brings a link that was never turned off back';
+  else
+    raise notice 'FAIL: a link stayed dead after sharing was switched back on';
+  end if;
+  set local role authenticated;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+-- Only the OWNER may change the switch, and a member may still read it.
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+begin
+  if (select count(*) from public.share_links) = 0 then
+    raise notice 'PASS: another account cannot see your share links';
+  else
+    raise notice 'FAIL: another account can see your share links';
+  end if;
+
+  begin
+    perform public.create_share_link(note_id, true, now() + interval '1 day');
+    raise notice 'FAIL: another account could share your note';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: another account cannot share your note';
+  end;
+
+  begin
+    insert into public.share_links (account_id, meeting_id, token, expires_at)
+    values ((select id from public.accounts where owner_id = 'bbbbbbbb-0000-4000-8000-000000000002'),
+            note, repeat('b', 64), now() + interval '1 day');
+    raise notice 'FAIL: a share link could be written straight into the table';
+  exception when others then
+    raise notice 'PASS: nobody can write a share link from the app';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+\echo '--- 31. the app can write down that it exported a note (prompt 20) ---'
+-- `note_export` was an allowed action from the day audit_log was made and nothing ever wrote
+-- one, because exporting did not exist. Now it does, and the file is built on the DEVICE -- so
+-- there is no server call to hang the record off and it has to go through record_my_action.
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  before_count integer;
+begin
+  select count(*) into before_count from public.audit_log where action = 'note_export';
+  perform public.record_my_action('note_export', note_id);
+  if (select count(*) from public.audit_log where action = 'note_export') = before_count + 1 then
+    raise notice 'PASS: exporting a note is written down';
+  else
+    raise notice 'FAIL: exporting a note was not written down';
+  end if;
+
+  -- Twice in a minute is still one row, like every other action the app may write.
+  perform public.record_my_action('note_export', note_id);
+  if (select count(*) from public.audit_log where action = 'note_export') = before_count + 1 then
+    raise notice 'PASS: exporting twice in a minute writes one row';
+  else
+    raise notice 'FAIL: exporting twice wrote two rows';
+  end if;
+
+  -- And the list is still short: the app cannot forge somebody else deleting something.
+  begin
+    perform public.record_my_action('share_create', note_id);
+    raise notice 'FAIL: the app could write a share_create row itself';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: the app still cannot write actions that are not its own';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+begin
+  -- A note on somebody else's account cannot be named in a row at all.
+  begin
+    perform public.record_my_action('note_export', '99999999-0000-4000-8000-00000000c001'::uuid);
+    raise notice 'FAIL: another account could write down exporting your note';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: another account cannot write down exporting your note';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+
+\echo '--- 32. a shared page really is rate limited, and the counting is real (prompt 20) ---'
+-- WHY THIS CHECK EXISTS. The first version of this feature called the rate limiter from the
+-- server function, before the token had been looked up -- with no person and no account, which
+-- is a combination `private.check_rate_limit` does nothing at all with. So there was a limit in
+-- the settings table, a call to apply it, and no counting whatsoever: the worst kind, because it
+-- reads like a limit. The counting moved into `read_share_link`, where the account is known, and
+-- this proves it counts.
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$
+declare
+  note_id uuid := '99999999-0000-4000-8000-00000000c001';
+  made record;
+  answer jsonb;
+begin
+  select * into made from public.create_share_link(note_id, false, now() + interval '1 day');
+
+  set local role service_role;
+  -- Two an hour, so the third open is refused. Put back afterwards.
+  update public.security_settings set per_account_per_hour = 2 where kind = 'share_view';
+  delete from public.rate_limits where kind = 'share_view';
+
+  answer := public.read_share_link(made.token);
+  if (answer ->> 'ok')::boolean then
+    raise notice 'PASS: the first open of a shared page works';
+  else
+    raise notice 'FAIL: the first open was refused: %', answer ->> 'reason';
+  end if;
+
+  perform public.read_share_link(made.token);
+
+  begin
+    perform public.read_share_link(made.token);
+    raise notice 'FAIL: a third open was allowed with a limit of two';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: opening a shared page is really counted, and the third is refused';
+  end;
+
+  -- The counting is against the ACCOUNT the link belongs to, which is the only thing a shared
+  -- page has. A count against nothing is what this check exists to stop coming back.
+  --
+  -- TWO, NOT THREE. The refused go is not itself counted: the increment and the refusal happen
+  -- in the same statement, so when it raises, the increment goes with it. Section 3 of this file
+  -- records the same behaviour for account deletion, and it is the behaviour you want -- a
+  -- refusal that counted would push the next hour's allowance down every time somebody hit it.
+  if (select used from public.rate_limits where kind = 'share_view' and scope = 'account') = 2 then
+    raise notice 'PASS: the count is kept against the account, and a refused go is not counted';
+  else
+    raise notice 'FAIL: the count was %',
+      coalesce((select used::text from public.rate_limits where kind = 'share_view'), 'nowhere');
+  end if;
+
+  -- A DEAD LINK COSTS NOTHING. An expired or turned-off link is refused before the counting, so
+  -- somebody holding an old link cannot use up a working account's allowance.
+  delete from public.rate_limits where kind = 'share_view';
+  update public.share_links set revoked_at = now() where id = made.id;
+  perform public.read_share_link(made.token);
+  perform public.read_share_link(made.token);
+  perform public.read_share_link(made.token);
+  if not exists (select 1 from public.rate_limits where kind = 'share_view') then
+    raise notice 'PASS: a link that is turned off is refused without using the allowance';
+  else
+    raise notice 'FAIL: a turned-off link used up the allowance';
+  end if;
+
+  update public.security_settings set per_account_per_hour = 600 where kind = 'share_view';
+  delete from public.rate_limits where kind = 'share_view';
+  set local role authenticated;
+end $$;
+reset role;
+reset request.jwt.claim.sub;

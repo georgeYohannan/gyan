@@ -26,6 +26,22 @@ function walk(dir: string): string[] {
 
 const appFiles = walk(path.join(root, 'src')).filter((f) => /\.(ts|tsx)$/.test(f));
 
+/**
+ * The file with its comments taken out.
+ *
+ * A COMMENT EXPLAINING WHY SOMETHING IS BANNED IS NOT A USE OF IT. `src/lib/download.web.ts`
+ * says in words that it uses neither `document.write` nor `innerHTML` and why that matters,
+ * which is exactly the sort of note the next person needs -- and which, scanned as raw text,
+ * named the file as an offender in the very test the note is about. The same stripper as
+ * `__tests__/one-file-names-recall-test.ts`, for the same reason, and
+ * `__tests__/accessibility-state-test.ts` makes the same allowance in a different way.
+ */
+function code(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/^\s*\/\/.*$/gm, ' ');
+}
+
 describe('the app has no way to show text as HTML', () => {
   test('there are app files to check (so this test cannot pass by finding nothing)', () => {
     expect(appFiles.length).toBeGreaterThan(50);
@@ -43,7 +59,7 @@ describe('the app has no way to show text as HTML', () => {
     ['running text as code', /\beval\s*\(|new Function\s*\(/],
     ['an iframe', /<iframe|srcdoc/],
   ])('no %s anywhere in the app', (_what, pattern) => {
-    const offenders = appFiles.filter((f) => pattern.test(fs.readFileSync(f, 'utf8')));
+    const offenders = appFiles.filter((f) => pattern.test(code(fs.readFileSync(f, 'utf8'))));
     expect(offenders.map((f) => path.relative(root, f))).toEqual([]);
   });
 
@@ -73,6 +89,14 @@ describe('the app has no way to show text as HTML', () => {
     //
     // Both addresses come back from Gyan's own server. They are checked anyway, because handing
     // anything to the operating system is the one thing in this app that reaches outside it.
+    //
+    // AND SINCE PROMPT 20 THERE IS A THIRD, which is a different kind of thing and is therefore
+    // checked differently rather than waved through. `src/lib/download.web.ts` opens a new tab
+    // to print a note as a PDF -- and what it opens is NOT an address at all. It is a `blob:`
+    // address the page made a moment earlier out of bytes it built itself, so there is no origin
+    // to check and no outside to reach: nothing in that tab came from anywhere but this page.
+    // What IS worth pinning, and is pinned below, is that it can only ever open such a blob --
+    // the file takes no address from anybody, so nothing a note or an AI wrote can get in.
     const checks: Record<string, (source: string) => void> = {
       isOurDownload: (source) => {
         expect(source).toContain('EXPO_PUBLIC_SUPABASE_URL');
@@ -96,6 +120,20 @@ describe('the app has no way to show text as HTML', () => {
       const source = fs.readFileSync(file, 'utf8');
       // Matched on a CALL or a definition -- `name(` -- not on the name appearing anywhere. A
       // file is allowed to mention the other check in a comment explaining why it needs its own.
+      // The printing one is the blob case described above. It is held to a different promise,
+      // because "check the origin" is meaningless for an address the page itself invented.
+      if (path.relative(root, file) === 'src/lib/download.web.ts') {
+        // The one thing opened is a blob of the document this page just built, and nothing else.
+        expect(source).toMatch(/const url = URL\.createObjectURL\(new Blob\(\[html\]/);
+        expect(source).toMatch(/window\.open\(url, '_blank'\)/);
+        // One such call in the whole file, so there is no second, looser one hiding below it.
+        // Counted with the comments stripped: the comment above that call names the thing it is
+        // explaining, which is exactly what a comment is for.
+        expect(code(source).match(/window\.open\(/g)).toHaveLength(1);
+        // And it never takes an address from anybody: `html` is a string the app built.
+        expect(source).not.toMatch(/\b(url|href|address|link):\s*string/);
+        continue;
+      }
       const named = Object.keys(checks).find((name) => new RegExp(`\\b${name}\\s*\\(`).test(source));
       if (!named) {
         throw new Error(`${path.relative(root, file)} opens an address without checking it first`);
@@ -104,9 +142,9 @@ describe('the app has no way to show text as HTML', () => {
       expect(source).toContain("asked.protocol !== 'https:'");
       checks[named](source);
     }
-    // Two, and each one is named above. A third appearing is a decision somebody has to make
+    // Three, and each one is named above. A fourth appearing is a decision somebody has to make
     // on purpose rather than a line that slipped in.
-    expect(openers.length).toBeLessThanOrEqual(2);
+    expect(openers.length).toBeLessThanOrEqual(3);
   });
 });
 

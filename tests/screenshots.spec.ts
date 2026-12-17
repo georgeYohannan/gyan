@@ -1358,3 +1358,106 @@ test('setting a new password from an emailed code at 390 pixels', async ({ page,
     { signedIn: false },
   );
 });
+
+// ---------------------------------------------------------------------------
+// Prompt 20: the player, highlights, sharing and exporting.
+// ---------------------------------------------------------------------------
+
+/** A highlight already on the note, so the pictures show the feature rather than its empty state. */
+const A_HIGHLIGHT = {
+  id: 'h1',
+  segment_id: 's3',
+  start_ms: 65_000,
+  quote: 'Priya will send the test plan on Friday',
+  note: 'Chase this on Thursday if nothing arrives',
+  created_by: 'user-1',
+  created_at: '2026-12-16T09:00:00Z',
+};
+
+/** A live share link, so the picture shows one that works rather than an empty panel. */
+const A_SHARE_LINK = {
+  id: 'share-1',
+  token: 'ab12cd34'.repeat(8),
+  include_transcript: false,
+  expires_at: '2027-01-15T09:00:00Z',
+  revoked_at: null,
+  view_count: 2,
+  last_viewed_at: '2026-12-17T09:00:00Z',
+  created_at: '2026-12-16T09:00:00Z',
+};
+
+for (const w of WIDTHS) {
+  /**
+   * The Transcript tab with the player at the bottom and a star on every line.
+   *
+   * The player is waited for by name AND by being enabled, because a bar whose controls are
+   * still grey is a picture of a player that does not work -- the same mistake the Record
+   * meter picture made on 2026-12-14, taken during a pause in the speech.
+   */
+  test(`the transcript with its player at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { highlights: [A_HIGHLIGHT] });
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-tab-transcript').click();
+    await expect(page.getByTestId('note-player-play')).toBeEnabled({ timeout: 20_000 });
+    await expect(page.getByTestId('note-player-time')).toContainText('/ 2:00', { timeout: 20_000 });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-player-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`the highlights on a note at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { highlights: [A_HIGHLIGHT] });
+    await signIn(page);
+    await openNote(page);
+    await expect(page.getByTestId('highlight-list')).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-highlights-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`making a share link at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { shareLinks: [A_SHARE_LINK] });
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-more').click();
+    await page.getByTestId('note-share-link').click();
+    await expect(page.getByTestId('share-create')).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-share-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`exporting a note at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page);
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-more').click();
+    await page.getByTestId('note-export').click();
+    await expect(page.getByTestId('export-pdf')).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-export-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  /**
+   * The page somebody OUTSIDE Gyan sees. Taken with nothing signed in, because that is the
+   * whole point of it, and a picture taken while signed in would not prove it opens at all.
+   */
+  test(`a shared note, seen by somebody with no account, at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, {
+      highlights: [A_HIGHLIGHT],
+      shareLinks: [{ ...A_SHARE_LINK, include_transcript: true }],
+    });
+    await gotoApp(page, `/s/${A_SHARE_LINK.token}`);
+    await expect(page.getByTestId('shared-note-body')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-shared-page-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+}

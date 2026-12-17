@@ -121,7 +121,14 @@ function useInviteLink(session: unknown) {
 /**
  * Logged-out people only reach the (auth) screens. Logged-in people only reach (app).
  *
- * WITH ONE EXCEPTION, and it is a deliberate one. Resetting a forgotten password happens in
+ * EXCEPT `(public)`, WHICH IS NEITHER, and is the only part of Gyan anybody can open without a
+ * login at all. It holds one screen: a note somebody chose to share by link. It sits outside
+ * both guards because it has to open for a stranger AND for a signed-in person checking their
+ * own link -- and being its own group is what keeps the five-place navigation and every route
+ * to another note off it, because the navigation lives inside `(app)`. See
+ * src/app/(public)/_layout.tsx.
+ *
+ * AND ONE MORE EXCEPTION, and it is a deliberate one. Resetting a forgotten password happens in
  * two steps: the emailed code buys a session, then that session sets the new password. The
  * session appears half way through, so without `resettingPassword` this gate would swap the
  * screens underneath somebody mid-reset and hide whatever the second step had to say. The
@@ -142,6 +149,8 @@ function RootNavigator() {
       <Stack.Protected guard={!session || resettingPassword}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
+      {/* No guard at all. A share link has to open for somebody who has never heard of Gyan. */}
+      <Stack.Screen name="(public)" />
     </Stack>
   );
 }

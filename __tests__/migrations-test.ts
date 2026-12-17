@@ -24,20 +24,27 @@ const serverOnly = [
   // search. Nothing the app does may write one, or a search could be answered with passages
   // nobody ever said.
   'chunks',
+  // Prompt 20. BOTH OF THESE ARE WRITTEN BY PEOPLE, and still never from a screen. A
+  // highlight carries words that end up in an export and on a page somebody outside Gyan can
+  // read, and `save_highlight` is what checks the quote really is part of the line it claims.
+  // A share link is the only thing in Gyan that can be read without a login, so what it
+  // exposes is decided in SQL and the app is never asked -- see the top of
+  // 20261216100000_highlights_and_sharing.sql.
+  'highlights', 'share_links',
 ];
 
 describe('database migration files', () => {
-  // 30 since 2026-12-10. `chunks` was in docs/data-model.md from the first week and waited a
-  // month for the embedding model to be chosen, because the model fixes the vector size and so
-  // fixes the column.
-  test('create the 30 tables from the data model', () => {
+  // 32 since 2026-12-15, when `highlights` and `share_links` were added. It was 30 from
+  // 2026-12-10, when `chunks` finally arrived after waiting a month for the embedding model to
+  // be chosen -- the model fixes the vector size and so fixes the column.
+  test('create the 32 tables from the data model', () => {
     expect(tables.sort()).toEqual([
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
       'bot_attempts', 'browser_recordings', 'calendar_choices', 'calendar_connections',
       'chat_messages', 'chat_threads', 'chunks', 'consent_records', 'email_log', 'export_log',
-      'integrations', 'invites', 'meeting_bots', 'meeting_platforms', 'meetings', 'mind_maps',
-      'plans', 'profiles', 'rate_limits', 'security_settings', 'summaries', 'transcript_segments',
-      'translations', 'usage',
+      'highlights', 'integrations', 'invites', 'meeting_bots', 'meeting_platforms', 'meetings',
+      'mind_maps', 'plans', 'profiles', 'rate_limits', 'security_settings', 'share_links',
+      'summaries', 'transcript_segments', 'translations', 'usage',
     ]);
   });
 

@@ -1,6 +1,6 @@
 # Settings for the Supabase command line tool.
 #
-# THIS FILE EXISTS FOR THREE FUNCTIONS, and they are the only three. Every other server function
+# THIS FILE EXISTS FOR FOUR FUNCTIONS, and they are the only four. Every other server function
 # in Gyan is opened with a Supabase token -- either a person's login, or the project's own secret
 # key when one of our functions calls another. These three cannot be:
 #
@@ -13,9 +13,16 @@
 #                         connects a calendar. A redirect is an ordinary navigation and carries no
 #                         Supabase token at all. Its identity is the SIGNED `state` it hands back,
 #                         an HMAC over the person's id and account with CALENDAR_STATE_SECRET.
+#   `share-view`       -- the page behind a share link (prompt 20). The whole point of a share
+#                         link is that the person opening it has no Gyan login, so there is no
+#                         token to ask for. Its identity is the 64 random hex characters in the
+#                         address. It is the only one of the four meant for a PERSON rather than
+#                         another computer, and the only one that answers with somebody's words --
+#                         so what it may answer with is decided by `public.read_share_link`, which
+#                         is granted to `service_role` alone and is never asked what to include.
 #
-# In all three, anything that fails the check is answered 401 (or redirected with the word
-# "rejected") and does nothing at all.
+# In all four, anything that fails the check is answered 401 (or redirected, or told the link does
+# not work) and does nothing at all.
 #
 # EVERY FUNCTION IS LISTED, including the ones whose setting is the default. That is deliberate: a
 # file that only named the exception would quietly widen a function the day somebody copied the
@@ -69,10 +76,11 @@ verify_jwt = true
 [functions.calendar]
 verify_jwt = true
 
-# The three exceptions, and the only three. Deploy each with --no-verify-jwt:
+# The four exceptions, and the only four. Deploy each with --no-verify-jwt:
 #     supabase functions deploy bot-webhook --no-verify-jwt
 #     supabase functions deploy calendar-oauth --no-verify-jwt
 #     supabase functions deploy calendar-webhook --no-verify-jwt
+#     supabase functions deploy share-view --no-verify-jwt
 [functions.bot-webhook]
 verify_jwt = false
 
@@ -80,4 +88,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.calendar-webhook]
+verify_jwt = false
+
+[functions.share-view]
 verify_jwt = false
