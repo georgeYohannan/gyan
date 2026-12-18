@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
+import { holdSignOut } from '@/hooks/use-inactivity-signout';
 import { Screen } from '@/components/ui/screen';
 import { Section } from '@/components/ui/section';
 import { TextField } from '@/components/ui/text-field';
@@ -154,6 +155,24 @@ export default function RecordScreen() {
   const [confirmed, setConfirmed] = useState(false);
   const [title, setTitle] = useState('');
   const [stage, setStage] = useState<Stage>({ name: 'before' });
+  const HOLDS_SIGN_OUT = stage.name === 'recording' || stage.name === 'sending';
+
+  /**
+   * NOTHING SIGNS YOU OUT WHILE A RECORDING IS RUNNING.
+   *
+   * The founder reported this on 2026-12-17: they started a recording, went to work in another
+   * tab -- which is exactly what this screen is for, because nothing joins the call and there is
+   * nothing here to watch -- and Gyan's automatic sign-out threw them out from under it.
+   *
+   * It covers SENDING as well as recording. Finishing an hour-long meeting on a slow connection
+   * can take longer than the whole timeout, and being signed out half way through would lose the
+   * part that had not gone up yet.
+   */
+  useEffect(() => {
+    if (!HOLDS_SIGN_OUT) return;
+    return holdSignOut();
+  }, [HOLDS_SIGN_OUT]);
+
   const [level, setLevel] = useState(0);
   const [heard, setHeard] = useState(false);
   const [elapsed, setElapsed] = useState(0);

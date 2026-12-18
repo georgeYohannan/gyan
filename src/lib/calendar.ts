@@ -14,6 +14,7 @@
  * Nothing in here is a limit. The hours, the longest meeting and whether the feature is on at all
  * all come out of the database, which is what makes them changeable without a new release.
  */
+import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 
 import { AUTO_JOIN_CONSENT_VERSION, autoJoinConsentFingerprint } from '@/content/bot-consent';
@@ -187,6 +188,23 @@ export async function connectCalendar(
     return { ok: false, message: MESSAGES.connectProblem };
   }
 
+  // ON THE WEB THE PAGE ITSELF GOES THERE. It used to open a second window on every platform,
+  // and the founder reported on 2026-12-17 that the new window became the screen they were
+  // looking at while the one they started from sat behind it -- so coming back from Google left
+  // them with two Gyans and no sign anything had happened.
+  //
+  // THIS IS THE SAME FIX GOOGLE SIGN-IN GOT IN PROMPT 19 and this never received. The reasoning
+  // is identical: `calendar-oauth` redirects the BROWSER back to `return_to`, so a second window
+  // is a second copy of the app, not a sign-in flow. One page goes to Google and comes straight
+  // back; there is no window to close.
+  //
+  // A PHONE STILL OPENS THE SYSTEM BROWSER, and must. Google and Microsoft both refuse to
+  // complete a sign-in inside an app's own web view -- that is what "disallowed_useragent" is --
+  // so this is two different right answers, not one with an exception.
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.location.assign(data.url);
+    return { ok: true };
+  }
   await WebBrowser.openBrowserAsync(data.url);
   return { ok: true };
 }

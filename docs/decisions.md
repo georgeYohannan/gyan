@@ -1084,3 +1084,67 @@ screen work and which a round in November was corrected for skipping.
   was centred against a two-line block, so it sat beside the explanation rather than beside the
   thing it ticks (`tick-box.tsx` has `nudgeDown` for precisely this). And one help picture caught
   Expo's own floating dev button sitting over the Home tab, so it was retaken.
+
+## 2026-12-17 — Two things the founder found by using Gyan for real
+
+### A recording must not be signed out from under you
+
+- **What happened.** The founder started a browser recording of a meeting, went to work in
+  another tab, and fifteen minutes later Gyan's automatic sign-out threw them out. The recording
+  stopped. That is the one failure this feature cannot have: working in another tab IS what
+  "Record meeting" is for, because nothing joins the call and there is nothing on the Gyan screen
+  to look at. The timeout was doing exactly what it was built to do, to the one person it should
+  never have done it to.
+
+- **Why the existing cover did not work.** `markActivity()` has been called from an upload's
+  progress events since prompt 11, with a comment saying it exists so that a long upload is not
+  interrupted. That only helps if a piece happens to be in flight at the instant the timer fires
+  -- it is "something happened recently", not "do not sign out". **And on a PHONE recording it
+  could never help at all**, because a phone uploads nothing until Stop: recording for an hour on
+  a phone was a guaranteed sign-out at thirty minutes, and nobody had hit it yet.
+
+- **What it is now.** `holdSignOut()` returns a release, and the sign-out does not happen while
+  anything is holding it. A counter rather than a flag, so two things at once need two releases.
+  Both recording screens hold it while recording **and while sending** -- finishing an hour of
+  audio on a slow connection can outlast the whole timeout on its own. Letting go marks activity,
+  so the clock restarts from when the recording ended rather than from whenever somebody last
+  touched the screen, which during a long meeting was an hour ago.
+
+- **What this does NOT change.** The timeout still exists and still does its job: a laptop left
+  open in a cafe is still signed out. It is held open only while Gyan is in the middle of
+  something it was asked to do.
+
+### Connecting a calendar moves the page, instead of opening a second Gyan
+
+- **What happened.** Connecting Google Calendar opened a second window, that window became the
+  screen the founder was looking at, and the Gyan they started from sat behind it. Coming back
+  left two copies of the app and no sign anything had happened.
+
+- **It is the same fault Google sign-in had, in a different file that never got the fix.**
+  Prompt 19 fixed exactly this for signing in -- "the page now goes to Google itself and comes
+  straight back; there is no second window any more" -- and `src/lib/calendar.ts` was still
+  calling `WebBrowser.openBrowserAsync` on every platform. The reasoning is identical:
+  `calendar-oauth` redirects the BROWSER back to `return_to`, so on the web a second window is a
+  second copy of the app rather than a sign-in flow.
+
+- **A phone still opens the system browser, and must.** Google and Microsoft both refuse to
+  finish a sign-in inside an app's own web view; that is what `disallowed_useragent` is. Two
+  different right answers, not one with an exception.
+
+- **The browser script that covered this was passing while the bug was there**, because it
+  replaced `window.open` so the test would not end up on Google's real page -- which proves the
+  server was asked and nothing about where the person ended up. It now catches the sign-in at the
+  network, asserts the PAGE went to Google, and asserts no second window was opened.
+
+### Two older test faults found while re-running everything
+
+- **`DELETING AN ACCOUNT SAYS WHAT STAYS` had been failing since 2026-12-15**, when the panels on
+  Data and privacy were folded shut so the end of that screen would not land on Delete your
+  account. Every other test in that block was given a line to open its panel that day; this one
+  was missed, so it had been looking for words that are not drawn until the panel is opened.
+  Checked against the code with prompt 20's changes reverted, to be sure it was not caused by them.
+
+- **`skip words are saved` was the one flaky script in the suite.** It blurred the box and read
+  the recorded calls on the very next line, racing the save it had just started -- so the last
+  `rules` call was usually still the one from choosing the rule a moment earlier, which carries
+  no skip words. It waits for the save now.

@@ -114,7 +114,14 @@ describe('the app has no way to show text as HTML', () => {
 
     const openers = appFiles
       .filter((f) => f !== linkFile)
-      .filter((f) => /openBrowserAsync|Linking\s*\.\s*openURL|window\.open/.test(fs.readFileSync(f, 'utf8')));
+      // `window.location.assign` joined this list on 2026-12-17, when connecting a calendar
+      // stopped opening a second window and started moving the page instead. It is a way of
+      // sending somebody somewhere, so it is held to the same promise as the other three.
+      .filter((f) =>
+        /openBrowserAsync|Linking\s*\.\s*openURL|window\.open|window\.location\.assign/.test(
+          code(fs.readFileSync(f, 'utf8')),
+        ),
+      );
 
     for (const file of openers) {
       const source = fs.readFileSync(file, 'utf8');
