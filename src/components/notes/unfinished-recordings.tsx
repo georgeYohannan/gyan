@@ -11,6 +11,7 @@ import {
   containerFor,
   finishRecording,
   joinRecording,
+  joiningProgress,
   listUnfinished,
   MESSAGES,
   type Unfinished,
@@ -53,6 +54,8 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
   const [rows, setRows] = useState<Unfinished[]>([]);
   const [busy, setBusy] = useState<string>();
   const [problem, setProblem] = useState<string>();
+  /** How far a long join has got, shown under the button while it works. */
+  const [progress, setProgress] = useState<string>();
 
   useEffect(() => {
     if (!accountId) return;
@@ -71,6 +74,7 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
       if (!accountId || busy) return;
       setBusy(row.meetingId);
       setProblem(undefined);
+      setProgress(undefined);
       try {
         const phone = row.kind === 'phone';
         // WHAT IT WAS RECORDED IN, NOT WHAT KIND IT IS. These were the same thing until
@@ -123,7 +127,11 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
         // comes from there.
 
         await finishRecording(row.meetingId, 'interrupted');
-        const joined = await joinRecording(row.meetingId);
+        // Putting a long recording together takes several calls, so say how far it has got
+        // rather than leaving the button spinning with nothing to show for it.
+        const joined = await joinRecording(row.meetingId, (done, total) => {
+          setProgress(joiningProgress(done, total));
+        });
         if (!joined.ok) {
           setBusy(undefined);
           setProblem(joined.message ?? MESSAGES.joinProblem);
@@ -167,6 +175,13 @@ export function UnfinishedRecordings({ accountId }: { accountId?: string }) {
               glow={false}
             />
           </View>
+          {/* How far a long join has got. A four-hour meeting is put together a block at a time,
+              and a button that just spins for a minute looks broken. */}
+          {busy === row.meetingId && progress ? (
+            <Body small color="textSecondary" testID="home-finish-progress">
+              {progress}
+            </Body>
+          ) : null}
         </GlassPanel>
       ))}
       {problem ? (

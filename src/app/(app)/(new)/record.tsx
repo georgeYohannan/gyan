@@ -31,6 +31,7 @@ import {
   failRecording,
   finishRecording,
   joinRecording,
+  joiningProgress,
   limitState,
   limitStopped,
   limitWarning,
@@ -307,7 +308,10 @@ export default function RecordScreen() {
         setStage({ name: 'failed', message: SHARED.joinProblem });
         return;
       }
-      const joined = await joinRecording(id);
+      // A long recording is joined a block at a time; this says how far it has got.
+      const joined = await joinRecording(id, (done, total) => {
+        setStage({ name: 'sending', message: joiningProgress(done, total) });
+      });
       if (!joined.ok) {
         setStage({ name: 'failed', message: joined.message ?? SHARED.joinProblem });
         return;

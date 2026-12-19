@@ -98,6 +98,15 @@ export const SILENCE_FLOOR = 0.004;
 /** How long to listen before deciding, in milliseconds. Long enough for somebody to say a word. */
 export const LISTEN_MS = 3000;
 
+/**
+ * How long Gyan keeps listening for both sides before it hands the tab back.
+ *
+ * Five minutes is long enough to cover the ordinary reason a meeting is quiet -- it has not begun
+ * yet, somebody is still joining -- and short enough that a tab shared and forgotten does not sit
+ * there sharing, and holding the automatic sign-out open, all night.
+ */
+export const LISTEN_GIVE_UP_MS = 5 * 60 * 1000;
+
 /** How close to the plan's limit before the person is warned, in seconds. */
 export const WARN_BEFORE_SECONDS = 300;
 
@@ -122,7 +131,9 @@ export const MESSAGES = {
   silentMic:
     'Gyan can hear the meeting, but not you. Say something, check your microphone is not muted, and press Check again.',
   silentBoth:
-    'Gyan cannot hear anything yet. Say something, and make sure the call is not muted. Then press Check again.',
+    'Gyan cannot hear anything yet. Say something, and make sure the call is not muted. Gyan keeps listening and starts on its own.',
+  gaveUpListening:
+    'Gyan listened for five minutes and never heard the meeting, so it stopped sharing and recorded nothing. Nothing has been counted against your plan. Start again once the call is running and you can hear people talking.',
   captureProblem:
     'Gyan could not start recording in this browser. Please reload the page and try again.',
   tabStopped:
@@ -137,8 +148,22 @@ export const MESSAGES = {
     'Gyan cannot reach the internet. It is still recording, and everything is saved on this computer until the connection comes back.',
   stillUploading: 'Recording stopped. Sending the last pieces…',
   joining: 'Putting the recording together…',
+  // --- putting the pieces together ---
+  //
+  // THREE SENTENCES WHERE THERE USED TO BE ONE, and that is the point of them. Until 2026-12-19
+  // the app's "could not reach the server" and the server's "could not join the pieces" were the
+  // SAME STRING, so a real failure -- the server being killed half way through a 165-piece join
+  // -- was indistinguishable from a dropped connection. It took a live reproduction to tell
+  // which it had been. Each one now says what happened and what to do about it.
+  //
+  // All three point at "Finish it" on Home, which exists. The old wording sent people to a
+  // "Retry" button on the note screen that was never built for a note stuck at Uploading.
   joinProblem:
-    'Gyan saved your recording but could not put it together just now. Open the note from Home and press Retry.',
+    'Gyan saved your recording but could not put it together just now. Your recording is safe — open Home and press “Finish it” to carry on.',
+  cannotReachServer:
+    'Gyan could not reach the server to finish that recording. Your recording is safe — check your connection, then open Home and press “Finish it”.',
+  joinTakingTooLong:
+    'That is a long recording and Gyan is still putting it together. Nothing is lost — open Home and press “Finish it” to carry on from where it got to.',
   nothingRecorded:
     'Gyan did not get any sound, so there is nothing to write up. Nothing has been counted against your plan.',
   interrupted:
@@ -379,6 +404,17 @@ export async function recordPart(
   return typeof data === 'number' && Number.isFinite(data) ? data : undefined;
 }
 
+/**
+ * What the screen says while a long recording is being put together a block at a time.
+ *
+ * Kept out of `MESSAGES` on purpose: everything in there is a finished sentence, and a test
+ * walks the lot of them checking they read as plain words. A function is not a sentence.
+ */
+export function joiningProgress(joined: number, total: number): string {
+  const done = Math.min(99, Math.round((joined / Math.max(1, total)) * 100));
+  return `Putting your recording together… ${done}%`;
+}
+
 export type FinishedReason = 'stopped' | 'limit' | 'interrupted';
 
 /** Recording -> Uploading. Doing it twice is not an error. */
@@ -405,25 +441,67 @@ export async function failRecording(meetingId: string, message: string): Promise
  * of a private bucket, which the app is not allowed to do with other people's rules in the way,
  * and queueing a note is a door the database gives to the server alone.
  */
-export async function joinRecording(meetingId: string): Promise<{ ok: boolean; message?: string }> {
-  const { data, error } = (await getSupabase().functions.invoke('join-recording', {
-    body: { meeting_id: meetingId },
-  })) as { data: { ok?: boolean; message?: string } | null; error: unknown };
-  if (error || !data?.ok) {
-    return { ok: false, message: data?.message ?? MESSAGES.joinProblem };
+export async function joinRecording(
+  meetingId: string,
+  onProgress?: (joined: number, total: number) => void,
+): Promise<{ ok: boolean; message?: string }> {
+  // A LONG RECORDING TAKES SEVERAL CALLS, and this is the loop that makes them.
+  //
+  // The server joins what it can inside the budget the platform gives it, writes that much down,
+  // and says how far it got. Nothing has gone wrong when that happens -- there is simply more to
+  // do -- so this asks again from where it left off. See the long note at the top of
+  // `supabase/functions/join-recording/pipeline.ts` for why the work is split up at all.
+  //
+  // THE COUNT IS A STOP, NOT A SCHEDULE. Each call joins a block, so a four-hour recording needs
+  // about ten. Twice that is room for a retry or two; past it something is wrong in a way that
+  // asking again will not fix, and a loop that never gives up would hammer the server for ever.
+  const MOST_CALLS = 24;
+  for (let call = 0; call < MOST_CALLS; call++) {
+    const { data, error } = (await getSupabase().functions.invoke('join-recording', {
+      body: { meeting_id: meetingId },
+    })) as {
+      data: { ok?: boolean; done?: boolean; message?: string; joined_parts?: number; total_parts?: number } | null;
+      error: unknown;
+    };
+
+    // `error` is the app not getting an answer at all; `!data.ok` is the server answering that it
+    // could not. They are different things and they now say different things, because telling
+    // them apart is what turns "it did not work" into something somebody can act on.
+    if (error) return { ok: false, message: MESSAGES.cannotReachServer };
+    if (!data?.ok) return { ok: false, message: data?.message ?? MESSAGES.joinProblem };
+
+    if (data.done !== false) return { ok: true };
+
+    onProgress?.(data.joined_parts ?? 0, data.total_parts ?? 0);
   }
-  return { ok: true };
+  // Still not finished after all those calls. The pieces are untouched, so this is a "try again
+  // later", never a lost recording.
+  return { ok: false, message: MESSAGES.joinTakingTooLong };
 }
 
 /** Recordings on this account that nobody has finished -- usually a tab that was closed. */
 export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
+  // A NOTE STUCK AT "UPLOADING" BELONGS HERE TOO, and leaving it out was a dead end.
+  //
+  // This used to ask only for recordings with no `finished_at` and a note still at 'recording' --
+  // that is, a tab that closed mid-meeting. It missed the other way a recording gets stranded,
+  // which is the one that actually happened to the founder on 2026-12-19: Stop was pressed, the
+  // recording was finished properly, and then the JOIN failed. That note has `finished_at` set
+  // and sits at 'uploading', so it matched neither test. Nothing anywhere offered to finish it,
+  // while the server's own message was telling the founder to press a "Retry" button on the note
+  // screen that does not exist for an uploading note. The recording was perfectly safe in the
+  // bucket and completely unreachable.
+  //
+  // The status is filtered by the DATABASE rather than here, with an inner join, so the handful
+  // of rows that come back are the stranded ones. Filtering afterwards would let a few finished
+  // recordings use up the limit and hide an older one that still needs rescuing.
   const { data, error } = await getSupabase()
     .from('browser_recordings')
-    .select('meeting_id, kind, mime_type, parts_uploaded, seconds_recorded, created_at, meetings(title, status)')
+    .select('meeting_id, kind, mime_type, parts_uploaded, seconds_recorded, created_at, meetings!inner(title, status)')
     .eq('account_id', accountId)
-    .is('finished_at', null)
+    .in('meetings.status', ['recording', 'uploading'])
     .order('created_at', { ascending: false })
-    .limit(5);
+    .limit(10);
   if (error || !Array.isArray(data)) return [];
   return data
     .map((row) => {
@@ -458,7 +536,7 @@ export async function listUnfinished(accountId: string): Promise<Unfinished[]> {
     .filter(
       (row) =>
         row.meetingId !== '' &&
-        row.status === 'recording' &&
+        (row.status === 'recording' || row.status === 'uploading') &&
         (row.partsUploaded > 0 || row.kind === 'phone'),
     )
     .map((row) => ({
