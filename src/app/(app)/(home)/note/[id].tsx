@@ -603,13 +603,30 @@ export default function NoteDetailScreen() {
   // There is only something worth emailing once the note is finished and has a summary.
   const canSendRecap = load.state === 'ready' && load.note.status === 'Ready' && !!summary;
 
-  /** The templates this person can write with. Read when the picker is first opened, once. */
+  /**
+   * The templates this person can write with, read EVERY time the picker opens.
+   *
+   * It used to read them once and keep that list for as long as the note screen stayed open
+   * (`if (!templateOpen || templates.length > 0) return`), which on a phone is until you leave
+   * the note -- and the tabs keep a screen alive while you go to Settings and come back. So
+   * somebody who made a template and then opened this picker was shown the list from before
+   * they made it, with no way to tell. The founder hit it on Android on 2026-12-19.
+   *
+   * The old list stays on screen while the new one is fetched, so the picker never flashes
+   * empty, and a failed read leaves what was already there rather than wiping it.
+   */
   useEffect(() => {
-    if (!templateOpen || templates.length > 0) return;
+    if (!templateOpen) return;
+    let alive = true;
     listTemplates()
-      .then(setTemplates)
-      .catch(() => setTemplates([]));
-  }, [templateOpen, templates.length]);
+      .then((list) => {
+        if (alive) setTemplates(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [templateOpen]);
 
   /**
    * Names to offer, read when the rename panel is first opened. TWO SOURCES, AND THE SCREEN DOES

@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Modal, Platform, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { Pressable } from '@/components/ui/pressable';
 import { Colors, Radius, WideBreakpoint } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
+import { usePanelTurn } from '@/hooks/use-panel-turn';
 
 /** How wide a panel is when it comes in from the side of a wide window. */
 const SIDE_WIDTH = 420;
@@ -38,20 +39,15 @@ export function SlidePanel({ visible, onClose, label, testIDPrefix, children }: 
   const { reveal } = useMotion();
   const side = Platform.OS === 'web' && width >= WideBreakpoint;
 
-  // `mounted` keeps the panel on screen while it slides away.
-  const [mounted, setMounted] = useState(visible);
+  const mounted = usePanelTurn(visible, reveal.duration);
   const progress = useSharedValue(0);
-  if (visible && !mounted) setMounted(true);
 
+  // `mounted` is owned by usePanelTurn, which also keeps this panel off screen until any panel
+  // still sliding away has gone. The animation only ever runs once it really is on screen.
   useEffect(() => {
-    if (visible) {
-      progress.set(withTiming(1, reveal));
-      return;
-    }
-    progress.set(withTiming(0, reveal));
-    const t = setTimeout(() => setMounted(false), reveal.duration);
-    return () => clearTimeout(t);
-  }, [visible, reveal, progress]);
+    if (!mounted) return;
+    progress.set(withTiming(visible ? 1 : 0, reveal));
+  }, [visible, mounted, reveal, progress]);
 
   // On the web, the Escape key closes it.
   useEffect(() => {

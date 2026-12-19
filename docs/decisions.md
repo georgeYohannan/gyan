@@ -1336,3 +1336,97 @@ One more thing the mock was hiding: `printToFileAsync` handed back a uri with **
 so the move that renames `3f9c1a2b.pdf` to the name the person asked for could never have been
 tested -- it throws *File does not exist*. The stand-in now really writes a file into jest-expo's
 file system, and the rename is really checked.
+
+## 2026-12-19 (later) — Two panels at once, and a template hiding below the fold
+
+### The freeze: one panel closing while another opens
+
+Tapping anything in a note's **More** menu did nothing on the founder's iPhone and left the
+screen unresponsive. Every item in that menu does the same two things in one breath:
+
+```
+setMoreOpen(false);
+setTemplateOpen(true);
+```
+
+Every panel in Gyan is a React Native `Modal`, and on a phone that is a **real window belonging
+to the operating system**, not a box drawn on the page. Each panel also stays mounted for the
+length of its exit (0.32s) so it can slide away. So for a third of a second there were **two
+windows**, one going and one coming — and iOS will not put up the second while the first is
+still coming down. Nothing appeared and the half-gone window went on swallowing taps.
+
+Not one button: Written as, Draft a follow-up, Export, Share a link, Language, Translate and
+Send recap all do it, and so does the `...` on every row of Home.
+
+### The rule, and why it is not a wait
+
+`src/hooks/use-panel-turn.ts` owns the "stay on screen while sliding away" that all six panels
+had each written out for themselves, and adds one rule: **a panel being asked to open tells the
+one in the way to go NOW**, cutting its slide-away short, and goes up one short beat (50ms)
+later. Tapping a menu item therefore reads as it should — the menu is gone at once and the next
+panel arrives. The full 0.32s slide-away is still what you get when you close a panel back to
+the page, which is the only time anybody is watching it.
+
+Three things decided while writing it:
+
+- **Membership, not effect order.** A panel joins a module-level set when it mounts, and the
+  arriving panel asks that set who is in the way. Reading "is this panel still wanted?" from a
+  ref set during render means the answer is already right whichever order React happens to run
+  two siblings' effects in. An earlier version read a "closing" count and would have been wrong
+  if anybody reordered the JSX.
+- **Nothing happens on the web**, where a `Modal` is a `<div>`: nothing is presented, nothing
+  can clash, and the browser scripts should not pay a beat for a phone's problem.
+- **The beat is not a guess at a duration.** React unmounting a `Modal` is not the same moment
+  as iOS taking the window away; the dismissal finishes on a later turn of the run loop.
+
+**Panels opened from inside a panel still work.** Help is reached from a button inside a panel
+and the one underneath stays open. The rule is "nothing opens while something is LEAVING", not
+"only one panel ever", and there is a test for exactly that.
+
+### Why every test passed through it
+
+On the web a `Modal` is a `<div>`. Every browser script and all 3,114 unit tests were green
+while both phones were stuck — the same shape of blindness as the export crash earlier the same
+day, pointing at a different thing.
+
+**Jest runs this project as an iPhone**, which is the one thing that made a real test possible:
+`__tests__/panel-turn-test.tsx` counts how many panels are on screen at each step of a handover
+and insists on never two. Checked by putting the old behaviour back: three of its tests fail,
+and pass again with the fix.
+
+Ten tests in `note-screen-test.tsx` had to learn to wait for the panel a menu opens. A `findBy`
+nested **inside** `act()` never gets the chance, so the find moved out — written up on the
+`pressRadio` helper there.
+
+### The missing template: it was there, 700 pixels down
+
+The founder made a template, opened the picker on a note and reported it missing, while
+Settings → Meeting templates showed it. **Two faults, and it is not known which one they hit.**
+
+1. **The list was read once per screen.** `if (!templateOpen || templates.length > 0) return`
+   kept the first answer for as long as the note screen stayed alive — and a phone's tabs keep
+   a screen alive while you go to Settings and come back.
+2. **Your own templates came last.** The query orders built-in ones first, so a new template sat
+   under all six of Gyan's in a sheet that covers 88% of a phone and shows no sign of scrolling.
+
+The database was checked rather than blamed: the read rule allows an account its own templates,
+a new one is `is_active` by default, `sort_order` defaults to 100. Nothing was wrong down there.
+
+Now the list is re-read every time the picker opens — keeping what is on screen while it loads,
+so a failed read leaves a list a moment old rather than wiping it — and **your own templates
+come first**, under a **Your templates** heading, with **Gyan's templates** below. The headings
+appear only when there are two groups to tell apart; an account on its first day sees six
+templates and no headings.
+
+### What was run
+
+3,132 unit tests (18 new), 438 browser scripts, typecheck clean, and lint back to exactly the
+count it was at before this change.
+
+### What could not be checked
+
+**Neither fault was reproduced on a device.** EAS Simulator is a limited-access feature and is
+not enabled on this account (`simulator:availability` → `available: false`), and this Mac has
+neither Xcode nor Android Studio — only command line tools. So the iPhone half rests on reading
+what React Native's `Modal` does on iOS plus a Jest test of the invariant, not on a screen that
+was watched. Said here rather than left to be assumed.
