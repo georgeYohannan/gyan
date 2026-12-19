@@ -1100,11 +1100,19 @@ export const HELP: Record<string, HelpEntry> = {
         ],
       },
       {
+        heading: 'Names Gyan offers you',
+        items: [
+          'Names you have used before on this account, so the second meeting with the same team is one tap.',
+          'The people invited to the meeting, when the note came from your own calendar.',
+          'Gyan stores nothing from your calendar. Those names are read at the moment you open the box and then forgotten.',
+          'So the only names kept are the ones you type. A note from an upload offers just those, which is normal.',
+        ],
+      },
+      {
         heading: 'Good to know',
         items: [
           'The transcript itself is never changed. The name is drawn over the label.',
           'So "Use Speaker 1 again" puts it straight back, and nothing is lost.',
-          'Names you have used before are offered as one tap the next time.',
           'A share link shows the names, because they are your own words about your own meeting.',
         ],
       },

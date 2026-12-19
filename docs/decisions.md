@@ -1242,7 +1242,7 @@ existing mailbox: **nothing new to sign up for, no new key and no DNS change.**
   into `meetings` and none can gain a parameter without being dropped and recreated. The template
   is resolved at claim time instead, with one small `choose_note_template` rpc for changing it.
 
-### Three things the tests found before the founder could
+### Five things the tests found before the founder could
 
 1. **`\b` does not work for a label ending in punctuation**, so a speaker named `A (1)` would never
    have been renamed anywhere. Found by a unit test written for the "Speaker 10" case.

@@ -151,3 +151,50 @@ test('a pasted-text note has no speakers to name', async ({ page }) => {
   // Nobody spoke it, so there is nothing to name and the row is not drawn.
   await expect(page.getByTestId('transcript-speakers')).toHaveCount(0);
 });
+
+test('the people invited to the meeting are offered, and nothing about them is stored', async ({ page }) => {
+  const recorder = await installFakes(page, { calendarAttendees: ['Priya Shah', 'Sam Lee'] });
+  await signIn(page);
+  await openTranscript(page);
+
+  await page.getByTestId('speaker-rename-Speaker 1').click();
+
+  // Read live from the calendar for the length of one request. Gyan stores no calendar content
+  // at all, so there is nothing here that could have come out of a table.
+  await expect(page.getByTestId('speaker-suggestion-Priya Shah')).toBeVisible();
+  await expect(page.getByTestId('speaker-suggestion-Sam Lee')).toBeVisible();
+
+  const asked = recorder.functionCalls.filter(
+    (c) => c.name === 'calendar' && (c.body as { action?: string } | undefined)?.action === 'attendees',
+  );
+  expect(asked).toHaveLength(1);
+  // The NOTE is named, and nothing else. No account, no calendar, no address.
+  expect(Object.keys(asked[0].body as Record<string, unknown>).sort()).toEqual(['action', 'meeting_id']);
+});
+
+test('a note with no calendar behind it simply offers nothing, and says nothing is wrong', async ({ page }) => {
+  await installFakes(page, { calendarAttendees: [] });
+  await signIn(page);
+  await openTranscript(page);
+
+  await page.getByTestId('speaker-rename-Speaker 1').click();
+
+  // An empty answer is ORDINARY: an upload has no calendar behind it. The box still works and
+  // there is no error anywhere on it.
+  await expect(page.getByTestId('speaker-name')).toBeVisible();
+  await expect(page.getByText(/could not/i)).toHaveCount(0);
+  await expect(page.getByText('Names you use')).toHaveCount(0);
+});
+
+test('an invited person and a name you have used are offered together, without repeats', async ({ page }) => {
+  await installFakes(page, {
+    calendarAttendees: ['Priya'],
+    speakerNames: [{ speaker_label: 'Speaker 1', name: 'Priya' }],
+  });
+  await signIn(page);
+  await openTranscript(page);
+
+  await page.getByTestId('speaker-rename-Speaker 2').click();
+  // Priya is both an invited person and a name this account has typed. Offered once.
+  await expect(page.getByTestId('speaker-suggestion-Priya')).toHaveCount(1);
+});

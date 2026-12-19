@@ -65,6 +65,7 @@ import { FollowUpDialog } from '@/components/notes/follow-up-dialog';
 import { SpeakerPanel } from '@/components/notes/speaker-panel';
 import { TemplatePicker } from '@/components/notes/template-picker';
 import {
+  calendarAttendeeNames,
   clearSpeakerName,
   getSpeakerNames,
   nameSuggestions,
@@ -610,13 +611,37 @@ export default function NoteDetailScreen() {
       .catch(() => setTemplates([]));
   }, [templateOpen, templates.length]);
 
-  /** Names this account has used before, read when the rename panel is first opened. */
+  /**
+   * Names to offer, read when the rename panel is first opened. TWO SOURCES, AND THE SCREEN DOES
+   * NOT DISTINGUISH THEM, because the person does not care where a name came from:
+   *
+   *   1. The people invited to this meeting, when it came from this person's own calendar.
+   *      Read live and stored NEVER -- Gyan keeps no calendar content at all.
+   *   2. The names this account has typed before, which are its own words and not calendar
+   *      content, and which is the half that works for every note however it was made.
+   *
+   * The invited people come first, because on a note from a real meeting they are the likelier
+   * answer. Either half failing leaves the other, and both failing leaves somebody typing a
+   * name, which is what they would have done anyway.
+   */
   useEffect(() => {
     if (renaming === undefined || !accountId || suggestions.length > 0) return;
-    nameSuggestions(accountId)
-      .then(setSuggestions)
-      .catch(() => setSuggestions([]));
-  }, [renaming, accountId, suggestions.length]);
+    void (async () => {
+      const [invited, used] = await Promise.all([
+        calendarAttendeeNames(id).catch(() => [] as string[]),
+        nameSuggestions(accountId).catch(() => [] as string[]),
+      ]);
+      const seen = new Set<string>();
+      const merged: string[] = [];
+      for (const name of [...invited, ...used]) {
+        const key = name.trim().toLowerCase();
+        if (key === '' || seen.has(key)) continue;
+        seen.add(key);
+        merged.push(name.trim());
+      }
+      setSuggestions(merged);
+    })();
+  }, [renaming, accountId, suggestions.length, id]);
 
   /**
    * Writes the note up again under another template.

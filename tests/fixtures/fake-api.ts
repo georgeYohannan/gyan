@@ -76,6 +76,8 @@ export type FakeData = {
   followUpProblem?: string;
   templateProblem?: string;
   speakerProblem?: string;
+  /** The people invited to the note's own meeting, read live and never stored. */
+  calendarAttendees: string[];
   /**
    * The mind map already saved for this note, or null when nobody has drawn one.
    * null is the DEFAULT, because that is the state every note starts in: a map is drawn when
@@ -1049,6 +1051,7 @@ export const DEFAULTS: FakeData = {
   templates: TEMPLATES,
   speakerNames: SPEAKER_NAMES,
   defaultTemplateId: null,
+  calendarAttendees: [],
   followUpDraft: null,
   followUpReply: {
     subject: 'Sign up screen: where we got to',
@@ -1617,6 +1620,13 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       // A forced refusal applies only to the actions that CHANGE something. Reading the list has
       // its own switch (`calendarReadFails`), because a test that wants a refusal on turning a
       // meeting on still needs the list to draw first -- there has to be a switch to press.
+      // Who was invited to one meeting that has already happened (prompt 21). An EMPTY LIST is
+      // the ordinary answer -- the note may not have come from a calendar at all -- so the
+      // default here is empty and a test that wants names sets them.
+      if (asked?.action === 'attendees') {
+        return json(route, { ok: true, names: data.calendarAttendees }, 200);
+      }
+
       const changes = ['start', 'choose', 'rules', 'disconnect'];
       if (data.calendarProblem && changes.includes(asked?.action ?? '')) {
         return json(

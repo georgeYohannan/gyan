@@ -81,6 +81,32 @@ export async function nameSuggestions(accountId: string): Promise<string[]> {
 }
 
 /**
+ * The people who were invited to this meeting, when Gyan can still find out.
+ *
+ * NOTHING ABOUT A CALENDAR IS STORED, here or on the server. The names are read live for the
+ * length of one request and forgotten; the only thing ever written down is a name somebody then
+ * types on a note. That is the promise in Gyan's privacy policy and it is kept by not having a
+ * column to break it with.
+ *
+ * AN EMPTY LIST IS AN ORDINARY ANSWER and the screen treats it as one. There are four everyday
+ * reasons for it, none of which is anything the person did wrong: the note did not come from a
+ * calendar meeting; it came from a teammate's calendar rather than theirs; the calendar has
+ * since been disconnected; or the event has aged out of the service's own retention.
+ */
+export async function calendarAttendeeNames(meetingId: string): Promise<string[]> {
+  try {
+    const { data, error } = (await getSupabase().functions.invoke('calendar', {
+      body: { action: 'attendees', meeting_id: meetingId },
+    })) as { data?: { names?: unknown }; error: { message?: string } | null };
+    if (error) return [];
+    const names = Array.isArray(data?.names) ? data.names : [];
+    return names.filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+  } catch {
+    return [];
+  }
+}
+
+/**
  * THE ONE FORMATTER. Every place that draws a speaker goes through this -- the Transcript tab,
  * the mind map's lines-behind-a-topic, the search results, all three export formats and the
  * shared page. Before today the `?? 'Speaker'` fallback was copied into six files with no shared

@@ -127,6 +127,12 @@ still the old one.
     **Nothing was lost** — the transcript always said Speaker 1 underneath.
 21. Name a second speaker. When you open the box for them, **the name you used before is offered
     as a pill** — one tap instead of typing it again.
+22. If you have a note that came from a calendar meeting of your own, open the naming box on it.
+    **The people who were invited should be offered too.** Gyan stores none of that — the names
+    are read at the moment you open the box and then forgotten — so three things make the list
+    come back empty, and none of them is a fault: the note came from an upload, it came from a
+    teammate's calendar rather than yours, or the meeting is more than about three months old.
+    An empty list is just the typed names, with nothing on screen saying anything went wrong.
 
 **One thing that is deliberately NOT done, so you are not surprised:** a renamed speaker does
 **not** show in the Search screen's results across all your notes, or in a chat answer. That is
