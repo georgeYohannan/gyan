@@ -1320,8 +1320,9 @@ begin
   -- AND IT COUNTS AS A MEETING, the same as an upload. Counted at Ready, so get it there.
   perform public.claim_summary(note, person);
   perform public.finish_summary(
-    note, 'en', 'Test web recording', 'An overview.',
-    '["A key point."]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 100, 0.02);
+    note, 'en', 'Test web recording', 'An overview.', null,
+    '[{"key":"key_points","heading":"Key points","items":["A key point."]}]'::jsonb,
+    '[]'::jsonb, 100, 0.02);
   if (select status from public.meetings where id = note) = 'ready' then
     raise notice 'PASS: a browser recording reaches Ready like any other note';
   else
@@ -2711,8 +2712,9 @@ begin
 
   perform public.claim_summary(note, person);
   perform public.finish_summary(
-    note, 'en', 'Kitchen table', 'An overview.',
-    '["A key point."]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 100, 0.02);
+    note, 'en', 'Kitchen table', 'An overview.', null,
+    '[{"key":"key_points","heading":"Key points","items":["A key point."]}]'::jsonb,
+    '[]'::jsonb, 100, 0.02);
   if (select status from public.meetings where id = note) = 'ready' then
     raise notice 'PASS: a phone recording reaches Ready like any other note';
   else

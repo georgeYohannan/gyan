@@ -31,20 +31,29 @@ const serverOnly = [
   // exposes is decided in SQL and the app is never asked -- see the top of
   // 20261216100000_highlights_and_sharing.sql.
   'highlights', 'share_links',
+  // Prompt 21. A template's text and a renamed speaker are both WRITTEN BY PEOPLE and still
+  // never from a screen, for the same reason a highlight is not: a heading and a name both end
+  // up inside a prompt, and the owner-only functions are where a newline is taken out of them.
+  // A follow-up draft is written by the server and edited by one person through
+  // `save_follow_up_draft`, which is the only thing that may touch somebody else's words.
+  'summary_templates', 'note_speakers', 'follow_up_drafts',
 ];
 
 describe('database migration files', () => {
-  // 32 since 2026-12-15, when `highlights` and `share_links` were added. It was 30 from
-  // 2026-12-10, when `chunks` finally arrived after waiting a month for the embedding model to
-  // be chosen -- the model fixes the vector size and so fixes the column.
-  test('create the 32 tables from the data model', () => {
+  // 35 since 2026-12-18, when `summary_templates`, `note_speakers` and `follow_up_drafts`
+  // arrived with meeting templates, real speaker names and follow-up email drafts. It was 32
+  // from 2026-12-15 (`highlights`, `share_links`) and 30 from 2026-12-10, when `chunks` finally
+  // arrived after waiting a month for the embedding model to be chosen -- the model fixes the
+  // vector size and so fixes the column.
+  test('create the 35 tables from the data model', () => {
     expect(tables.sort()).toEqual([
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
       'bot_attempts', 'browser_recordings', 'calendar_choices', 'calendar_connections',
       'chat_messages', 'chat_threads', 'chunks', 'consent_records', 'email_log', 'export_log',
-      'highlights', 'integrations', 'invites', 'meeting_bots', 'meeting_platforms', 'meetings',
-      'mind_maps', 'plans', 'profiles', 'rate_limits', 'security_settings', 'share_links',
-      'summaries', 'transcript_segments', 'translations', 'usage',
+      'follow_up_drafts', 'highlights', 'integrations', 'invites', 'meeting_bots',
+      'meeting_platforms', 'meetings', 'mind_maps', 'note_speakers', 'plans', 'profiles',
+      'rate_limits', 'security_settings', 'share_links', 'summaries', 'summary_templates',
+      'transcript_segments', 'translations', 'usage',
     ]);
   });
 

@@ -5,13 +5,75 @@
 import { getSupabase } from '@/lib/supabase';
 import { formatTime } from '@/lib/transcripts';
 
+/** One section of a summary: the heading the template gave it, and what Claude found for it. */
+export type SummarySection = { key: string; heading: string; items: string[] };
+
 export type Summary = {
   language: string;
   overview: string | null;
+  /**
+   * In the template's own order, with the headings the template chose. Null for a note written
+   * before templates existed -- `summarySections` is what hides that difference from readers.
+   */
+  sections: SummarySection[] | null;
+  /** Which template wrote this, so the Summary tab can say so. */
+  template_id: string | null;
+  template_name: string | null;
+  // THE FOUR OLD FIELDS STAY. Every note written before 2026-12-18 has its words in these and
+  // nothing in `sections`, and `finish_summary` still fills them for whichever sections carry
+  // their keys -- so these are correct for a general-template note either way.
   key_points: string[];
   decisions: string[];
   open_questions: string[];
 };
+
+/** What a general-template summary's three sections are called. */
+const LEGACY_HEADINGS: { key: string; heading: string }[] = [
+  { key: 'key_points', heading: 'Key points' },
+  { key: 'decisions', heading: 'Decisions' },
+  { key: 'open_questions', heading: 'Open questions' },
+];
+
+/**
+ * THE ONE PLACE ANYTHING READS A SUMMARY'S SECTIONS.
+ *
+ * A note written today has `sections`, in its template's order and under its template's
+ * headings. A note written before today has the four old columns, and is handed back under the
+ * headings it has always had -- so nothing was backfilled and no old note changed.
+ *
+ * The Summary tab, the Copy button, all three export formats and the shared page go through
+ * this. `private.summary_sections` in SQL is the same rule for the recap email, the search
+ * index and the shared page's own reader; the two are deliberately the same four lines.
+ */
+export function summarySections(summary: Summary): SummarySection[] {
+  if (summary.sections && summary.sections.length > 0) return summary.sections;
+  return LEGACY_HEADINGS.map((one) => ({
+    key: one.key,
+    heading: one.heading,
+    items:
+      one.key === 'key_points' ? summary.key_points
+      : one.key === 'decisions' ? summary.decisions
+      : summary.open_questions,
+  }));
+}
+
+/** Reads the saved sections defensively -- it is a jsonb column, so anything could be in it. */
+function asSections(value: unknown): SummarySection[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: SummarySection[] = [];
+  for (const raw of value) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const row = raw as Record<string, unknown>;
+    const heading = typeof row.heading === 'string' ? row.heading.trim() : '';
+    if (heading === '') continue;
+    out.push({
+      key: typeof row.key === 'string' ? row.key : heading,
+      heading,
+      items: asList(row.items),
+    });
+  }
+  return out.length > 0 ? out : null;
+}
 
 export type ActionItem = {
   id: string;
@@ -32,14 +94,19 @@ function asList(value: unknown): string[] {
 export async function getSummary(meetingId: string): Promise<Summary | undefined> {
   const { data, error } = await getSupabase()
     .from('summaries')
-    .select('language, overview, key_points, decisions, open_questions')
+    .select('language, overview, key_points, decisions, open_questions, sections, template_id, summary_templates(name)')
     .eq('meeting_id', meetingId)
     .maybeSingle();
   if (error) throw error;
   if (!data) return undefined;
+  const joined = data.summary_templates as { name?: unknown } | { name?: unknown }[] | null | undefined;
+  const picked = Array.isArray(joined) ? joined[0] : joined;
   return {
     language: (data.language as string) ?? 'en',
     overview: (data.overview as string) ?? null,
+    sections: asSections(data.sections),
+    template_id: (data.template_id as string) ?? null,
+    template_name: typeof picked?.name === 'string' ? picked.name : null,
     key_points: asList(data.key_points),
     decisions: asList(data.decisions),
     open_questions: asList(data.open_questions),
@@ -60,6 +127,18 @@ export async function listActionItems(meetingId: string): Promise<ActionItem[]> 
 /** Ticks an action item on or off. This is the only thing the app itself may change here. */
 export async function setActionItemDone(id: string, done: boolean): Promise<void> {
   const { error } = await getSupabase().from('action_items').update({ done }).eq('id', id);
+  if (error) throw error;
+}
+
+/**
+ * Changes which template this note will be written with. The summary itself is NOT rewritten
+ * here -- `startSummary` does that, and the screen asks first because it costs money.
+ */
+export async function chooseNoteTemplate(meetingId: string, templateId: string | null): Promise<void> {
+  const { error } = await getSupabase().rpc('choose_note_template', {
+    p_meeting_id: meetingId,
+    p_template_id: templateId,
+  });
   if (error) throw error;
 }
 
@@ -84,9 +163,7 @@ export function summaryToPlainText(title: string, summary: Summary, items: Actio
     if (lines.length === 0) return;
     parts.push('', heading, ...lines.map((line) => `- ${line}`));
   };
-  section('Key points', summary.key_points);
-  section('Decisions', summary.decisions);
-  section('Open questions', summary.open_questions);
+  for (const one of summarySections(summary)) section(one.heading, one.items);
 
   if (items.length > 0) {
     parts.push('', 'Action items');

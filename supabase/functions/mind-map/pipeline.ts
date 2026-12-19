@@ -34,7 +34,7 @@ export type AdminLike = {
       eq(
         column: string,
         value: string,
-      ): {
+      ): PromiseLike<{ data: unknown[] | null; error: unknown }> & {
         order(column: string, options: { ascending: boolean }): PromiseLike<{ data: unknown[] | null; error: unknown }>;
       };
     };
@@ -104,7 +104,23 @@ async function readWords(o: MindMapOptions): Promise<{ words: string; hasTimes: 
     .eq('meeting_id', o.meetingId)
     .order('start_ms', { ascending: true });
   if (error) throw new MindMapError(MESSAGES.unknown);
-  const words = formatTranscript((data ?? []) as Segment[]);
+
+  // A map drawn after somebody has named the speakers should say their names. Swallowed on
+  // failure on purpose: a map must never be blocked because a name could not be looked up.
+  let names: Record<string, string> = {};
+  try {
+    const said = await o.admin
+      .from('note_speakers')
+      .select('speaker_label, name')
+      .eq('meeting_id', o.meetingId);
+    for (const row of (said.data ?? []) as { speaker_label: string; name: string }[]) {
+      names[row.speaker_label] = row.name;
+    }
+  } catch {
+    names = {};
+  }
+
+  const words = formatTranscript((data ?? []) as Segment[], names);
   if (words.trim() === '') throw new MindMapError(MESSAGES.noWords);
   return { words, hasTimes: true };
 }
