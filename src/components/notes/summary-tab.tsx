@@ -52,8 +52,6 @@ type SummaryTabProps = {
   hasTranscript?: boolean;
   /** The real names somebody typed, swapped into the words Claude already wrote. */
   speakerNames?: SpeakerNames;
-  /** Which template wrote this, and a way to write it again with another one. */
-  onChangeTemplate?: () => void;
 };
 
 /**
@@ -131,7 +129,6 @@ export function SummaryTab({
   translationBar,
   hasTranscript = true,
   speakerNames,
-  onChangeTemplate,
 }: SummaryTabProps) {
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);

@@ -122,9 +122,16 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
     }
   }
 
-  /** Saves the edit. Quiet: a failure here must not lose what is on screen. */
+  /**
+   * Saves the edit. Quiet: a failure here must not lose what is on screen.
+   *
+   * Does nothing when nothing has changed. Without that check, pressing Send marked the draft
+   * as "your own words" and the screen then warned that writing it again would replace an edit
+   * nobody had made -- visible in the help screenshot and in nothing else.
+   */
   async function keepEdits() {
     if (!draft) return;
+    if (draft.subject === subject && draft.body === body) return;
     try {
       await saveDraft(meetingId, subject, body);
       setDraft({ ...draft, subject, body, edited: true });
