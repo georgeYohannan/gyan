@@ -92,8 +92,20 @@ export function readContent(
 
   if (typeof row.overview !== 'string') return undefined;
   const items = Array.isArray(row.action_items) ? row.action_items : [];
+
+  // THE SECTIONS AND THEIR HEADINGS. This function rebuilds the object field by field rather
+  // than spreading what came back -- which is the right instinct, and is exactly why these two
+  // had to be added by hand: without them every translated section was read, checked, saved and
+  // then quietly dropped on the way to the screen. Three browser scripts caught it; no type
+  // error could, because both fields are optional.
+  const sections = Array.isArray(row.sections)
+    ? row.sections.map((one) => asStringList(one))
+    : undefined;
+
   return {
     overview: row.overview,
+    headings: Array.isArray(row.headings) ? asStringList(row.headings) : undefined,
+    sections,
     key_points: asStringList(row.key_points),
     decisions: asStringList(row.decisions),
     open_questions: asStringList(row.open_questions),

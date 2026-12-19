@@ -6,6 +6,7 @@
  * fallback is wrong, 400 notes go blank at once and no test about templates would notice.
  */
 import { summarySections, summaryToPlainText, type Summary } from '@/lib/summaries';
+import { PROMPT_VERSION, readContent } from '@/lib/translations';
 
 const older: Summary = {
   language: 'en',
@@ -84,5 +85,55 @@ describe('what the Copy button copies', () => {
     expect(text).toContain('- Something that was said');
     // An empty section is left out, which is what it has always done.
     expect(text).not.toContain('Open questions');
+  });
+});
+
+/**
+ * What comes back from the translating service, on its way to the screen.
+ *
+ * `readContent` rebuilds the object field by field rather than handing back whatever arrived,
+ * which is the right instinct and is also how the translated sections went missing: both new
+ * fields are optional, so nothing failed to compile and three browser scripts were what caught
+ * it. This is the cheaper guard.
+ */
+describe('a translated summary keeps its sections', () => {
+  const spanish = JSON.stringify({
+    v: PROMPT_VERSION,
+    overview: 'El equipo revisó la pantalla.',
+    headings: ['Puntos clave', 'Decisiones', 'Preguntas abiertas'],
+    sections: [['Es lento'], ['Publicar el viernes'], []],
+    key_points: ['Es lento'],
+    decisions: ['Publicar el viernes'],
+    open_questions: [],
+    action_items: [],
+  });
+
+  test('THE HEADINGS AND THE SECTIONS SURVIVE THE READ', () => {
+    const read = readContent('summary', spanish, true) as {
+      headings?: string[];
+      sections?: string[][];
+    };
+    expect(read.headings).toEqual(['Puntos clave', 'Decisiones', 'Preguntas abiertas']);
+    expect(read.sections).toEqual([['Es lento'], ['Publicar el viernes'], []]);
+  });
+
+  test('and so do the three old lists, so an older translation still reads', () => {
+    const read = readContent('summary', spanish, true) as { decisions: string[] };
+    expect(read.decisions).toEqual(['Publicar el viernes']);
+  });
+
+  test('a translation saved under older rules is refused, so it is made again', () => {
+    const old = JSON.stringify({ v: PROMPT_VERSION - 1, overview: 'Viejo.', action_items: [] });
+    expect(readContent('summary', old, true)).toBeUndefined();
+  });
+
+  test('a follow-up draft translation comes back as its two halves', () => {
+    const draft = JSON.stringify({ v: PROMPT_VERSION, subject: 'Hola', body: 'Gracias.' });
+    expect(readContent('follow_up', draft, true)).toEqual({ subject: 'Hola', body: 'Gracias.' });
+  });
+
+  test('a follow-up translation with an empty email is refused rather than sent blank', () => {
+    const empty = JSON.stringify({ v: PROMPT_VERSION, subject: 'Hola', body: '   ' });
+    expect(readContent('follow_up', empty, true)).toBeUndefined();
   });
 });

@@ -864,7 +864,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-transcript-390.png'),
-        alt: 'The Transcript tab of a note on a phone. Under the tabs a quiet line says Spoken language: English, then each line of the conversation: the speaker name in small spaced capitals with the time beside it, the words underneath, and a hairline between one line and the next.',
+        alt: 'The Transcript tab of a note on a phone. Under the tabs is a small heading, WHO IS SPEAKING, with a pill for each speaker reading "Name Speaker 1" and "Name Speaker 2" because neither has been given a real name yet. Then a quiet line saying Spoken language: English, and each line of the conversation: the speaker in small spaced capitals with the time beside it, the words underneath, and a hairline between one line and the next.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -951,7 +951,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-player-390.png'),
-        alt: 'The Transcript tab on a phone. Three lines, each with the speaker in small capitals, the moment, the words, and a star on the right; the third star is filled blue because that line is highlighted. A player bar is docked along the bottom above the navigation, holding a back fifteen seconds button, a round blue play button, a forward fifteen seconds button, "0:00 / 2:00", and a speed button reading 1 times.',
+        alt: 'The Transcript tab on a phone. A row headed WHO IS SPEAKING sits under the tabs, with a pill for naming each speaker. Below it are three lines, each with the speaker in small capitals, the moment, the words, and a star on the right; the third star is filled blue because that line is highlighted. A player bar is docked along the bottom above the navigation, holding a back fifteen seconds button, a round blue play button, a forward fifteen seconds button, "0:00 / 2:00", and a speed button reading 1 times.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1322,7 +1322,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-shared-page-390.png'),
-        alt: 'What somebody with no Gyan account sees on a phone: the gyan mark and name, a line saying this is one note somebody chose to show you, then the title, the date, the highlights, the summary with its key points, decisions and open questions, the action items drawn as rings rather than tick boxes because nothing here can be changed, and the transcript. There is no navigation anywhere on the page and no player.',
+        alt: 'What somebody with no Gyan account sees on a phone: the gyan mark and name, a line saying this is one note somebody chose to show you, then the title, the date, the highlights, the summary under whichever headings the template gave it, the action items drawn as rings rather than tick boxes because nothing here can be changed, and the transcript. Any speaker the owner has named shows by their name here too, in the summary and in the transcript alike. There is no navigation anywhere on the page and no player.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1613,7 +1613,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-translated-390.png'),
-        alt: 'A summary in Spanish on a phone. A panel above it says Translated by AI, Spanish, names, numbers and times are unchanged, and offers Show original. The headings Key points, Decisions and Open questions stay in English while the words under them are Spanish.',
+        alt: 'A summary in Spanish on a phone. A panel above it says Translated by AI, Spanish, names, numbers and times are unchanged, and offers Show original. THE HEADINGS ARE SPANISH TOO \u2014 Puntos clave, Decisiones and Preguntas abiertas \u2014 with the words under each of them in Spanish. Before prompt 21 the headings stayed in English, which this alt text used to describe; a heading is part of the summary and is translated with it now. The action items below keep their own English heading, because they are a part of the screen rather than a part of the summary.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1628,7 +1628,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-translated-1280.png'),
-        alt: 'A summary in Spanish on a wide window, with the words Translated by AI above it.',
+        alt: 'A summary in Spanish on a wide window, with the words Translated by AI above it and its headings in Spanish as well.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
