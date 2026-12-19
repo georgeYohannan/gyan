@@ -26,18 +26,28 @@ setting.** The emails go through the `gyan@gyantechai.com` mailbox you set up in
    laptop, prints *"Local database is up to date"*, and changes nothing in the project the app
    talks to. This has caught us out before.
 
-2. **Deploy four server functions.**
+2. **Deploy seven server functions.** One command, all seven. It will ask you to confirm.
 
    ```
-   npx supabase functions deploy summarize
-   npx supabase functions deploy translate
-   npx supabase functions deploy recap
-   npx supabase functions deploy follow-up
-   npx supabase functions deploy summary-template
+   npx supabase functions deploy summarize translate recap calendar mind-map follow-up summary-template
    ```
 
-   `summarize`, `translate` and `recap` all changed because a summary now has its own headings.
-   `follow-up` and `summary-template` are new.
+   `summarize`, `translate` and `recap` changed because a summary now has its own headings.
+   `calendar` and `mind-map` changed for speaker names -- `calendar` suggests the people who were
+   invited, `mind-map` draws the names on the lines behind a topic. `follow-up` and
+   `summary-template` are new.
+
+   **Deploy every one of them.** A function you miss does not break loudly. It is simply not
+   there, so the app asks for it, Supabase says there is no such thing, and the screen shows the
+   quiet "Gyan could not do that just now" message that every one of these screens falls back to.
+   That is exactly what happened on 2026-12-19: `summary-template` was missed, and "Add your own"
+   failed with no clue as to why. If something new does nothing, check this list first.
+
+   To see what is actually deployed, and when each one last went up:
+
+   ```
+   npx supabase functions list
+   ```
 
 3. **Start the app.**
 
