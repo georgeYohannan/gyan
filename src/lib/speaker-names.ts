@@ -86,9 +86,9 @@ export async function nameSuggestions(accountId: string): Promise<string[]> {
  * shared page. Before today the `?? 'Speaker'` fallback was copied into six files with no shared
  * helper, which is exactly how five of them would have been missed.
  */
-export function speakerName(label: string | null | undefined, names: SpeakerNames = {}): string {
+export function speakerName(label: string | null | undefined, names: SpeakerNames | null | undefined = {}): string {
   const plain = label ?? 'Speaker';
-  const named = names[plain];
+  const named = names?.[plain];
   return named && named.trim() !== '' ? named.trim() : plain;
 }
 
@@ -100,22 +100,33 @@ export function speakerName(label: string | null | undefined, names: SpeakerName
  * is instant and free, and the note offers to write the summary again properly beside it --
  * where `formatTranscript` carries the names and Claude writes natural sentences itself.
  *
- * Matched on a word boundary so "Speaker 1" inside "Speaker 10" is left alone, and longest
- * label first for the same reason.
+ * Matched so that "Speaker 1" inside "Speaker 10" is left alone, with the longest label tried
+ * first for the same reason.
+ *
+ * NOT with `\b`, which was the first attempt and is wrong for a label that does not begin and
+ * end with a letter or a digit: `\b` needs a word character on one side, so a label like
+ * `A (1)` would never have matched at all. The prefix is CAPTURED and put back instead of being
+ * looked behind, because lookbehind is not safe on every version of the engine a phone runs.
  */
-export function withNames(text: string, names: SpeakerNames): string {
-  const labels = Object.keys(names).filter((label) => names[label]?.trim());
+export function withNames(text: string, names: SpeakerNames | null | undefined): string {
+  // Tolerant of a missing map on purpose: the shared page's names come back from a server
+  // answer, and a page served by an older copy of share-view has no `speakers` key at all.
+  const labels = Object.keys(names ?? {}).filter((label) => names?.[label]?.trim());
   if (labels.length === 0 || text === '') return text;
   let out = text;
   for (const label of labels.sort((a, b) => b.length - a.length)) {
     const safe = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`\\b${safe}\\b`, 'g'), names[label].trim());
+    const name = (names?.[label] ?? label).trim();
+    out = out.replace(
+      new RegExp(`(^|[^A-Za-z0-9])${safe}(?![A-Za-z0-9])`, 'g'),
+      (_match, before: string) => `${before}${name}`,
+    );
   }
   return out;
 }
 
 /** The same swap over a list of words, for a summary's sections. */
-export function listWithNames(items: string[], names: SpeakerNames): string[] {
-  if (Object.keys(names).length === 0) return items;
+export function listWithNames(items: string[], names: SpeakerNames | null | undefined): string[] {
+  if (Object.keys(names ?? {}).length === 0) return items;
   return items.map((item) => withNames(item, names));
 }

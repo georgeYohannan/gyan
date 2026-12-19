@@ -331,3 +331,105 @@ $$;
 
 revoke execute on function public.log_follow_up_email(uuid, uuid, uuid, text, text, boolean, text, text, text, uuid) from public, anon, authenticated;
 grant   execute on function public.log_follow_up_email(uuid, uuid, uuid, text, text, boolean, text, text, text, uuid) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 8. A follow-up draft can be translated, like a summary and a transcript.
+--
+-- Rule 7 of CLAUDE.md: translated text always says "Translated by AI" and offers "Show
+-- original". A draft is text somebody reads before sending, so it gets the same treatment.
+--
+-- THE TRANSLATION BELONGS TO THE DRAFT, NOT THE NOTE. `source_id` is the draft's own id, so two
+-- people on one account can each have their own follow-up translated without one overwriting
+-- the other -- which the unique index on (kind, source_id, language) would otherwise do.
+-- ---------------------------------------------------------------------------
+alter table public.translations
+  drop constraint if exists translations_kind_check;
+alter table public.translations
+  add constraint translations_kind_check
+  check (kind in ('transcript', 'summary', 'action_items', 'chat_message', 'follow_up'));
+
+-- Same signature and same return shape, so this is a replace rather than a drop.
+create or replace function public.claim_translation(
+  p_meeting_id uuid,
+  p_user_id uuid,
+  p_kind text,
+  p_language text
+)
+returns table (
+  account_id uuid,
+  source_id uuid,
+  existing text,
+  note_source text,
+  file_path text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  note public.meetings;
+  found_source uuid;
+  saved text;
+begin
+  if p_kind is null or p_kind not in ('summary', 'transcript', 'follow_up') then
+    raise exception 'bad_kind' using errcode = 'P0001';
+  end if;
+
+  if p_language is null or btrim(p_language) = '' then
+    raise exception 'bad_language' using errcode = 'P0001';
+  end if;
+
+  select * into note from public.meetings m where m.id = p_meeting_id;
+  if not found
+     or not exists (
+       select 1 from public.account_members am
+       where am.account_id = note.account_id and am.user_id = p_user_id
+     ) then
+    raise exception 'not_allowed' using errcode = 'P0001';
+  end if;
+
+  -- What exactly is being translated. A summary has its own row; a transcript is the note
+  -- itself; a follow-up draft is THIS PERSON'S draft and nobody else's.
+  if p_kind = 'summary' then
+    select s.id into found_source from public.summaries s where s.meeting_id = p_meeting_id;
+    if found_source is null then
+      raise exception 'no_summary' using errcode = 'P0001';
+    end if;
+  elsif p_kind = 'follow_up' then
+    select d.id into found_source
+    from public.follow_up_drafts d
+    where d.meeting_id = p_meeting_id and d.created_by = p_user_id;
+    if found_source is null then
+      raise exception 'no_draft' using errcode = 'P0001';
+    end if;
+  else
+    found_source := p_meeting_id;
+  end if;
+
+  -- Already translated into this language? Then it is free and instant.
+  select t.content into saved
+  from public.translations t
+  where t.kind = p_kind and t.source_id = found_source and t.language = btrim(p_language);
+
+  return query select note.account_id, found_source, saved, note.source, note.file_path;
+end;
+$$;
+
+-- Same for saving one. Also the same signature, so also a replace.
+do $$
+declare body text;
+begin
+  select pg_get_functiondef(p.oid) into body
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'save_translation';
+  if body is null then
+    raise exception 'save_translation is missing';
+  end if;
+  -- Widen the one check, leaving everything else in that function exactly as it was.
+  body := replace(body, $q$p_kind not in ('summary', 'transcript')$q$,
+                        $q$p_kind not in ('summary', 'transcript', 'follow_up')$q$);
+  execute body;
+end $$;
+
+revoke execute on function public.claim_translation(uuid, uuid, text, text) from public, anon, authenticated;
+grant   execute on function public.claim_translation(uuid, uuid, text, text) to service_role;

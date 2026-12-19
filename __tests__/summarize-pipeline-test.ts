@@ -8,10 +8,12 @@ import { runSummary, type Ask, type Reply, type SummarizeOptions } from '../supa
 const good = {
   title: 'Sign up screen review',
   overview: 'The team looked at the sign up screen. They agreed to ship it on Friday.',
-  key_points: ['Sign up is slow on phones'],
-  decisions: ['Ship on Friday'],
+  sections: {
+    key_points: ['Sign up is slow on phones'],
+    decisions: ['Ship on Friday'],
+    open_questions: ['Who writes the release note?'],
+  },
   action_items: [{ text: 'Send the test plan', owner: 'Priya', due: 'Friday', start_ms: 65000 }],
-  open_questions: ['Who writes the release note?'],
 };
 
 const lines = [
@@ -22,7 +24,14 @@ const lines = [
 type Call = { name: string; args: Record<string, unknown> };
 
 function fakeAdmin(
-  options: { segments?: unknown[]; selectError?: boolean; downloadText?: string; downloadError?: boolean; finishError?: boolean } = {},
+  options: {
+    segments?: unknown[];
+    speakerNames?: { speaker_label: string; name: string }[];
+    selectError?: boolean;
+    downloadText?: string;
+    downloadError?: boolean;
+    finishError?: boolean;
+  } = {},
 ) {
   const calls: Call[] = [];
   const admin = {
@@ -31,15 +40,20 @@ function fakeAdmin(
       const failed = options.finishError && name === 'finish_summary';
       return Promise.resolve({ error: failed ? { message: 'boom' } : null });
     },
-    from() {
+    from(table: string) {
+      // Two reads now: the transcript lines, which are ORDERED, and the speaker names, which
+      // are not. The stand-in has to answer both the way the real client does -- `eq()` is
+      // awaitable AND has `.order()` on it -- because that is exactly the difference that made
+      // a database call apply cleanly and then refuse every piece at runtime in prompt 14.6.
+      const answer = (rows: unknown[]) =>
+        Promise.resolve(options.selectError ? { data: null, error: { message: 'down' } } : { data: rows, error: null });
+      const rows = table === 'note_speakers' ? (options.speakerNames ?? []) : (options.segments ?? lines);
       return {
         select: () => ({
-          eq: () => ({
-            order: () =>
-              Promise.resolve(
-                options.selectError ? { data: null, error: { message: 'down' } } : { data: options.segments ?? lines, error: null },
-              ),
-          }),
+          eq: () => {
+            const waiting = answer(rows);
+            return Object.assign(waiting, { order: () => answer(rows) });
+          },
         }),
       };
     },
@@ -120,9 +134,15 @@ describe('writing a summary end to end (fake Claude, fake database)', () => {
     expect(args.p_language).toBe('en');
     expect(args.p_title).toBe('Sign up screen review');
     expect(args.p_overview).toContain('agreed to ship it on Friday');
-    expect(args.p_key_points).toEqual(['Sign up is slow on phones']);
-    expect(args.p_decisions).toEqual(['Ship on Friday']);
-    expect(args.p_open_questions).toEqual(['Who writes the release note?']);
+    // The sections, in the template's order, each with the heading the template gave it.
+    const sections = args.p_sections as { key: string; heading: string; items: string[] }[];
+    expect(sections.map((one) => one.key)).toEqual(['key_points', 'decisions', 'open_questions']);
+    expect(sections[0].heading).toBe('Key points');
+    expect(sections[0].items).toEqual(['Sign up is slow on phones']);
+    expect(sections[1].items).toEqual(['Ship on Friday']);
+    expect(sections[2].items).toEqual(['Who writes the release note?']);
+    // The four old columns are filled by finish_summary in SQL, from the sections that carry
+    // their keys -- not here. __tests__/migrations-test.ts and npm run check:db cover that half.
     expect(args.p_action_items).toEqual([{ text: 'Send the test plan', owner: 'Priya', due: 'Friday', start_ms: 65000 }]);
     expect(args.p_tokens).toBe(11_000);
     expect(args.p_cost).toBeCloseTo(10_000 / 1e6 * 2 + 1_000 / 1e6 * 10, 6);

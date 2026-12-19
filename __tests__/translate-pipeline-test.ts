@@ -44,9 +44,12 @@ const saved = (content: Record<string, unknown>, version = PROMPT_VERSION) =>
 
 const SPANISH_SUMMARY = JSON.stringify({
   overview: 'El equipo acordó lanzar la nueva pantalla de registro el viernes.',
-  key_points: ['El registro es lento en los teléfonos', 'Dos personas lo probaron'],
-  decisions: ['Lanzar el viernes'],
-  open_questions: ['¿Quién escribe la nota de lanzamiento?'],
+  headings: ['Puntos clave', 'Decisiones', 'Preguntas abiertas'],
+  sections: [
+    ['El registro es lento en los teléfonos', 'Dos personas lo probaron'],
+    ['Lanzar el viernes'],
+    ['¿Quién escribe la nota de lanzamiento?'],
+  ],
   action_items: [
     { text: 'Enviar el plan de pruebas', due: 'para el viernes' },
     { text: 'Reservar la revisión', due: null },
@@ -213,7 +216,7 @@ describe('translating a summary', () => {
 
   test('AN EMPTY SUMMARY has nothing to translate', async () => {
     const { admin } = fakeAdmin({
-      summaryRow: { overview: null, key_points: [], decisions: [], open_questions: [] },
+      summaryRow: { overview: null, key_points: [], decisions: [], open_questions: [], sections: null },
       items: [],
     });
     const { call } = fakeClaude([]);

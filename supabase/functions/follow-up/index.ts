@@ -57,10 +57,13 @@ function requestFor(ask: Ask) {
 
 function toFollowUpError(e: unknown): Error {
   if (e instanceof Anthropic.APIError && typeof e.status === 'number') {
-    // The number only, never the service's own wording: that can quote the request back, and
-    // the request holds somebody's meeting.
-    console.error('follow-up: the writing service refused with status', e.status);
-    return new FollowUpError(messageForStatus(e.status));
+    // THE NUMBER ONLY, never the service's own wording: that can quote the request back, and
+    // the request holds somebody's meeting. Read into a local first, which is what
+    // __tests__/server-logging-test.ts insists on -- an error object handed to a log is one
+    // refactor away from printing its message.
+    const status = e.status;
+    console.error('follow-up: the writing service refused with status', status);
+    return new FollowUpError(messageForStatus(status));
   }
   if (e instanceof Anthropic.APIConnectionError) return new FollowUpError(MESSAGES.busy);
   return e instanceof Error ? e : new FollowUpError(MESSAGES.unknown);

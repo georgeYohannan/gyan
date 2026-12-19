@@ -100,6 +100,13 @@ const lines = [
 const summary = {
   language: 'en',
   overview: 'The team agreed to ship the new sign up screen on Friday.',
+  sections: [
+    { key: 'key_points', heading: 'Key points', items: ['Sign up is slow on phones', 'Two people tested it'] },
+    { key: 'decisions', heading: 'Decisions', items: ['Ship on Friday'] },
+    { key: 'open_questions', heading: 'Open questions', items: ['Who writes the release note?'] },
+  ],
+  template_id: null,
+  template_name: 'General meeting',
   key_points: ['Sign up is slow on phones', 'Two people tested it'],
   decisions: ['Ship on Friday'],
   open_questions: ['Who writes the release note?'],
@@ -186,7 +193,13 @@ describe('<NoteDetailScreen /> Summary tab', () => {
 
   test('an empty list is left out instead of showing an empty heading', async () => {
     mockGetNote.mockResolvedValue(note());
-    mockGetSummary.mockResolvedValue({ ...summary, decisions: [], open_questions: [] });
+    // Emptied in `sections`, which is what the screen actually draws now.
+    mockGetSummary.mockResolvedValue({
+      ...summary,
+      sections: summary.sections.map((one) => (one.key === 'key_points' ? one : { ...one, items: [] })),
+      decisions: [],
+      open_questions: [],
+    });
     mockListItems.mockResolvedValue([]);
     await render(<NoteDetailScreen />);
     expect(await screen.findByText('Key points')).toBeTruthy();
@@ -782,6 +795,12 @@ describe('<NoteDetailScreen /> your language', () => {
 describe('<NoteDetailScreen /> translating', () => {
   const spanishSummary = {
     overview: 'El equipo acordó lanzar la nueva pantalla de registro el viernes.',
+    headings: ['Puntos clave', 'Decisiones', 'Preguntas abiertas'],
+    sections: [
+      ['El registro es lento en los teléfonos', 'Dos personas lo probaron'],
+      ['Lanzar el viernes'],
+      ['¿Quién escribe la nota de lanzamiento?'],
+    ],
     key_points: ['El registro es lento en los teléfonos', 'Dos personas lo probaron'],
     decisions: ['Lanzar el viernes'],
     open_questions: ['¿Quién escribe la nota de lanzamiento?'],

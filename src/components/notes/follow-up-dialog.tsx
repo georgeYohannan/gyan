@@ -13,7 +13,10 @@ import { TextField } from '@/components/ui/text-field';
 import { TickBox } from '@/components/ui/tick-box';
 import { languageName } from '@/constants/languages';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import { LanguagePicker } from '@/components/notes/language-picker';
+import { TranslationBar } from '@/components/notes/translation-bar';
 import { copyText } from '@/lib/clipboard';
+import { getSavedTranslation, translate, type FollowUpTranslation } from '@/lib/translations';
 import {
   draftFollowUp,
   followUpRecipients,
@@ -59,6 +62,13 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  // Rule 7: a translation always says "Translated by AI" and always offers Show original.
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [translation, setTranslation] = useState<{ language: string; content: FollowUpTranslation }>();
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [translating, setTranslating] = useState<string>();
+  const [translateError, setTranslateError] = useState<string>();
+
   // What is already there, plus who could receive it. Neither of these sends anything.
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,6 +96,8 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
     if (!visible) return;
     setSent(undefined);
     setConfirming(false);
+    setTranslation(undefined);
+    setShowOriginal(false);
     void load();
   }, [visible, load]);
 
@@ -100,6 +112,9 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
       setSubject(made.subject);
       setBody(made.body);
       setTone(nextTone);
+      // A translation of the OLD words would be a quiet lie about the new ones.
+      setTranslation(undefined);
+      setShowOriginal(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gyan could not write a follow-up.');
     } finally {
@@ -118,12 +133,51 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
     }
   }
 
+  /**
+   * Translates the draft. Bought once and then kept, like every other translation in Gyan: a
+   * second request for the same language is instant and free.
+   */
+  async function translateInto(code: string) {
+    setTranslating(code);
+    setTranslateError(undefined);
+    try {
+      // Save first, so what is translated is what is on screen rather than what Claude wrote.
+      await keepEdits();
+      let content = (await getSavedTranslation(meetingId, 'follow_up', code).catch(() => undefined)) as
+        | FollowUpTranslation
+        | undefined;
+      if (!content) {
+        const result = await translate(meetingId, 'follow_up', code);
+        if (!result.ok) throw new Error(result.message);
+        content = result.content as FollowUpTranslation;
+      }
+      setTranslation({ language: code, content });
+      setShowOriginal(false);
+      setLanguageOpen(false);
+    } catch (e) {
+      setTranslateError(e instanceof Error ? e.message : 'Gyan could not translate that just now.');
+    } finally {
+      setTranslating(undefined);
+    }
+  }
+
   async function reallySend() {
     setSending(true);
     setError(undefined);
     try {
       await keepEdits();
-      const outcome = await sendFollowUp(meetingId, ticked, subject, body, draft?.language ?? 'en', false);
+      // WHAT IS ON SCREEN IS WHAT GOES. When the translation is showing, the translated words
+      // are sent and the email carries the "Translated by AI" label; pressing Show original
+      // first sends the original. Either way it is the words they just read.
+      const sendingTranslation = !!translation && !showOriginal;
+      const outcome = await sendFollowUp(
+        meetingId,
+        ticked,
+        sendingTranslation ? translation.content.subject : subject,
+        sendingTranslation ? translation.content.body : body,
+        sendingTranslation ? translation.language : (draft?.language ?? 'en'),
+        sendingTranslation,
+      );
       setSent(outcome);
       setConfirming(false);
     } catch (e) {
@@ -229,21 +283,47 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
 
         {draft ? (
           <View style={{ gap: Spacing.three }}>
+            {translation ? (
+              <TranslationBar
+                language={translation.language}
+                showing={!showOriginal}
+                onToggle={() => setShowOriginal((was) => !was)}
+                onClear={() => {
+                  setTranslation(undefined);
+                  setShowOriginal(false);
+                }}
+                error={translateError}
+              />
+            ) : null}
+
+            {/* WHILE A TRANSLATION IS SHOWING THE BOXES CANNOT BE TYPED INTO. Editing translated
+                words would mean Gyan either throws the edit away on Show original or has to
+                translate it back, and neither is something to spring on somebody. Show original
+                first, change it there, and translate again -- which is free the second time. */}
             <TextField
               testID="follow-up-subject"
               label="Subject"
-              value={subject}
+              value={translation && !showOriginal ? translation.content.subject : subject}
               onChangeText={setSubject}
               onBlur={() => void keepEdits()}
+              editable={!translation || showOriginal}
             />
             <TextField
               testID="follow-up-body"
               label="The email"
-              value={body}
+              value={translation && !showOriginal ? translation.content.body : body}
               onChangeText={setBody}
               onBlur={() => void keepEdits()}
+              editable={!translation || showOriginal}
               multiline
               numberOfLines={12}
+            />
+
+            <TextButton
+              testID="follow-up-translate"
+              label={translation ? 'Translate into another language' : 'Translate this email'}
+              disabled={translating !== undefined}
+              onPress={() => setLanguageOpen(true)}
             />
 
             {/* 3. Who it goes to. The client holds ids, never addresses: the address beside each
@@ -293,14 +373,18 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
         ) : null}
       </ScrollView>
 
-      {draft ? (
-        <View
-          style={{
-            padding: Spacing.three,
-            gap: Spacing.three,
-            borderTopWidth: 1,
-            borderTopColor: Colors.glassBorder,
-          }}>
+      {/* ALWAYS DRAWN, even before there is a draft. A browser script found that on a phone the
+          panel fills the screen, so the only way out of this dialog was a sliver of backdrop
+          above it -- which is no way out at all with a thumb. */}
+      <View
+        style={{
+          padding: Spacing.three,
+          gap: Spacing.three,
+          borderTopWidth: 1,
+          borderTopColor: Colors.glassBorder,
+        }}>
+        {draft ? (
+          <>
           {confirming ? (
             // THE CONFIRM STEP. It names every address, because "Send to 3 people" is not
             // something anybody can check.
@@ -340,8 +424,21 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
               copyTimer.current = setTimeout(() => setCopied(false), 2000);
             }}
           />
-        </View>
-      ) : null}
+          </>
+        ) : null}
+
+        <Button testID="follow-up-close" label="Close" variant="secondary" onPress={onClose} />
+      </View>
+
+      <LanguagePicker
+        title="Translate this email"
+        hint="Gyan translates what is in the boxes. It is bought once and then kept, so asking again is free."
+        selected={translation?.language ?? draft?.language ?? 'en'}
+        visible={languageOpen}
+        busyCode={translating}
+        onPick={(code) => void translateInto(code)}
+        onClose={() => setLanguageOpen(false)}
+      />
     </SlidePanel>
   );
 }

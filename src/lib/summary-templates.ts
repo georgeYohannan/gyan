@@ -170,9 +170,20 @@ export async function setTemplateActive(templateId: string, active: boolean): Pr
   if (error) throw new Error(messageForError(error.message));
 }
 
-/** The person's own default template, or null when they have not chosen one. */
-export async function getDefaultTemplateId(userId: string): Promise<string | null> {
-  const { data, error } = await getSupabase()
+/**
+ * The person's own default template, or null when they have not chosen one.
+ *
+ * It works out WHO from the Supabase client rather than taking a user id, so nothing that needs
+ * it has to be inside the app's AuthProvider. That is not tidiness: the template row sits on the
+ * Record screen, and making that screen depend on the sign-in context broke fourteen tests that
+ * render it on its own -- which is exactly the warning a test is for.
+ */
+export async function getDefaultTemplateId(): Promise<string | null> {
+  const supabase = getSupabase();
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth?.user?.id;
+  if (!userId) return null;
+  const { data, error } = await supabase
     .from('profiles')
     .select('default_template_id')
     .eq('id', userId)

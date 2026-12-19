@@ -5,7 +5,7 @@
 import { untrustedJsonRules } from '../_shared/untrusted.ts';
 
 /** The two things a person can translate. */
-export const TRANSLATE_KINDS = ['summary', 'transcript'] as const;
+export const TRANSLATE_KINDS = ['summary', 'transcript', 'follow_up'] as const;
 export type TranslateKind = (typeof TRANSLATE_KINDS)[number];
 
 /**
@@ -41,7 +41,10 @@ export type SummaryContent = {
 /** The translatable words of a transcript: one line of speech, or one pasted paragraph, each. */
 export type TranscriptContent = { lines: string[] };
 
-export type TranslatedContent = SummaryContent | TranscriptContent;
+/** The translatable words of a follow-up email draft: just the two boxes somebody reads. */
+export type FollowUpContent = { subject: string; body: string };
+
+export type TranslatedContent = SummaryContent | TranscriptContent | FollowUpContent;
 
 /** A plain-words error that is safe to show to a person. */
 export class TranslateError extends Error {}
@@ -53,6 +56,7 @@ export const MESSAGES = {
   notSetUp: 'Gyan cannot translate yet, because it has not been set up to. Please tell the Gyan team.',
   noSummary: 'This note has no summary yet, so there is nothing to translate. Wait until the note is ready.',
   noWords: 'This note has no words in it yet, so there is nothing to translate.',
+  nothingToTranslate: 'There is nothing written yet, so there is nothing to translate.',
   tooLong:
     'This note is too long to translate in one go. Translating the summary still works, and we can lift this limit later.',
   badShape: 'Gyan could not translate this note. Please try again.',
@@ -179,6 +183,33 @@ export const TRANSCRIPT_TRANSLATION_SCHEMA = {
  * src/lib/translations.ts holds the app's copy of this number, and
  * __tests__/translate-claude-test.ts keeps the two in step.
  */
+export const FOLLOW_UP_TRANSLATION_SCHEMA = {
+  type: 'object',
+  properties: { subject: { type: 'string' }, body: { type: 'string' } },
+  required: ['subject', 'body'],
+  additionalProperties: false,
+} as const;
+
+/**
+ * Checks a translated follow-up. Nothing lines up by position here, so the only rules are that
+ * both halves came back and that neither is empty -- an email with a blank subject is worse than
+ * one in the wrong language, because it is the thing somebody is about to send.
+ */
+export function parseFollowUpTranslation(text: string, original: FollowUpContent): FollowUpContent {
+  const raw = readJson(text);
+  if (typeof raw.subject !== 'string' || raw.subject.trim() === '') {
+    throw new TranslateShapeError('the subject is missing');
+  }
+  if (typeof raw.body !== 'string' || raw.body.trim() === '') {
+    throw new TranslateShapeError('the email is missing');
+  }
+  return {
+    // A subject is one line wherever it goes, in any language.
+    subject: raw.subject.replace(/[\r\n]+/g, ' ').trim().slice(0, 200),
+    body: raw.body.trim().slice(0, 8000),
+  };
+}
+
 export const PROMPT_VERSION = 3;
 
 /** The SYSTEM half of the prompt, from docs/data-model.md, word for word. */

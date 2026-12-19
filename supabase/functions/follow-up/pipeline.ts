@@ -97,14 +97,24 @@ function readSpeakers(value: unknown): Record<string, string> {
   return out;
 }
 
-/** Puts real names into words that were written before anybody was named. */
+/**
+ * Puts real names into words that were written before anybody was named.
+ *
+ * The same rule as `withNames` in src/lib/speaker-names.ts, and deliberately not `\b`: that
+ * needs a letter or a digit on one side, so a label that ends in punctuation would never match.
+ * The prefix is captured and put back rather than looked behind.
+ */
 function withNames(text: string, names: Record<string, string>): string {
   const labels = Object.keys(names);
   if (labels.length === 0 || text === '') return text;
   let out = text;
   for (const label of labels.sort((a, b) => b.length - a.length)) {
     const safe = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`\\b${safe}\\b`, 'g'), names[label]);
+    const name = names[label];
+    out = out.replace(
+      new RegExp(`(^|[^A-Za-z0-9])${safe}(?![A-Za-z0-9])`, 'g'),
+      (_match: string, before: string) => `${before}${name}`,
+    );
   }
   return out;
 }
@@ -166,7 +176,7 @@ export async function runDraft(o: DraftOptions): Promise<Draft & { language: str
   let tokensIn = 0;
   let tokensOut = 0;
   let draft: Draft | undefined;
-  let lastShape: FollowUpShapeError | undefined;
+  let lastShapeProblem: FollowUpShapeError | undefined;
   for (let attempt = 1; attempt <= 2 && !draft; attempt += 1) {
     const reply = await o.call(ask);
     tokensIn += reply.tokensIn;
@@ -176,11 +186,11 @@ export async function runDraft(o: DraftOptions): Promise<Draft & { language: str
       draft = parseDraft(reply.text);
     } catch (e) {
       if (!(e instanceof FollowUpShapeError)) throw e;
-      lastShape = e;
+      lastShapeProblem = e;
     }
   }
   if (!draft) {
-    console.error('follow-up shape problem for', o.meetingId, lastShape?.message ?? 'unknown');
+    console.error('follow-up shape problem for', o.meetingId, lastShapeProblem?.message ?? 'unknown');
     throw new FollowUpError(MESSAGES.badShape);
   }
 

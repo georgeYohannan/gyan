@@ -83,6 +83,7 @@ function note(over: Partial<NoteDetail> = {}): NoteDetail {
     created_at: '2026-12-15T10:00:00Z',
     spoken_language: 'en',
     duration_seconds: 120,
+    account_id: 'account-1',
     file_path: 'acc-1/note-1/abc.mp3',
     ...over,
   };

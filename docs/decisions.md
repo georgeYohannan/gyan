@@ -1148,3 +1148,116 @@ screen work and which a round in November was corrected for skipping.
   the recorded calls on the very next line, racing the save it had just started -- so the last
   `rules` call was usually still the one from choosing the rule a moment earlier, which carries
   no skip words. It waits for the save now.
+
+## 2026-12-18 — Meeting templates, real speaker names, follow-up email drafts (prompt 21)
+
+### Which six templates, and why they are rows
+
+`docs/data-model.md` has carried "which meeting types to offer as templates (sales call,
+interview, lecture, standup)" as an open decision since week one. **Decided: six —
+general meeting, sales call, interview, daily standup, one-on-one, project kickoff.**
+
+Lecture was left out. A lecture is one person talking, so what it wants is a structure Gyan does
+not have (an outline, not a summary), and guessing at it would have put a seventh thing in the
+picker that nobody picked. **The founder can add it as a row** in the Supabase dashboard if a
+customer asks — which is the whole reason the template text is a table and not code, exactly as
+the five meeting platforms became rows in prompt 15.5.
+
+The six were chosen to cover the kinds of meeting a first customer actually records, and each one
+has to produce a *visibly* different write-up or the feature is decoration. A sales call leads
+with **what the customer wants** and **objections and concerns**, not with key points.
+
+### Five things decided while building
+
+**1. The summary's shape becomes data, and the four old columns are still written.**
+A summary was four fixed columns — overview, key_points, decisions, open_questions. It is now an
+ordered `sections` list, and `finish_summary` *also* fills the old columns from whichever sections
+carry their keys. The dual write was not caution: the search index (`private.refresh_meeting_search`),
+the recap email (`claim_recap`) and the shared page (`public.read_share_link`) all read those
+columns, and one of them nearly got missed. Writing both means **a reader that was overlooked keeps
+working instead of going blank**, and **nothing had to be backfilled** — every note made before
+today has `sections = null` and reads through one fallback helper.
+
+The first draft of this plan had the general template keep the old shape and only other templates
+use sections. That was dropped: the SQL had to learn sections either way, so the fork bought
+nothing and would have forked the AI schema, the parser, `finish_summary` and the translation
+shape for ever.
+
+**2. The model is never asked for a heading.**
+The schema handed to Claude is an object **keyed by the template's own slugs**, with every slug in
+`required` and `additionalProperties: false`. The heading a person reads always comes out of the
+table. Two reasons, and the second is the one that matters: a heading cannot come back misspelled,
+half-translated or missing; and **a heading can never carry a sentence a hostile transcript asked
+for**, because nothing a model sends back is ever drawn as one.
+
+It is a keyed object rather than a list with a fixed length because **a structured-output schema
+does not support `minItems` or `maxItems` at all** — that was checked against the current API
+documentation rather than assumed, and it is the reason the first design was wrong. A list could
+have come back short and been paired against the wrong headings in silence.
+
+**3. A rename does not rewrite the transcript.**
+`transcript_segments.speaker_label` goes on saying `Speaker 0` for ever, and the name is drawn over
+it and put into the prompt. The alternative — an `update` across every line of the note — is a
+one-way door through 60,000 lines of somebody's meetings, and it would let the recording, the
+transcript and the note disagree about what was said. Drawing it over instead makes a rename
+instant, free and undoable, and means **"Use Speaker 1 again" loses nothing**.
+
+The swap into words Claude already wrote is matched on a **non-letter-or-digit boundary, longest
+label first**, so "Speaker 1" inside "Speaker 10" is left alone. It was written with `\b` first,
+which is wrong for any label that does not begin and end with a letter or a digit — a unit test
+caught it, and both copies of the helper were fixed.
+
+**4. Calendar attendee names are read live and stored never.**
+The founder was asked and chose this. Gyan stores no calendar content at all — not a title, not an
+attendee, not a link — and the live privacy policy says so. **What is remembered is the names the
+person typed**, which are their own words and not calendar content, and those come back as
+suggestions with no new table: the account's own `note_speakers` rows, grouped.
+
+**5. A follow-up is never sent by anything but a press.**
+Drafting, listing the people and sending are **three different calls**, of which one sends, so
+there is no flag to get wrong. The `follow-up` function has **no internal-caller door at all** —
+the only function in Gyan without one — so nothing in Gyan can send one even by mistake; a test
+reads `summarize`'s own source and insists this function's name is not in it, because the hook an
+automatic send would hang off already exists and already has two things on it.
+
+**The email goes through the `gyan@gyantechai.com` mailbox at Hostinger, not Resend.** The brief
+asked for Resend; Gyan tried it on 2026-11-19 and dropped it, and the only live mention left is a
+line in `docs/security/vendors.md` saying it is no longer used. The founder was asked and chose the
+existing mailbox: **nothing new to sign up for, no new key and no DNS change.**
+
+### What was refused, and why
+
+- **Names in cross-note search results.** A renamed speaker shows on the transcript, in the
+  summary, on the to-dos, in all three export formats, on the shared page and in the mind map.
+  It does **not** show in the Search screen's results across all notes, because a passage from the
+  Meaning tab has its speaker baked into the snippet text and fixing that properly means
+  re-embedding every note. Written down as an honest limit rather than quietly left.
+- **Names in a chat answer.** The same reason for Ask, which reads `chunks`. The note's own Chat
+  tab reads the transcript live and could carry names cheaply; it was left for a later round
+  rather than half-done here.
+- **A twelfth parameter on `log_email`.** A default would have given Postgres two candidates for an
+  eleven-argument call and made it refuse every recap the moment the migration ran. A separate
+  `log_follow_up_email` with the same body is the boring, safe answer.
+- **Threading the template through `create_note`.** Seven functions across six migrations insert
+  into `meetings` and none can gain a parameter without being dropped and recreated. The template
+  is resolved at claim time instead, with one small `choose_note_template` rpc for changing it.
+
+### Three things the tests found before the founder could
+
+1. **`\b` does not work for a label ending in punctuation**, so a speaker named `A (1)` would never
+   have been renamed anywhere. Found by a unit test written for the "Speaker 10" case.
+2. **The follow-up dialog had no way out on a phone.** The panel fills the screen, so the only
+   thing to press was a sliver of backdrop above it. Found by the viewport script, fixed with a
+   Close button that is drawn whether or not there is a draft yet.
+3. **Three of my own database checks were passing for the wrong reason.** They ran as `postgres`,
+   which bypasses row-level security entirely, so "B cannot read A's template" proved nothing at
+   all. `set local role` only lasts for its own transaction, and a top-level one in psql is its own
+   transaction. Fixed by setting the role inside each block — and the checks then failed honestly
+   before passing honestly.
+
+### One comment that failed the test it was explaining
+
+The migration's note about `profiles` quoted the older `grant update (...)` line in full and then
+named the admin flag a sentence later. The guard that refuses any grant naming that flag allows
+newlines between the two, so **the comment itself failed it**. Left written down in the migration,
+because it is a good trap.

@@ -41,7 +41,10 @@ function good(over: Partial<SharedResult & { ok: true }> = {}): SharedResult {
         key_points: ['The price holds at forty pounds'],
         decisions: ['Hold the price'],
         open_questions: ['Who tells the reseller?'],
+        sections: null,
+        template_name: null,
       },
+      speakers: {},
       actionItems: [{ text: 'Email the reseller', owner_name: 'Sam', due_text: 'Friday', done: false }],
       highlights: [{ quote: 'hold the price at forty pounds', note: 'Check with Sam', start_ms: 65_000 }],
       transcript: [

@@ -8,12 +8,14 @@ import {
   costFor,
   languageName,
   MESSAGES,
+  parseFollowUpTranslation,
   parseSummaryTranslation,
   parseTranscriptTranslation,
   PROMPT_VERSION,
   splitPassages,
   TranslateError,
   TranslateShapeError,
+  type FollowUpContent,
   type SummaryContent,
   type TranscriptContent,
   type TranslatedContent,
@@ -179,6 +181,23 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
  * The words of the transcript, in order: the spoken lines of a recording, or the paragraphs of a
  * pasted-text note. Speaker labels and times are never sent, so they can never be changed.
  */
+/**
+ * The words of THIS PERSON'S follow-up draft. `claim_translation` has already found the right
+ * row -- a draft is private to whoever wrote it, so there is one per person per note.
+ */
+async function readFollowUp(o: TranslateOptions, claim: Claim): Promise<FollowUpContent> {
+  const { data: row, error } = await o.admin
+    .from('follow_up_drafts')
+    .select('subject, body')
+    .eq('id', claim.source_id)
+    .maybeSingle();
+  if (error || !row) throw new TranslateError(MESSAGES.nothingToTranslate);
+  const draft = row as { subject: string | null; body: string | null };
+  const content: FollowUpContent = { subject: draft.subject ?? '', body: draft.body ?? '' };
+  if (content.body.trim() === '') throw new TranslateError(MESSAGES.nothingToTranslate);
+  return content;
+}
+
 async function readTranscript(o: TranslateOptions, claim: Claim): Promise<TranscriptContent> {
   if (claim.note_source === 'text') {
     if (!claim.file_path) throw new TranslateError(MESSAGES.noWords);
@@ -243,7 +262,11 @@ export async function runTranslate(o: TranslateOptions): Promise<TranslateResult
   if (saved) return { kind: o.kind, language, content: saved, reused: true };
 
   const original: TranslatedContent =
-    o.kind === 'summary' ? await readSummary(o) : await readTranscript(o, claim);
+    o.kind === 'summary'
+      ? await readSummary(o)
+      : o.kind === 'follow_up'
+        ? await readFollowUp(o, claim)
+        : await readTranscript(o, claim);
 
   const ask: Ask = { system: buildSystem(languageName(language)), content: buildUser(original), kind: o.kind };
 
@@ -269,7 +292,9 @@ export async function runTranslate(o: TranslateOptions): Promise<TranslateResult
       translated =
         o.kind === 'summary'
           ? parseSummaryTranslation(replied.text, original as SummaryContent)
-          : parseTranscriptTranslation(replied.text, original as TranscriptContent);
+          : o.kind === 'follow_up'
+            ? parseFollowUpTranslation(replied.text, original as FollowUpContent)
+            : parseTranscriptTranslation(replied.text, original as TranscriptContent);
     } catch (e) {
       if (!(e instanceof TranslateShapeError)) throw e;
       lastShapeProblem = e;

@@ -36,8 +36,10 @@ const SENDER_FOR_TESTS: Sender = {
 const BODY: RecapBody = {
   title: 'Monday planning call',
   overview: 'The team agreed to ship the new sign up screen on Friday.',
-  keyPoints: ['Sign up is slow on phones', 'Two people tested it'],
-  decisions: ['Ship on Friday'],
+  sections: [
+    { heading: 'Key points', items: ['Sign up is slow on phones', 'Two people tested it'] },
+    { heading: 'Decisions', items: ['Ship on Friday'] },
+  ],
   actionItems: [
     { text: 'Send the test plan', owner: 'Priya Shah', due: 'Friday' },
     { text: 'Book the review', owner: null, due: null },
@@ -138,7 +140,7 @@ describe('what is in the email', () => {
 
   test('an empty section is left out instead of showing an empty heading', () => {
     const bare = render({
-      body: { title: 'Quick chat', overview: '', keyPoints: [], decisions: [], actionItems: [] },
+      body: { title: 'Quick chat', overview: '', sections: [], actionItems: [] },
     });
     expect(bare.html).not.toContain('Key points');
     expect(bare.html).not.toContain('Action items');
@@ -177,7 +179,7 @@ describe('the footer', () => {
 
   test('it is there even when the note is almost empty', () => {
     const bare = render({
-      body: { title: '', overview: '', keyPoints: [], decisions: [], actionItems: [] },
+      body: { title: '', overview: '', sections: [], actionItems: [] },
       date: null,
     });
     expect(bare.html).toContain('Turn off recaps');
@@ -327,8 +329,7 @@ describe('keeping what was said out of email', () => {
     const email = held();
     for (const words of [
       BODY.overview,
-      ...BODY.keyPoints,
-      ...BODY.decisions,
+      ...BODY.sections.flatMap((one) => one.items),
       ...BODY.actionItems.map((i) => i.text),
     ]) {
       expect(email.html).not.toContain(words);

@@ -6,7 +6,6 @@ import { TextButton } from '@/components/ui/text-button';
 import { TemplatePicker } from '@/components/notes/template-picker';
 import { Spacing } from '@/constants/theme';
 import { getDefaultTemplateId, listTemplates, type SummaryTemplate } from '@/lib/summary-templates';
-import { useAuth } from '@/lib/auth';
 
 type TemplateRowProps = {
   /** Told the chosen template whenever it changes, including the default on first load. */
@@ -26,7 +25,6 @@ type TemplateRowProps = {
  * load: the screen that owns it does not have to know what the default is.
  */
 export function TemplateRow({ onChange, testID = 'template-row' }: TemplateRowProps) {
-  const { session } = useAuth();
   const [templates, setTemplates] = useState<SummaryTemplate[]>([]);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -35,10 +33,7 @@ export function TemplateRow({ onChange, testID = 'template-row' }: TemplateRowPr
     let alive = true;
     void (async () => {
       try {
-        const [list, mine] = await Promise.all([
-          listTemplates(),
-          session?.user.id ? getDefaultTemplateId(session.user.id) : Promise.resolve(null),
-        ]);
+        const [list, mine] = await Promise.all([listTemplates(), getDefaultTemplateId().catch(() => null)]);
         if (!alive) return;
         setTemplates(list);
         const start = mine ?? list.find((one) => one.key === 'general')?.id ?? null;
@@ -56,7 +51,7 @@ export function TemplateRow({ onChange, testID = 'template-row' }: TemplateRowPr
     // `onChange` is deliberately not a dependency: the screens pass an inline function, and
     // depending on it would re-read the templates on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.user.id]);
+  }, []);
 
   const chosen = templates.find((one) => one.id === chosenId);
   if (templates.length === 0) return null;

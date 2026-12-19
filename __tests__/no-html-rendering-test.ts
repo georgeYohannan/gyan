@@ -179,8 +179,10 @@ describe('the two emails are the only place HTML is built, and both escape every
       body: {
         title: nasty,
         overview: nasty,
-        keyPoints: [nasty],
-        decisions: [nasty],
+        sections: [
+          { heading: 'Key points', items: [nasty] },
+          { heading: 'Decisions', items: [nasty] },
+        ],
         actionItems: [{ text: nasty, owner: nasty, due: nasty }],
       },
       date: '2026-11-19T09:30:00Z',

@@ -57,7 +57,7 @@ export default function ProfileScreen() {
       try {
         const [list, chosen] = await Promise.all([
           listTemplates(),
-          session?.user.id ? getDefaultTemplateId(session.user.id) : Promise.resolve(null),
+          getDefaultTemplateId(),
         ]);
         if (!alive) return;
         setTemplates(list);

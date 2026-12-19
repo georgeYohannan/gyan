@@ -60,6 +60,22 @@ export type FakeData = {
   /** null means "this note has no summary yet". */
   summary: Row | null;
   actionItems: Row[];
+  /** The templates this account can write with. The six built-in ones by default. */
+  templates: Row[];
+  /** The names somebody has given the speakers on this note. */
+  speakerNames: Row[];
+  /** The person's own default template. null means they have not chosen one. */
+  defaultTemplateId: string | null;
+  /** The follow-up draft already saved for this note, or null when there is none. */
+  followUpDraft: Row | null;
+  /** What Claude answers with when asked for a follow-up. */
+  followUpReply: { subject: string; body: string };
+  /** What the summary-template function answers with. */
+  templateSections: { name: string; sections: { key: string; heading: string; guidance: string }[] };
+  /** Set to make one of the new functions fail, so the screen's own error path is exercised. */
+  followUpProblem?: string;
+  templateProblem?: string;
+  speakerProblem?: string;
   /**
    * The mind map already saved for this note, or null when nobody has drawn one.
    * null is the DEFAULT, because that is the state every note starts in: a map is drawn when
@@ -361,6 +377,9 @@ export const noteRow = (over: Row = {}): Row => ({
   spoken_language: 'en',
   duration_seconds: 184,
   file_path: `${ACCOUNT_ID}/${NOTE_ID}/call.mp3`,
+  // Read by the note page since prompt 21, for anything that asks about the ACCOUNT rather than
+  // the note -- the names this workspace has given speakers before, for one.
+  account_id: ACCOUNT_ID,
   ...over,
 });
 
@@ -375,6 +394,7 @@ export const textNoteRow = (over: Row = {}): Row => ({
   spoken_language: null,
   duration_seconds: null,
   file_path: `${ACCOUNT_ID}/${TEXT_NOTE_ID}/notes.txt`,
+  account_id: ACCOUNT_ID,
   ...over,
 });
 
@@ -437,14 +457,162 @@ export const MEANING_HITS: Row[] = [
   },
 ];
 
+/**
+ * The six built-in templates, as the database really holds them. The keys and the headings are
+ * copied from 20261218100000_meeting_templates.sql on purpose: a fake whose headings disagreed
+ * with the real rows would let a screen pass a test and then draw the wrong words.
+ */
+export const TEMPLATE_GENERAL = '77777777-7777-4777-8777-777777777771';
+export const TEMPLATE_SALES = '77777777-7777-4777-8777-777777777772';
+export const TEMPLATE_CUSTOM = '77777777-7777-4777-8777-777777777779';
+
+export const TEMPLATES: Row[] = [
+  {
+    id: TEMPLATE_GENERAL,
+    key: 'general',
+    name: 'General meeting',
+    description: 'The everyday write-up. Use this when nothing else fits.',
+    sections: [
+      { key: 'key_points', heading: 'Key points', guidance: 'The things somebody who missed this would need to know.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Only what was actually settled.' },
+      { key: 'open_questions', heading: 'Open questions', guidance: 'Anything left hanging.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 10,
+  },
+  {
+    id: TEMPLATE_SALES,
+    key: 'sales_call',
+    name: 'Sales call',
+    description: 'A call with a customer or a prospect.',
+    sections: [
+      { key: 'what_they_want', heading: 'What the customer wants', guidance: 'Their problem, in their words.' },
+      { key: 'objections', heading: 'Objections and concerns', guidance: 'Every worry raised.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Anything agreed.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'Who does what, by when.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 20,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777773',
+    key: 'interview',
+    name: 'Interview',
+    description: 'A job interview.',
+    sections: [
+      { key: 'what_was_asked', heading: 'What was asked', guidance: 'The questions put to the candidate.' },
+      { key: 'how_they_answered', heading: 'How they answered', guidance: 'The substance of each answer.' },
+      { key: 'strengths', heading: 'Strengths', guidance: 'Only what the answers show.' },
+      { key: 'concerns', heading: 'Concerns', guidance: 'Gaps and hesitations.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'What was promised.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 30,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777774',
+    key: 'standup',
+    name: 'Daily standup',
+    description: 'A short team check-in.',
+    sections: [
+      { key: 'done', heading: 'What was finished', guidance: 'Named by the person who finished it.' },
+      { key: 'doing', heading: 'What is being worked on', guidance: 'Named by the person doing it.' },
+      { key: 'blockers', heading: 'What is in the way', guidance: 'Anything blocking anybody.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 40,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777775',
+    key: 'one_on_one',
+    name: 'One-on-one',
+    description: 'A private catch-up between two people.',
+    sections: [
+      { key: 'how_things_are', heading: 'How things are going', guidance: 'Workload and progress.' },
+      { key: 'concerns', heading: 'Worries and blockers', guidance: 'Anything raised as a problem.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Anything agreed between them.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'Before the next one.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 50,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777776',
+    key: 'kickoff',
+    name: 'Project kickoff',
+    description: 'The first meeting about a new piece of work.',
+    sections: [
+      { key: 'goal', heading: 'What we are building', guidance: 'The outcome.' },
+      { key: 'scope', heading: 'In and out of scope', guidance: 'What was ruled out as well.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Anything settled.' },
+      { key: 'risks', heading: 'Risks', guidance: 'Anything that could go wrong.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'Who owns what.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 60,
+  },
+];
+
+/** The general-template summary. Its sections carry the three keys the old columns use. */
 export const SUMMARY: Row = {
   language: 'en',
+  template_id: TEMPLATE_GENERAL,
+  summary_templates: { name: 'General meeting' },
+  sections: [
+    {
+      key: 'key_points',
+      heading: 'Key points',
+      items: ['Sign up is slow on phones', 'Two people tested it this week', 'The design itself was not changed'],
+    },
+    { key: 'decisions', heading: 'Decisions', items: ['Ship the sign up screen on Friday', 'Keep the old screen until then'] },
+    { key: 'open_questions', heading: 'Open questions', items: ['Who writes the release note?'] },
+  ],
   overview:
     'The team looked at the new sign up screen. It is still slow on phones, so one more round of testing was agreed before it goes out.',
   key_points: ['Sign up is slow on phones', 'Two people tested it this week', 'The design itself was not changed'],
   decisions: ['Ship the sign up screen on Friday', 'Keep the old screen until then'],
   open_questions: ['Who writes the release note?'],
 };
+
+/**
+ * THE SAME NOTE, WRITTEN UP AS A SALES CALL. Different headings and different words, which is
+ * the one thing "a sales call gives a different summary from the general template" means.
+ */
+export const SUMMARY_SALES: Row = {
+  language: 'en',
+  template_id: TEMPLATE_SALES,
+  summary_templates: { name: 'Sales call' },
+  sections: [
+    {
+      key: 'what_they_want',
+      heading: 'What the customer wants',
+      items: ['Sign up that works on an old phone', 'A way to invite their own team'],
+    },
+    {
+      key: 'objections',
+      heading: 'Objections and concerns',
+      items: ['It is too slow on a phone right now', 'They were not sure who signs off the budget'],
+    },
+    { key: 'decisions', heading: 'Decisions', items: ['Ship the sign up screen on Friday'] },
+    { key: 'next_steps', heading: 'Next steps', items: ['Priya sends the test plan before Friday'] },
+  ],
+  overview:
+    'The customer wants sign up to work on an older phone and asked how they would invite their own team. Speed on a phone was the main objection.',
+  // Only the section carrying the `decisions` key fills an old column. The others have none,
+  // which is exactly what finish_summary does.
+  key_points: [],
+  decisions: ['Ship the sign up screen on Friday'],
+  open_questions: [],
+};
+
+/** The names somebody has given the speakers on the note. Empty unless a test sets them. */
+export const SPEAKER_NAMES: Row[] = [];
 
 export const ACTION_ITEMS: Row[] = [
   { id: 'a1', text: 'Send the test plan', owner_name: 'Priya', due_text: 'Friday', start_ms: 65000, done: false },
@@ -559,9 +727,18 @@ export const TRANSCRIPT_TRANSLATIONS: Record<string, Row> = {
 };
 
 /** Both kinds together, keyed the way the fake server looks them up. */
+/** A follow-up email draft, translated. Made-up Spanish, not real. */
+export const FOLLOW_UP_TRANSLATIONS: Record<string, Row> = {
+  es: {
+    subject: 'Pantalla de registro: dónde quedamos',
+    body: 'Hola a todos,\n\nGracias por la llamada. Esto es lo que acordamos.',
+  },
+};
+
 export const ALL_TRANSLATIONS: Record<string, unknown> = {
   ...Object.fromEntries(Object.entries(SUMMARY_TRANSLATIONS).map(([code, row]) => [`summary:${code}`, row])),
   ...Object.fromEntries(Object.entries(TRANSCRIPT_TRANSLATIONS).map(([code, row]) => [`transcript:${code}`, row])),
+  ...Object.fromEntries(Object.entries(FOLLOW_UP_TRANSLATIONS).map(([code, row]) => [`follow_up:${code}`, row])),
 };
 
 /** The passage numbers point at the SEGMENTS above: [3] is the third line, at 1:05. */
@@ -856,6 +1033,27 @@ export const DEFAULTS: FakeData = {
   segments: SEGMENTS,
   summary: SUMMARY,
   actionItems: ACTION_ITEMS,
+  templates: TEMPLATES,
+  speakerNames: SPEAKER_NAMES,
+  defaultTemplateId: null,
+  followUpDraft: null,
+  followUpReply: {
+    subject: 'Sign up screen: where we got to',
+    body:
+      'Hi all,\n\nThanks for the call. Here is what we agreed.\n\n' +
+      '- We are shipping the sign up screen on Friday.\n' +
+      '- The old screen stays available until then.\n\n' +
+      'To do:\n- Priya: send the test plan (Friday)\n- Check sign up on an old phone\n\n' +
+      'Tell me if I have any of that wrong.',
+  },
+  templateSections: {
+    name: 'Client check-in',
+    sections: [
+      { key: 's1', heading: 'What the client asked for', guidance: 'In their own words.' },
+      { key: 's2', heading: 'What we promised', guidance: 'Only what was actually said.' },
+      { key: 's3', heading: 'Could not answer', guidance: 'Anything we had to take away.' },
+    ],
+  },
   mindMap: null,
   meaningHits: MEANING_HITS,
   usage: { used: 2, limit: 5 },
@@ -1236,8 +1434,18 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
                 key_points: data.summary.key_points,
                 decisions: data.summary.decisions,
                 open_questions: data.summary.open_questions,
+                sections: data.summary.sections ?? null,
+                template_name: (data.summary.summary_templates as { name?: string } | undefined)?.name ?? null,
               }
             : null,
+          // The names the owner typed, so the page does not say "Priya" in the summary and
+          // "Speaker 1" three lines below it.
+          speakers: Object.fromEntries(
+            (data.speakerNames as { speaker_label: string; name: string }[]).map((one) => [
+              one.speaker_label,
+              one.name,
+            ]),
+          ),
           action_items: data.actionItems.map((a) => ({
             text: a.text,
             owner_name: a.owner_name ?? null,
@@ -1256,6 +1464,49 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         },
         200,
       );
+    }
+
+    // --- the follow-up email (prompt 21) ---
+    //
+    // THREE MODES, AND ONLY ONE OF THEM SENDS. Every call is recorded with its mode, which is
+    // what lets a script press everything except Send and then assert that nothing left.
+    if (name === 'follow-up') {
+      const asked = (body ?? {}) as {
+        mode?: string;
+        tone?: string;
+        recipient_user_ids?: string[];
+        subject?: string;
+        body?: string;
+      };
+      if (status !== 202) return json(route, { ok: false, message: 'problem' }, status);
+      if (data.followUpProblem) return json(route, { ok: false, message: data.followUpProblem }, 400);
+
+      if (asked.mode === 'people') {
+        return json(route, { ok: true, recipients: data.recapPeople }, 200);
+      }
+      if (asked.mode === 'draft') {
+        return json(
+          route,
+          { ok: true, subject: data.followUpReply.subject, body: data.followUpReply.body, language: 'en', tone: asked.tone },
+          200,
+        );
+      }
+      if (asked.mode === 'send') {
+        const ids = asked.recipient_user_ids ?? [];
+        const people = (data.recapPeople as { user_id: string; email: string; name: string }[]).filter((one) =>
+          ids.includes(one.user_id),
+        );
+        const outcomes = people.map((one) => ({ email: one.email, name: one.name, ok: true }));
+        return json(route, { ok: true, outcomes, sent: outcomes.length, failed: 0 }, 200);
+      }
+      return json(route, { ok: false, message: 'bad_request' }, 400);
+    }
+
+    // --- turning a description into template sections (prompt 21) ---
+    if (name === 'summary-template') {
+      if (status !== 202) return json(route, { ok: false, message: 'problem' }, status);
+      if (data.templateProblem) return json(route, { ok: false, message: data.templateProblem }, 400);
+      return json(route, { ok: true, name: data.templateSections.name, sections: data.templateSections.sections }, 200);
     }
 
     if (name === 'embed') {
@@ -1689,6 +1940,93 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       }
 
       // --- highlights and share links (prompt 20) ---
+      // --- prompt 21: templates, speaker names, follow-up drafts ---
+      if (fn === 'choose_note_template') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_template_id: string | null };
+        // The real function writes meetings.template_id, and the summary is written again
+        // separately -- so the fake summary changes only when startSummary follows, which is
+        // what the screen really does.
+        if (asked.p_template_id === TEMPLATE_SALES) data.summary = SUMMARY_SALES;
+        else if (asked.p_template_id === TEMPLATE_GENERAL) data.summary = SUMMARY;
+        return json(route, null, 204);
+      }
+
+      if (fn === 'save_speaker_name') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.speakerProblem) return json(route, { message: data.speakerProblem, code: 'P0001' }, 400);
+        const asked = body as { p_speaker_label: string; p_name: string };
+        // ONE NAME PER LABEL, like the real unique index: naming the same speaker twice changes
+        // that row rather than piling up a second one.
+        data.speakerNames = [
+          ...data.speakerNames.filter((one) => one.speaker_label !== asked.p_speaker_label),
+          { speaker_label: asked.p_speaker_label, name: asked.p_name },
+        ];
+        return json(route, 'fake-speaker-1', 200);
+      }
+
+      if (fn === 'clear_speaker_name') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_speaker_label: string };
+        data.speakerNames = data.speakerNames.filter((one) => one.speaker_label !== asked.p_speaker_label);
+        return json(route, null, 204);
+      }
+
+      if (fn === 'speaker_name_suggestions') {
+        return json(
+          route,
+          data.speakerNames.map((one) => ({ name: one.name, times_used: 1 })),
+          200,
+        );
+      }
+
+      if (fn === 'create_summary_template') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.templateProblem) return json(route, { message: data.templateProblem, code: 'P0001' }, 400);
+        const asked = body as { p_name: string; p_description: string | null; p_sections: Row[] };
+        data.templates = [
+          ...data.templates,
+          {
+            id: TEMPLATE_CUSTOM,
+            key: null,
+            name: asked.p_name,
+            description: asked.p_description,
+            sections: asked.p_sections,
+            is_built_in: false,
+            is_active: true,
+            account_id: ACCOUNT_ID,
+            sort_order: 100,
+          },
+        ];
+        return json(route, TEMPLATE_CUSTOM, 200);
+      }
+
+      if (fn === 'update_summary_template' || fn === 'set_summary_template_active') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (fn === 'set_summary_template_active') {
+          const asked = body as { p_template_id: string; p_active: boolean };
+          data.templates = data.templates.map((one) =>
+            one.id === asked.p_template_id ? { ...one, is_active: asked.p_active } : one,
+          );
+        }
+        return json(route, null, 204);
+      }
+
+      if (fn === 'save_follow_up_draft') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_subject: string; p_body: string };
+        data.followUpDraft = {
+          subject: asked.p_subject,
+          body: asked.p_body,
+          tone: (data.followUpDraft?.tone as string) ?? 'friendly',
+          language: 'en',
+          // The real function sets edited_at, which is what tells the screen these are the
+          // person's words rather than Claude's.
+          edited_at: new Date().toISOString(),
+        };
+        return json(route, null, 204);
+      }
+
       if (fn === 'save_highlight') {
         recorder.functionCalls.push({ name: fn, body });
         if (data.highlightError) {
@@ -2071,6 +2409,22 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
           return data.segments;
         case 'summaries':
           return data.summary ? [data.summary] : [];
+        // --- prompt 21 ---
+        case 'summary_templates': {
+          // The real read is filtered by is_active, and by account_id on the owner screen, so
+          // both filters are honoured here: a fake that ignored them would let a screen pass
+          // while asking the database for the wrong thing.
+          const activeOnly = (url.searchParams.get('is_active') ?? '') === 'eq.true';
+          const wantedAccount = (url.searchParams.get('account_id') ?? '').replace('eq.', '');
+          let rows = data.templates;
+          if (activeOnly) rows = rows.filter((one) => one.is_active !== false);
+          if (wantedAccount !== '') rows = rows.filter((one) => one.account_id === wantedAccount);
+          return rows;
+        }
+        case 'note_speakers':
+          return data.speakerNames;
+        case 'follow_up_drafts':
+          return data.followUpDraft ? [data.followUpDraft] : [];
         case 'mind_maps': {
           const saved =
             data.mindMap ??
@@ -2110,7 +2464,13 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
             ? data.switchablePlans
             : [{ name: 'Free', meetings_per_month: data.usage.limit }];
         case 'profiles':
-          return [{ preferred_language: data.preferredLanguage, display_name: data.displayName }];
+          return [
+            {
+              preferred_language: data.preferredLanguage,
+              display_name: data.displayName,
+              default_template_id: data.defaultTemplateId,
+            },
+          ];
         case 'translations': {
           // Only a translation that is ALREADY saved is handed back here. Anything else is a miss,
           // so the app has to ask the server function for it, exactly as it would for real.

@@ -53,6 +53,13 @@ const CLAIM: Claim = {
   key_points: ['Sign up is slow on phones'],
   decisions: ['Ship on Friday'],
   open_questions: ['Who writes the release note?'],
+  // claim_recap reads the sections through private.summary_sections, so a general-template
+  // note arrives as its three old lists under the headings it has always had.
+  sections: [
+    { key: 'key_points', heading: 'Key points', items: ['Sign up is slow on phones', 'Two people tested it'] },
+    { key: 'decisions', heading: 'Decisions', items: ['Ship on Friday'] },
+    { key: 'open_questions', heading: 'Open questions', items: ['Who writes the release note?'] },
+  ],
   action_items: [{ text: 'Send the test plan', owner: 'Priya Shah', due: 'Friday' }],
   settings: { to_owner: true, to_members: false, auto_send: false },
   recipients: [OWNER, MEMBER],
@@ -429,8 +436,12 @@ describe('laying a translation over the original', () => {
     expect(originalBody(CLAIM)).toEqual({
       title: 'Monday planning call',
       overview: 'The team agreed to ship the new sign up screen on Friday.',
-      keyPoints: ['Sign up is slow on phones'],
-      decisions: ['Ship on Friday'],
+      // The sections as claim_recap hands them back, under the headings the template gave them.
+      sections: [
+        { heading: 'Key points', items: ['Sign up is slow on phones', 'Two people tested it'] },
+        { heading: 'Decisions', items: ['Ship on Friday'] },
+        { heading: 'Open questions', items: ['Who writes the release note?'] },
+      ],
       actionItems: [{ text: 'Send the test plan', owner: 'Priya Shah', due: 'Friday' }],
     });
   });

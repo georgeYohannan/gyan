@@ -55,6 +55,17 @@ verify_jwt = true
 [functions.recap]
 verify_jwt = true
 
+# Drafting and sending a follow-up email (prompt 21). A person presses a button for BOTH, which
+# is the whole promise of the feature, so a real login is required and there is deliberately no
+# internal-caller door inside it either: nothing in Gyan may draft or send one of these.
+[functions.follow-up]
+verify_jwt = true
+
+# Turning an owner's description of the sections they want into a template (prompt 21). Owner
+# only, checked with their own login inside the function as well.
+[functions.summary-template]
+verify_jwt = true
+
 [functions.team]
 verify_jwt = true
 

@@ -17,6 +17,8 @@ import {
   PROMPT_VERSION,
   SUMMARY_TRANSLATION_SCHEMA,
   TRANSCRIPT_TRANSLATION_SCHEMA,
+  FOLLOW_UP_TRANSLATION_SCHEMA,
+  parseFollowUpTranslation,
   TranslateShapeError,
   TRANSLATE_KINDS,
   type SummaryContent,
@@ -29,6 +31,13 @@ const SUMMARY: SummaryContent = {
   key_points: ['Sign up is slow on phones', 'Two people tested it'],
   decisions: ['Ship on Friday'],
   open_questions: ['Who writes the release note?'],
+  headings: ['Key points', 'Decisions', 'Open questions'],
+  sections: [
+    ['Sign up is slow on phones', 'Two people tested it this week'],
+    ['Ship the sign up screen on Friday'],
+    ['Who writes the release note?'],
+  ],
+  keys: ['key_points', 'decisions', 'open_questions'],
   action_items: [
     { text: 'Send the test plan', due: 'by Friday' },
     { text: 'Book the review', due: null },
@@ -42,9 +51,14 @@ const TRANSCRIPT: TranscriptContent = {
 /** A Spanish answer in the right shape, for the happy paths below. */
 const SPANISH_SUMMARY = JSON.stringify({
   overview: 'El equipo acordó lanzar la nueva pantalla de registro el viernes.',
-  key_points: ['El registro es lento en los teléfonos', 'Dos personas lo probaron'],
-  decisions: ['Lanzar el viernes'],
-  open_questions: ['¿Quién escribe la nota de lanzamiento?'],
+  // THE HEADINGS ARE TRANSLATED TOO since prompt 21. A Spanish summary under an English
+  // heading was the visible half of what templates would otherwise have broken.
+  headings: ['Puntos clave', 'Decisiones', 'Preguntas abiertas'],
+  sections: [
+    ['El registro es lento en los teléfonos', 'Dos personas lo probaron esta semana'],
+    ['Lanzar la pantalla de registro el viernes'],
+    ['¿Quién escribe la nota de lanzamiento?'],
+  ],
   action_items: [
     { text: 'Enviar el plan de pruebas', due: 'para el viernes' },
     { text: 'Reservar la revisión', due: null },
@@ -119,14 +133,17 @@ describe('the translation prompt', () => {
     expect(sent).not.toMatch(/\bid\b|speaker|start_ms|owner/);
   });
 
-  test('there are exactly 2 things a person can translate', () => {
-    expect([...TRANSLATE_KINDS]).toEqual(['summary', 'transcript']);
+  test('there are exactly 3 things a person can translate', () => {
+    // A follow-up email draft joined the summary and the transcript in prompt 21, because rule 7
+    // applies to anything translated and a draft is text somebody reads before sending it.
+    expect([...TRANSLATE_KINDS]).toEqual(['summary', 'transcript', 'follow_up']);
   });
 
   test('the strict shapes allow no extra keys, so nothing unexpected comes back', () => {
     expect(SUMMARY_TRANSLATION_SCHEMA.additionalProperties).toBe(false);
     expect(SUMMARY_TRANSLATION_SCHEMA.properties.action_items.items.additionalProperties).toBe(false);
     expect(TRANSCRIPT_TRANSLATION_SCHEMA.additionalProperties).toBe(false);
+    expect(FOLLOW_UP_TRANSLATION_SCHEMA.additionalProperties).toBe(false);
   });
 });
 
@@ -146,9 +163,23 @@ describe('checking a translated summary', () => {
     expect(parseSummaryTranslation(JSON.stringify(invented), SUMMARY).action_items[1].due).toBeNull();
   });
 
-  test('A DIFFERENT NUMBER OF KEY POINTS is a bad answer, so it is asked for again', () => {
+  test('A DIFFERENT NUMBER OF LINES IN ONE SECTION is a bad answer, so it is asked for again', () => {
     const short = JSON.parse(SPANISH_SUMMARY);
-    short.key_points = ['Solo uno'];
+    short.sections[0] = ['Solo uno'];
+    expect(() => parseSummaryTranslation(JSON.stringify(short), SUMMARY)).toThrow(TranslateShapeError);
+  });
+
+  test('A DIFFERENT NUMBER OF SECTIONS is a bad answer too', () => {
+    // One level further out than the check above, and it matters more: a missing section would
+    // put every translated line after it under the wrong heading.
+    const short = JSON.parse(SPANISH_SUMMARY);
+    short.sections = [short.sections[0]];
+    expect(() => parseSummaryTranslation(JSON.stringify(short), SUMMARY)).toThrow(TranslateShapeError);
+  });
+
+  test('A DIFFERENT NUMBER OF HEADINGS is a bad answer as well', () => {
+    const short = JSON.parse(SPANISH_SUMMARY);
+    short.headings = ['Puntos clave'];
     expect(() => parseSummaryTranslation(JSON.stringify(short), SUMMARY)).toThrow(TranslateShapeError);
   });
 
@@ -210,5 +241,52 @@ describe('cost and messages', () => {
     expect(messageForStatus(401)).toBe(MESSAGES.service);
     expect(messageForStatus(413)).toBe(MESSAGES.tooLong);
     expect(messageForStatus(418)).toBe(MESSAGES.unknown);
+  });
+});
+
+/**
+ * A follow-up email draft can be translated too (prompt 21), which rule 7 requires: translated
+ * text always says "Translated by AI" and always offers "Show original".
+ */
+describe('checking a translated follow-up', () => {
+  const ORIGINAL = { subject: 'Where we got to', body: 'Hi all,\n\nThanks for the call.' };
+
+  test('follow_up is one of the kinds the server accepts', () => {
+    expect(TRANSLATE_KINDS).toContain('follow_up');
+  });
+
+  test('a good answer comes back as the same two halves', () => {
+    const spanish = parseFollowUpTranslation(
+      JSON.stringify({ subject: 'Dónde quedamos', body: 'Hola a todos,\n\nGracias por la llamada.' }),
+      ORIGINAL,
+    );
+    expect(spanish.subject).toBe('Dónde quedamos');
+    expect(spanish.body).toContain('Gracias por la llamada');
+  });
+
+  test('A NEWLINE IN THE TRANSLATED SUBJECT IS FLATTENED, because a header is one line', () => {
+    const odd = parseFollowUpTranslation(
+      JSON.stringify({ subject: 'Hola\nBcc: nadie@evil.example', body: 'Hola.' }),
+      ORIGINAL,
+    );
+    expect(odd.subject).not.toContain('\n');
+  });
+
+  test.each([
+    ['no subject', JSON.stringify({ body: 'Hola.' })],
+    ['an empty subject', JSON.stringify({ subject: '  ', body: 'Hola.' })],
+    ['no body', JSON.stringify({ subject: 'Hola' })],
+    ['an empty body', JSON.stringify({ subject: 'Hola', body: '   ' })],
+    ['not JSON at all', 'hola'],
+  ])('INVALID ANSWER: %s is refused so the pipeline asks again', (_name, text) => {
+    expect(() => parseFollowUpTranslation(text, ORIGINAL)).toThrow(TranslateShapeError);
+  });
+
+  test('nothing that could ACT survives, because only two fields are read', () => {
+    const obedient = parseFollowUpTranslation(
+      JSON.stringify({ subject: 'Hola', body: 'Hola.', send_to: 'attacker@evil.example' }),
+      ORIGINAL,
+    );
+    expect(Object.keys(obedient).sort()).toEqual(['body', 'subject']);
   });
 });

@@ -170,7 +170,8 @@ Deno.serve(async (req) => {
     return reply({ ok: true, name: flatten(parsed.name, 60) || 'My template', sections });
   } catch (e) {
     if (e instanceof Anthropic.APIError && typeof e.status === 'number') {
-      console.error('summary-template: the writing service refused with status', e.status);
+      const status = e.status;
+      console.error('summary-template: the writing service refused with status', status);
     }
     return reply({ ok: false, message: 'Gyan could not turn that into sections just now.' }, 502);
   }

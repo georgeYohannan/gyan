@@ -6,7 +6,7 @@
 import { getSupabase } from '@/lib/supabase';
 
 /** The two things a person can translate. The transcript tab, or the summary tab. */
-export type TranslateKind = 'summary' | 'transcript';
+export type TranslateKind = 'summary' | 'transcript' | 'follow_up';
 
 /** The translated words of a Summary tab, in the same order as the original. */
 export type SummaryTranslation = {
@@ -26,7 +26,10 @@ export type SummaryTranslation = {
 /** The translated words of a transcript: one spoken line, or one pasted paragraph, each. */
 export type TranscriptTranslation = { lines: string[] };
 
-export type TranslationContent = SummaryTranslation | TranscriptTranslation;
+/** A translated follow-up email draft: the two boxes somebody reads before sending it. */
+export type FollowUpTranslation = { subject: string; body: string };
+
+export type TranslationContent = SummaryTranslation | TranscriptTranslation | FollowUpTranslation;
 
 /** The label that goes on every translated text. CLAUDE.md hard rule 7. */
 export const TRANSLATED_LABEL = 'Translated by AI';
@@ -80,6 +83,11 @@ export function readContent(
   if (kind === 'transcript') {
     const lines = asStringList(row.lines);
     return lines.length > 0 ? { lines } : undefined;
+  }
+
+  if (kind === 'follow_up') {
+    if (typeof row.subject !== 'string' || typeof row.body !== 'string') return undefined;
+    return row.body.trim() === '' ? undefined : { subject: row.subject, body: row.body };
   }
 
   if (typeof row.overview !== 'string') return undefined;
