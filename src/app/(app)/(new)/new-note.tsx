@@ -5,6 +5,7 @@ import { View } from 'react-native';
 
 import { ChoiceCard } from '@/components/notes/choice-card';
 import { FilePickButton } from '@/components/notes/file-pick-button';
+import { TemplateRow } from '@/components/notes/template-row';
 import { UsagePanel } from '@/components/notes/usage-panel';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
@@ -61,6 +62,8 @@ export default function NewNoteScreen() {
   const [usageFailed, setUsageFailed] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: 'idle' });
   const [attempt, setAttempt] = useState<Attempt>();
+  /** The template a new note will be written up with. Starts on the person's own default. */
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [fieldError, setFieldError] = useState<string>();
@@ -180,7 +183,7 @@ export default function NewNoteScreen() {
     const size = body instanceof Blob ? body.size : picked.size;
     if (size > MAX_FILE_BYTES) return fail('too_big');
 
-    await send(prepareAttempt(usage.accountId, { kind: 'file', title: picked.name.replace(/\.[^.]+$/, ''), name, contentType, body }));
+    await send(prepareAttempt(usage.accountId, { kind: 'file', title: picked.name.replace(/\.[^.]+$/, ''), name, contentType, body }, templateId));
   }
 
   async function submitText() {
@@ -190,7 +193,7 @@ export default function NewNoteScreen() {
       return;
     }
     setFieldError(undefined);
-    await send(prepareAttempt(usage.accountId, { kind: 'text', title: title.trim(), text }));
+    await send(prepareAttempt(usage.accountId, { kind: 'text', title: title.trim(), text }, templateId));
   }
 
   async function retry() {
@@ -312,6 +315,7 @@ export default function NewNoteScreen() {
         <GlassPanel style={{ gap: Spacing.three }}>
           <Body color="textSecondary">{ACCEPTED_TYPES_TEXT}. Up to 50 MB.</Body>
           <FilePickButton disabled={busy} onPressNative={pickFile} onFile={handlePicked} />
+          <TemplateRow testID="upload-template" onChange={setTemplateId} />
         </GlassPanel>
       ) : null}
 
@@ -324,6 +328,7 @@ export default function NewNoteScreen() {
             onChangeText={setTitle}
             editable={!busy}
           />
+          <TemplateRow testID="paste-template" onChange={setTemplateId} />
           <TextField
             testID="new-note-text"
             label="Your text"

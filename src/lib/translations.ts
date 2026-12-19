@@ -6,21 +6,30 @@
 import { getSupabase } from '@/lib/supabase';
 
 /** The two things a person can translate. The transcript tab, or the summary tab. */
-export type TranslateKind = 'summary' | 'transcript';
+export type TranslateKind = 'summary' | 'transcript' | 'follow_up';
 
 /** The translated words of a Summary tab, in the same order as the original. */
 export type SummaryTranslation = {
   overview: string;
+  /** The translated headings, one per section, in the template's order. */
+  headings?: string[];
+  /** The translated words, one list per section, each the same length as its original. */
+  sections?: string[][];
+  action_items: { text: string; due: string | null }[];
+  // Kept so a translation bought before 2026-12-18 still reads. A general-template note fills
+  // these from its sections, by key, exactly as the summary's own columns are filled.
   key_points: string[];
   decisions: string[];
   open_questions: string[];
-  action_items: { text: string; due: string | null }[];
 };
 
 /** The translated words of a transcript: one spoken line, or one pasted paragraph, each. */
 export type TranscriptTranslation = { lines: string[] };
 
-export type TranslationContent = SummaryTranslation | TranscriptTranslation;
+/** A translated follow-up email draft: the two boxes somebody reads before sending it. */
+export type FollowUpTranslation = { subject: string; body: string };
+
+export type TranslationContent = SummaryTranslation | TranscriptTranslation | FollowUpTranslation;
 
 /** The label that goes on every translated text. CLAUDE.md hard rule 7. */
 export const TRANSLATED_LABEL = 'Translated by AI';
@@ -33,7 +42,7 @@ export const TRANSLATED_LABEL = 'Translated by AI';
  * This must match PROMPT_VERSION in supabase/functions/translate/translate.ts.
  * __tests__/translate-claude-test.ts keeps the two in step.
  */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 export const MESSAGES = {
   problem: 'Gyan could not translate this note just now. Please try again.',
@@ -76,10 +85,27 @@ export function readContent(
     return lines.length > 0 ? { lines } : undefined;
   }
 
+  if (kind === 'follow_up') {
+    if (typeof row.subject !== 'string' || typeof row.body !== 'string') return undefined;
+    return row.body.trim() === '' ? undefined : { subject: row.subject, body: row.body };
+  }
+
   if (typeof row.overview !== 'string') return undefined;
   const items = Array.isArray(row.action_items) ? row.action_items : [];
+
+  // THE SECTIONS AND THEIR HEADINGS. This function rebuilds the object field by field rather
+  // than spreading what came back -- which is the right instinct, and is exactly why these two
+  // had to be added by hand: without them every translated section was read, checked, saved and
+  // then quietly dropped on the way to the screen. Three browser scripts caught it; no type
+  // error could, because both fields are optional.
+  const sections = Array.isArray(row.sections)
+    ? row.sections.map((one) => asStringList(one))
+    : undefined;
+
   return {
     overview: row.overview,
+    headings: Array.isArray(row.headings) ? asStringList(row.headings) : undefined,
+    sections,
     key_points: asStringList(row.key_points),
     decisions: asStringList(row.decisions),
     open_questions: asStringList(row.open_questions),
@@ -101,14 +127,25 @@ export async function getSavedTranslation(
   meetingId: string,
   kind: TranslateKind,
   language: string,
+  /**
+   * Which thing on the note, when the note can hold more than one.
+   *
+   * REQUIRED FOR A FOLLOW-UP DRAFT, and the reason is not tidiness. A summary and a transcript
+   * are one per note, so (meeting, kind, language) names exactly one row. A DRAFT IS ONE PER
+   * PERSON, so two people on an account each translating their own follow-up into Spanish make
+   * two rows that match on all three -- and without this the read would either throw on finding
+   * two or hand somebody their colleague's half-finished email.
+   */
+  sourceId?: string,
 ): Promise<TranslationContent | undefined> {
-  const { data, error } = await getSupabase()
+  let query = getSupabase()
     .from('translations')
     .select('content')
     .eq('meeting_id', meetingId)
     .eq('kind', kind)
-    .eq('language', language)
-    .maybeSingle();
+    .eq('language', language);
+  if (sourceId) query = query.eq('source_id', sourceId);
+  const { data, error } = await query.maybeSingle();
   if (error) throw error;
   if (!data) return undefined;
   return readContent(kind, data.content, true);

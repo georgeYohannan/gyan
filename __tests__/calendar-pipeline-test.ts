@@ -842,17 +842,36 @@ describe('the record of what happened to a calendar', () => {
     );
   });
 
-  test('every action the migration allows has a sentence, and the other way round', () => {
+  /**
+   * THIS READS THE NEWEST DEFINITION OF THE CONSTRAINT, not one file's.
+   *
+   * It used to read 20261203100000_calendar.sql, which was right on the day and wrong the
+   * moment anybody added another action: a text check has no "add one value", so each round
+   * that adds one drops the constraint and writes the whole list out again. Pinned to the
+   * calendar file, this test broke on 2026-12-15 when share links added three words -- and it
+   * broke by claiming the app knew about actions the database refused, which is the opposite
+   * of what had happened. The migrations are read in order and the LAST block wins, which is
+   * exactly what Postgres does with them.
+   */
+  test('every action the database allows has a sentence, and the other way round', () => {
     const fs = jest.requireActual('fs') as typeof import('fs');
     const path = jest.requireActual('path') as typeof import('path');
-    const sql = fs.readFileSync(
-      path.join(__dirname, '..', 'supabase/migrations/20261203100000_calendar.sql'),
-      'utf8',
-    );
-    const block = sql.slice(sql.indexOf('audit_log_action_check check (action in ('));
+    const dir = path.join(__dirname, '..', 'supabase/migrations');
+    const sql = fs
+      .readdirSync(dir)
+      .filter((f: string) => f.endsWith('.sql'))
+      .sort()
+      .map((f: string) => fs.readFileSync(path.join(dir, f), 'utf8'))
+      .join('\n');
+    const marker = 'audit_log_action_check check (action in (';
+    const block = sql.slice(sql.lastIndexOf(marker));
     const allowed = [...block.slice(0, block.indexOf('));')).matchAll(/'(\w+)'/g)].map((m) => m[1]);
     expect(allowed).toContain('calendar_connect');
     expect(allowed).toContain('calendar_disconnect');
+    // Prompt 20. `note_share` already meant "emailed a recap", so a public link got its own words.
+    expect(allowed).toContain('share_create');
+    expect(allowed).toContain('share_view');
+    expect(allowed).toContain('share_revoke');
 
     for (const action of allowed) {
       // "did something" is the fallback, so hitting it means this action has no words.

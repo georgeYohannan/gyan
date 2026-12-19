@@ -166,6 +166,12 @@ export default function SettingsScreen() {
                 href="/settings/integrations"
               />
               <NavRow
+                testID="settings-row-templates"
+                title="Meeting templates"
+                summary="What headings a summary has. Six come with Gyan; you can add your own."
+                href="/settings/templates"
+              />
+              <NavRow
                 testID="settings-row-recaps"
                 title="Recaps"
                 summary={shortRecipients(recap)}

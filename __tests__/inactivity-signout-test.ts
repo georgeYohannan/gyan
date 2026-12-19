@@ -10,7 +10,14 @@
  * fake timers together mostly tests when React runs things, which is not the part that
  * would ever be wrong.
  */
-import { lastActivityAt, markActivity, timeToSignOut } from '@/hooks/use-inactivity-signout';
+import {
+  holdSignOut,
+  lastActivityAt,
+  markActivity,
+  releaseAllHolds,
+  signOutHeld,
+  timeToSignOut,
+} from '@/hooks/use-inactivity-signout';
 
 const MINUTES = 60 * 1000;
 const at = (minutesFromNow: number) => Date.UTC(2026, 10, 21, 10, 0, 0) + minutesFromNow * MINUTES;
@@ -78,5 +85,66 @@ describe('saying that something is still happening', () => {
     const upload = fs.readFileSync(path.join(__dirname, '..', 'src/lib/upload.ts'), 'utf8');
     expect(upload).toContain('markActivity()');
     expect(upload).toMatch(/onprogress[\s\S]{0,400}markActivity\(\)/);
+  });
+});
+
+/**
+ * NOTHING SIGNS YOU OUT WHILE A RECORDING IS RUNNING.
+ *
+ * THE BUG THIS EXISTS FOR, reported by the founder on 2026-12-17. They started a browser
+ * recording of a meeting, went to work in another tab -- which is exactly what that feature is
+ * for, since nothing joins the call and there is nothing on the Gyan screen to watch -- and the
+ * automatic sign-out threw them out from under it. The recording stopped.
+ *
+ * `markActivity()` was meant to cover this and could not. It is called from an upload's
+ * progress events, so it only helped if a piece happened to be in flight at the moment the
+ * timer fired. On a PHONE recording it could never help at all: a phone uploads nothing until
+ * Stop, so recording for an hour was a guaranteed sign-out at thirty minutes.
+ */
+describe('a recording holds the sign-out open', () => {
+  afterEach(() => releaseAllHolds());
+
+  test('with nothing going on, the sign-out happens as it always did', () => {
+    expect(signOutHeld()).toBe(false);
+    expect(timeToSignOut({ lastActivity: 0, now: 40 * 60_000, waitMs: 30 * 60_000 })).toBe(true);
+  });
+
+  test('a hold stops it, however long nobody has touched anything', () => {
+    const release = holdSignOut();
+    expect(signOutHeld()).toBe(true);
+    // The rule itself still answers on the facts it is given; the hook is what reads the hold.
+    expect(timeToSignOut({ lastActivity: 0, now: 99 * 60_000, waitMs: 30 * 60_000, busy: true })).toBe(false);
+    release();
+    expect(signOutHeld()).toBe(false);
+  });
+
+  /** Two things can be going on at once, and the first finishing must not free the second. */
+  test('two holds need two releases', () => {
+    const first = holdSignOut();
+    const second = holdSignOut();
+    first();
+    expect(signOutHeld()).toBe(true);
+    second();
+    expect(signOutHeld()).toBe(false);
+  });
+
+  test('releasing the same hold twice is harmless', () => {
+    const release = holdSignOut();
+    release();
+    release();
+    expect(signOutHeld()).toBe(false);
+  });
+
+  /**
+   * The clock starts again from the moment the recording ENDED, not from whenever somebody last
+   * touched the screen -- which, during an hour-long meeting, was an hour ago. Without this,
+   * stopping a recording would sign you out a second later.
+   */
+  test('letting go starts the clock from now, not from the last touch', () => {
+    const before = lastActivityAt();
+    const release = holdSignOut();
+    release();
+    expect(lastActivityAt()).toBeGreaterThanOrEqual(before);
+    expect(timeToSignOut({ lastActivity: lastActivityAt(), now: Date.now(), waitMs: 30 * 60_000 })).toBe(false);
   });
 });

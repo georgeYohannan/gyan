@@ -54,8 +54,15 @@ export const KINDS = {
  * short.
  *
  * `maxParts` counts completely different things in the two rows, which is why it is here rather
- * than one number doing both jobs. 1,500 WebM pieces is a little over two hours. 32 MPEG-4
+ * than one number doing both jobs. 3,000 WebM pieces is a little over four hours. 32 MPEG-4
  * pieces is 64 MB, already past the size the store will accept.
+ *
+ * IT WAS 1,500, AND THAT SILENTLY SHORTENED PAID RECORDINGS. A WebM piece is five seconds, so
+ * 1,500 of them is 125 minutes -- while the Pro plan sells 180-minute meetings and Team sells
+ * 240. A three-hour meeting was joined up to minute 125 and written up as though that were the
+ * whole conversation, with nothing anywhere saying it had been cut. 3,000 covers the longest
+ * plan with room to spare. (The pieces past a plan's own limit never exist: the recording is
+ * stopped at the limit while it is being made.)
  */
 export const CONTAINERS = {
   webm: {
@@ -63,7 +70,7 @@ export const CONTAINERS = {
     contentType: 'audio/webm',
     partExtension: '.webm',
     secondsPerPart: 5,
-    maxParts: 1500,
+    maxParts: 3000,
   },
   mp4: {
     fileName: 'recording.m4a',
@@ -104,6 +111,8 @@ export const RECORDING_CONTENT_TYPE = CONTAINERS.webm.contentType;
  * is still worth having. These are the same two numbers `CONTAINERS` carries; they are named
  * here because callers and tests from before prompt 17 use them.
  *
+ * See `CONTAINERS.webm.maxParts` for why the WebM number went from 1,500 to 3,000.
+ *
  * Reading these off the KIND was the second half of the 2026-12-14 bug and would have been the
  * worse half, because it fails quietly rather than loudly: recording the room on a laptop makes
  * a WebM piece every five seconds, so a 'phone' recording capped at 32 pieces would have been
@@ -116,7 +125,13 @@ export const MAX_PHONE_PARTS = CONTAINERS.mp4.maxParts;
  * The most a joined recording may come to, in bytes.
  *
  * The store refuses anything over 50 MB, so joining past that would waste the work and then
- * fail. At 32 kbps a recording reaches this after about three and a half hours, so no recording
- * inside any plan's length limit comes close.
+ * fail. At 32 kbps a recording reaches this after about three and a half hours.
+ *
+ * THE TEAM PLAN SELLS FOUR HOURS, WHICH IS MORE THAN THIS. Four hours at 32 kbps is 57.6 MB, so
+ * the very longest Team meeting would be joined up to about 3 h 28 m and honestly shortened
+ * there rather than refused. Lifting it needs the `notes-files` bucket's own size limit raised
+ * in the Supabase dashboard first -- a setting, not code -- and is written down in
+ * docs/progress.md rather than changed from here. Every Free (60 min) and Pro (180 min)
+ * recording is comfortably inside it.
  */
 export const MAX_JOINED_BYTES = 50 * 1024 * 1024;

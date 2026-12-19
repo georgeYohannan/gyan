@@ -1,5 +1,12 @@
 import type { ComponentRef, RefObject } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View, type ViewProps } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  View,
+  type ScrollViewProps,
+  type ViewProps,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -23,6 +30,15 @@ type ScreenProps = ViewProps & {
    * built; this is the second place in the app that needs it, which is what made it a prop.
    */
   keyboardAvoid?: boolean;
+  /**
+   * Told every time the page scrolls, for a screen that needs to know somebody moved it.
+   *
+   * The note page is the one that does: its audio player scrolls the transcript along with
+   * the talking, and it has to stop doing that the moment the reader scrolls somewhere
+   * themselves. `onScrollBeginDrag` was the obvious choice and is the wrong one -- it fires
+   * for a finger and not for a mouse wheel, so on a computer it would never fire at all.
+   */
+  onScroll?: ScrollViewProps['onScroll'];
 };
 
 /**
@@ -37,7 +53,15 @@ type ScreenProps = ViewProps & {
  * too and sit outside the tabs, so they must not get room for a bar that is not there. The one
  * place that knows how tall the bar is wraps the slot in `app-tabs.web.tsx`.
  */
-export function Screen({ scroll = true, scrollRef, keyboardAvoid, children, style, ...rest }: ScreenProps) {
+export function Screen({
+  scroll = true,
+  scrollRef,
+  keyboardAvoid,
+  onScroll,
+  children,
+  style,
+  ...rest
+}: ScreenProps) {
   const content = (
     <View
       style={[
@@ -57,6 +81,9 @@ export function Screen({ scroll = true, scrollRef, keyboardAvoid, children, styl
   const inside = scroll ? (
     <ScrollView
       ref={scrollRef}
+      onScroll={onScroll}
+      // 16ms, so a scroll is noticed within a frame rather than a quarter of a second later.
+      scrollEventThrottle={16}
       contentContainerStyle={{ flexGrow: 1 }}
       // The first tap with the keyboard up presses the button, rather than being spent closing
       // the keyboard. React Native's default ("never") swallows it, which reads as a dead

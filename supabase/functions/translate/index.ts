@@ -9,6 +9,7 @@ import { RATE_LIMIT_MESSAGE, RateLimited, UUID, corsFor, isOurOwnServer, pickKey
 import {
   MESSAGES,
   messageForStatus,
+  FOLLOW_UP_TRANSLATION_SCHEMA,
   SUMMARY_TRANSLATION_SCHEMA,
   TRANSCRIPT_TRANSLATION_SCHEMA,
   isLanguageWeOffer,
@@ -66,7 +67,12 @@ function makeCaller(client: Anthropic) {
         effort: CLAUDE_EFFORT,
         format: {
           type: 'json_schema' as const,
-          schema: ask.kind === 'summary' ? SUMMARY_TRANSLATION_SCHEMA : TRANSCRIPT_TRANSLATION_SCHEMA,
+          schema:
+            ask.kind === 'summary'
+              ? SUMMARY_TRANSLATION_SCHEMA
+              : ask.kind === 'follow_up'
+                ? FOLLOW_UP_TRANSLATION_SCHEMA
+                : TRANSCRIPT_TRANSLATION_SCHEMA,
         },
       },
     };

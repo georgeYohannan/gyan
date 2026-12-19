@@ -8,12 +8,14 @@ import {
   costFor,
   languageName,
   MESSAGES,
+  parseFollowUpTranslation,
   parseSummaryTranslation,
   parseTranscriptTranslation,
   PROMPT_VERSION,
   splitPassages,
   TranslateError,
   TranslateShapeError,
+  type FollowUpContent,
   type SummaryContent,
   type TranscriptContent,
   type TranslatedContent,
@@ -108,7 +110,7 @@ function claimProblem(message: string): Error {
 async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
   const { data: row, error } = await o.admin
     .from('summaries')
-    .select('overview, key_points, decisions, open_questions')
+    .select('overview, key_points, decisions, open_questions, sections')
     .eq('meeting_id', o.meetingId)
     .maybeSingle();
   if (error || !row) throw new TranslateError(MESSAGES.noSummary);
@@ -117,6 +119,7 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
     key_points: unknown;
     decisions: unknown;
     open_questions: unknown;
+    sections: unknown;
   };
 
   // The app reads the to-dos in the same order: earliest moment first, then by id so two to-dos
@@ -132,8 +135,30 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
   const asList = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
 
+  // The sections as the note holds them, or -- for a note written before templates existed --
+  // the three old columns under the headings they have always had. The same fallback
+  // `private.summary_sections` does in SQL and `summarySections` does in the app.
+  const stored = Array.isArray(summary.sections) ? summary.sections : null;
+  const parts: { key: string; heading: string; items: string[] }[] = stored
+    ? stored
+        .filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null)
+        .map((one) => ({
+          key: typeof one.key === 'string' ? one.key : '',
+          heading: typeof one.heading === 'string' ? one.heading : '',
+          items: asList(one.items),
+        }))
+        .filter((one) => one.heading !== '')
+    : [
+        { key: 'key_points', heading: 'Key points', items: asList(summary.key_points) },
+        { key: 'decisions', heading: 'Decisions', items: asList(summary.decisions) },
+        { key: 'open_questions', heading: 'Open questions', items: asList(summary.open_questions) },
+      ];
+
   const content: SummaryContent = {
     overview: summary.overview ?? '',
+    headings: parts.map((one) => one.heading),
+    sections: parts.map((one) => one.items),
+    keys: parts.map((one) => one.key),
     key_points: asList(summary.key_points),
     decisions: asList(summary.decisions),
     open_questions: asList(summary.open_questions),
@@ -145,9 +170,7 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
 
   const hasWords =
     content.overview.trim() !== '' ||
-    content.key_points.length > 0 ||
-    content.decisions.length > 0 ||
-    content.open_questions.length > 0 ||
+    content.sections.some((one) => one.length > 0) ||
     content.action_items.length > 0;
   if (!hasWords) throw new TranslateError(MESSAGES.noWords);
 
@@ -158,6 +181,23 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
  * The words of the transcript, in order: the spoken lines of a recording, or the paragraphs of a
  * pasted-text note. Speaker labels and times are never sent, so they can never be changed.
  */
+/**
+ * The words of THIS PERSON'S follow-up draft. `claim_translation` has already found the right
+ * row -- a draft is private to whoever wrote it, so there is one per person per note.
+ */
+async function readFollowUp(o: TranslateOptions, claim: Claim): Promise<FollowUpContent> {
+  const { data: row, error } = await o.admin
+    .from('follow_up_drafts')
+    .select('subject, body')
+    .eq('id', claim.source_id)
+    .maybeSingle();
+  if (error || !row) throw new TranslateError(MESSAGES.nothingToTranslate);
+  const draft = row as { subject: string | null; body: string | null };
+  const content: FollowUpContent = { subject: draft.subject ?? '', body: draft.body ?? '' };
+  if (content.body.trim() === '') throw new TranslateError(MESSAGES.nothingToTranslate);
+  return content;
+}
+
 async function readTranscript(o: TranslateOptions, claim: Claim): Promise<TranscriptContent> {
   if (claim.note_source === 'text') {
     if (!claim.file_path) throw new TranslateError(MESSAGES.noWords);
@@ -222,7 +262,11 @@ export async function runTranslate(o: TranslateOptions): Promise<TranslateResult
   if (saved) return { kind: o.kind, language, content: saved, reused: true };
 
   const original: TranslatedContent =
-    o.kind === 'summary' ? await readSummary(o) : await readTranscript(o, claim);
+    o.kind === 'summary'
+      ? await readSummary(o)
+      : o.kind === 'follow_up'
+        ? await readFollowUp(o, claim)
+        : await readTranscript(o, claim);
 
   const ask: Ask = { system: buildSystem(languageName(language)), content: buildUser(original), kind: o.kind };
 
@@ -248,7 +292,9 @@ export async function runTranslate(o: TranslateOptions): Promise<TranslateResult
       translated =
         o.kind === 'summary'
           ? parseSummaryTranslation(replied.text, original as SummaryContent)
-          : parseTranscriptTranslation(replied.text, original as TranscriptContent);
+          : o.kind === 'follow_up'
+            ? parseFollowUpTranslation(replied.text, original as FollowUpContent)
+            : parseTranscriptTranslation(replied.text, original as TranscriptContent);
     } catch (e) {
       if (!(e instanceof TranslateShapeError)) throw e;
       lastShapeProblem = e;

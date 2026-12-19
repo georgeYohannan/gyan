@@ -180,5 +180,17 @@ Deno.serve(async (req) => {
     return reply({ ok: false, message: result.message }, 502);
   }
 
-  return reply({ ok: true, seconds: result.seconds, parts: result.parts });
+  // A LONG RECORDING IS NOT FINISHED IN ONE CALL, and this is how it says so.
+  //
+  // This call joined a block and wrote it down; the rest is still to do. A 200 with `done: false`
+  // rather than an error, because nothing went wrong -- the work is simply bigger than one call's
+  // budget, which is exactly the thing that used to kill this function outright. The app calls
+  // again, and so does "Finish it" on Home, so a closed tab carries on from the same place.
+  if (!result.done) {
+    console.log('join-recording: block written', result.joinedParts, 'of', result.totalParts);
+    return reply({ ok: true, done: false, joined_parts: result.joinedParts, total_parts: result.totalParts });
+  }
+
+  console.log('join-recording: finished', result.parts, 'pieces', result.bytes, 'bytes');
+  return reply({ ok: true, done: true, seconds: result.seconds, parts: result.parts });
 });

@@ -1358,3 +1358,246 @@ test('setting a new password from an emailed code at 390 pixels', async ({ page,
     { signedIn: false },
   );
 });
+
+// ---------------------------------------------------------------------------
+// Prompt 20: the player, highlights, sharing and exporting.
+// ---------------------------------------------------------------------------
+
+/** A highlight already on the note, so the pictures show the feature rather than its empty state. */
+const A_HIGHLIGHT = {
+  id: 'h1',
+  segment_id: 's3',
+  start_ms: 65_000,
+  quote: 'Priya will send the test plan on Friday',
+  note: 'Chase this on Thursday if nothing arrives',
+  created_by: 'user-1',
+  created_at: '2026-12-16T09:00:00Z',
+};
+
+/** A live share link, so the picture shows one that works rather than an empty panel. */
+const A_SHARE_LINK = {
+  id: 'share-1',
+  token: 'ab12cd34'.repeat(8),
+  include_transcript: false,
+  expires_at: '2027-01-15T09:00:00Z',
+  revoked_at: null,
+  view_count: 2,
+  last_viewed_at: '2026-12-17T09:00:00Z',
+  created_at: '2026-12-16T09:00:00Z',
+};
+
+for (const w of WIDTHS) {
+  /**
+   * The Transcript tab with the player at the bottom and a star on every line.
+   *
+   * The player is waited for by name AND by being enabled, because a bar whose controls are
+   * still grey is a picture of a player that does not work -- the same mistake the Record
+   * meter picture made on 2026-12-14, taken during a pause in the speech.
+   */
+  test(`the transcript with its player at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { highlights: [A_HIGHLIGHT] });
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-tab-transcript').click();
+    await expect(page.getByTestId('note-player-play')).toBeEnabled({ timeout: 20_000 });
+    await expect(page.getByTestId('note-player-time')).toContainText('/ 2:00', { timeout: 20_000 });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-player-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`the highlights on a note at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { highlights: [A_HIGHLIGHT] });
+    await signIn(page);
+    await openNote(page);
+    await expect(page.getByTestId('highlight-list')).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-highlights-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`making a share link at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { shareLinks: [A_SHARE_LINK] });
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-more').click();
+    await page.getByTestId('note-share-link').click();
+    await expect(page.getByTestId('share-create')).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-share-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`exporting a note at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page);
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-more').click();
+    await page.getByTestId('note-export').click();
+    await expect(page.getByTestId('export-pdf')).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-export-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  /**
+   * The page somebody OUTSIDE Gyan sees. Taken with nothing signed in, because that is the
+   * whole point of it, and a picture taken while signed in would not prove it opens at all.
+   */
+  test(`a shared note, seen by somebody with no account, at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, {
+      highlights: [A_HIGHLIGHT],
+      shareLinks: [{ ...A_SHARE_LINK, include_transcript: true }],
+    });
+    await gotoApp(page, `/s/${A_SHARE_LINK.token}`);
+    await expect(page.getByTestId('shared-note-body')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-shared-page-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 21: meeting templates, real speaker names, follow-up email drafts.
+// Fake data only: the names below are invented and no email is ever sent.
+// ---------------------------------------------------------------------------
+
+/** Opens the note page and the template picker, then photographs it. */
+async function shootTemplatePicker(
+  { page, context }: { page: import('@playwright/test').Page; context: import('@playwright/test').BrowserContext },
+  file: string,
+  size: { width: number; height: number },
+) {
+  await page.setViewportSize(size);
+  await installFakes(page);
+  await signIn(page);
+  await openNote(page);
+  await page.getByTestId('note-more').click();
+  await page.getByTestId('note-template').click();
+  // Wait for the sections under each name: they are the point of the picture.
+  await expect(page.getByTestId('template-option-sales_call')).toContainText('What the customer wants');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${IMAGES}/${file}`, fullPage: true });
+  await context.clearCookies();
+}
+
+for (const w of WIDTHS) {
+  test(`the template picker at ${w.name} pixels`, async ({ page, context }) => {
+    await shootTemplatePicker({ page, context }, `note-template-${w.name}.png`, { width: w.width, height: w.full });
+  });
+
+  test(`a sales call summary at ${w.name} pixels`, async ({ page, context }) => {
+    const { SUMMARY_SALES } = await import('./fixtures/fake-api');
+    await shoot({ page, context }, `note-template-sales-${w.name}.png`, { width: w.width, height: w.full }, {
+      summary: SUMMARY_SALES,
+    });
+  });
+
+  test(`the speaker naming row at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { speakerNames: [{ speaker_label: 'Speaker 1', name: 'Priya' }] });
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-tab-transcript').click();
+    await expect(page.getByTestId('transcript-speakers')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${IMAGES}/note-speakers-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`the box that names a speaker at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.short });
+    await installFakes(page, { speakerNames: [{ speaker_label: 'Speaker 2', name: 'Sam' }] });
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-tab-transcript').click();
+    await page.getByTestId('speaker-rename-Speaker 1').click();
+    // Wait for the suggestion, which is half of what this picture is for.
+    await expect(page.getByTestId('speaker-suggestion-Sam')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${IMAGES}/note-speakers-naming-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`a drafted follow-up at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page);
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-more').click();
+    await page.getByTestId('note-follow-up').click();
+    await page.getByTestId('follow-up-draft').click();
+    await expect(page.getByTestId('follow-up-body')).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${IMAGES}/note-follow-up-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`the step that asks before sending at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page);
+    await signIn(page);
+    await openNote(page);
+    await page.getByTestId('note-more').click();
+    await page.getByTestId('note-follow-up').click();
+    await page.getByTestId('follow-up-draft').click();
+    await expect(page.getByTestId('follow-up-body')).toBeVisible();
+    await page.getByTestId('follow-up-person-test.a@example.com').click();
+    await page.getByTestId('follow-up-send').click();
+    await expect(page.getByTestId('follow-up-confirm')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${IMAGES}/note-follow-up-confirm-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+
+  test(`the owner's template page at ${w.name} pixels`, async ({ page, context }) => {
+    await page.setViewportSize({ width: w.width, height: w.full });
+    await installFakes(page, { planAndUsage: PLAN_PRO });
+    await signIn(page);
+    await goTo(page, 'settings');
+    await page.getByTestId('settings-row-templates').click();
+    await expect(page.getByText('Comes with Gyan')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${IMAGES}/settings-templates-${w.name}.png`, fullPage: true });
+    await context.clearCookies();
+  });
+}
+
+/**
+ * The follow-up EMAIL itself, with no app anywhere near it.
+ *
+ * The same trick tests/08-recap-email.spec.ts uses: the template is a pure function, so the
+ * email can be rendered and photographed without a mail server, an address or a send.
+ */
+for (const w of [
+  { name: 390, width: 390, height: 900 },
+  { name: 1280, width: 1280, height: 700 },
+] as const) {
+  test(`the follow-up email itself at ${w.name} pixels`, async ({ page }) => {
+    const { renderFollowUp } = await import('../supabase/functions/follow-up/email');
+    const { html } = renderFollowUp({
+      subject: 'Sign up screen: where we got to',
+      body:
+        'Hi all,\n\nThanks for the call. Here is what we agreed.\n\n' +
+        '- We are shipping the sign up screen on Friday.\n' +
+        '- The old screen stays available until then.\n\n' +
+        'To do:\n- Priya: send the test plan (Friday)\n- Check sign up on an old phone\n\n' +
+        'Tell me if I have any of that wrong.',
+      fromName: 'Test Person A',
+      noteUrl: 'https://gyan.expo.app/note/3333',
+      language: 'en',
+      languageName: 'English',
+      translated: false,
+    });
+    await page.setViewportSize({ width: w.width, height: w.height });
+    await page.setContent(html);
+    await expect(page.getByText('shipping the sign up screen on Friday')).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${IMAGES}/follow-up-email-${w.name}.png`, fullPage: true });
+  });
+}

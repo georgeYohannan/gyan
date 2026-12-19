@@ -21,12 +21,17 @@ const BODY: RecapBody = {
   title: 'Team call',
   overview:
     'The team agreed to ship the new sign up screen on Friday. Two people tested it on a phone and found it slow, so Priya will send a test plan before then.',
-  keyPoints: [
-    'Sign up is slow on phones',
-    'Two people tested it and both got stuck on the password step',
-    'The new screen is ready apart from the error messages',
+  sections: [
+    {
+      heading: 'Key points',
+      items: [
+        'Sign up is slow on phones',
+        'Two people tested it and both got stuck on the password step',
+        'The new screen is ready apart from the error messages',
+      ],
+    },
+    { heading: 'Decisions', items: ['Ship on Friday', 'Keep the old screen available for a week'] },
   ],
-  decisions: ['Ship on Friday', 'Keep the old screen available for a week'],
   actionItems: [
     { text: 'Send the test plan', owner: 'Test Person A', due: 'Friday' },
     { text: 'Rewrite the password error message', owner: 'Test Person B', due: null },
@@ -39,12 +44,19 @@ const BODY_ES: RecapBody = {
   title: 'Team call',
   overview:
     'El equipo acordó lanzar la nueva pantalla de registro el viernes. Dos personas la probaron en un teléfono y les pareció lenta, así que Priya enviará un plan de pruebas antes.',
-  keyPoints: [
-    'El registro es lento en los teléfonos',
-    'Dos personas lo probaron y ambas se atascaron en el paso de la contraseña',
-    'La nueva pantalla está lista salvo por los mensajes de error',
+  sections: [
+    {
+      // The HEADING is translated now too. A Spanish summary under an English heading was the
+      // visible half of this bug before prompt 21.
+      heading: 'Puntos clave',
+      items: [
+        'El registro es lento en los teléfonos',
+        'Dos personas lo probaron y ambas se atascaron en el paso de la contraseña',
+        'La nueva pantalla está lista salvo por los mensajes de error',
+      ],
+    },
+    { heading: 'Decisiones', items: ['Lanzar el viernes', 'Mantener la pantalla antigua disponible una semana'] },
   ],
-  decisions: ['Lanzar el viernes', 'Mantener la pantalla antigua disponible una semana'],
   actionItems: [
     // The names are NOT translated, exactly as the translating rules say.
     { text: 'Enviar el plan de pruebas', owner: 'Test Person A', due: 'viernes' },

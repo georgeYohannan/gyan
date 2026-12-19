@@ -14,17 +14,25 @@ import {
   MESSAGES,
   messageForStatus,
   parseSummary,
-  SUMMARY_SCHEMA,
+  GENERAL_TEMPLATE,
+  safeHeading,
+  summarySchema,
   SummaryShapeError,
 } from '../supabase/functions/summarize/claude';
 
+/**
+ * A good answer, in the shape prompt 21 asks for: `sections` keyed by the TEMPLATE'S OWN SLUGS,
+ * with no headings in it anywhere. The headings come out of the database.
+ */
 const good = {
   title: 'Sign up screen review',
   overview: 'The team looked at the sign up screen. They agreed to ship it on Friday.',
-  key_points: ['Sign up is slow on phones'],
-  decisions: ['Ship on Friday'],
+  sections: {
+    key_points: ['Sign up is slow on phones'],
+    decisions: ['Ship on Friday'],
+    open_questions: ['Who writes the release note?'],
+  },
   action_items: [{ text: 'Send the test plan', owner: 'Priya', due: 'Friday', start_ms: 65000 }],
-  open_questions: ['Who writes the release note?'],
 };
 
 describe('the summary prompt', () => {
@@ -39,7 +47,7 @@ describe('the summary prompt', () => {
       '- due is a date or time only when someone said it. Otherwise null. Do not work out dates.',
       '- Keep names, numbers, and dates exactly as spoken.',
       '- start_ms is the start time of the line where the action item was said.',
-      '- If the transcript is too short or has no clear content, return empty lists and an overview that says so.',
+      '- If the transcript is too short or has no clear content, return empty lists for every section and an overview that says so.',
     ]) {
       expect(doc).toContain(line);
       expect(system).toContain(line);
@@ -79,13 +87,59 @@ describe('the summary prompt', () => {
 });
 
 describe('the strict shape', () => {
+  const schema = summarySchema(GENERAL_TEMPLATE) as {
+    required: string[];
+    additionalProperties: boolean;
+    properties: Record<string, Record<string, unknown>>;
+  };
+
   test('it names every field, allows nothing extra, and lets owner and due be empty', () => {
-    expect(SUMMARY_SCHEMA.required).toEqual(['title', 'overview', 'key_points', 'decisions', 'action_items', 'open_questions']);
-    expect(SUMMARY_SCHEMA.additionalProperties).toBe(false);
-    const item = SUMMARY_SCHEMA.properties.action_items.items;
+    expect(schema.required).toEqual(['title', 'overview', 'sections', 'action_items']);
+    expect(schema.additionalProperties).toBe(false);
+    const item = (schema.properties.action_items as { items: Record<string, unknown> }).items as {
+      required: string[];
+      additionalProperties: boolean;
+      properties: Record<string, { anyOf?: unknown }>;
+    };
     expect(item.required).toEqual(['text', 'owner', 'due', 'start_ms']);
     expect(item.additionalProperties).toBe(false);
     expect(item.properties.owner.anyOf).toEqual([{ type: 'string' }, { type: 'null' }]);
+  });
+
+  test('sections is KEYED BY THE TEMPLATE, with every key required and nothing else allowed', () => {
+    // This pair is the whole guarantee. `required` means no section can be missing, and
+    // `additionalProperties: false` means none can be invented -- which together is stronger
+    // than the list-with-a-length the first draft of this feature asked for, because a
+    // structured-output schema does not support minItems or maxItems at all.
+    const sections = schema.properties.sections as {
+      required: string[];
+      additionalProperties: boolean;
+      properties: Record<string, unknown>;
+    };
+    expect(sections.required).toEqual(['key_points', 'decisions', 'open_questions']);
+    expect(sections.additionalProperties).toBe(false);
+    expect(Object.keys(sections.properties)).toEqual(['key_points', 'decisions', 'open_questions']);
+  });
+
+  test('another template gives another schema, built from its own rows', () => {
+    const sales = summarySchema({
+      id: 't1',
+      name: 'Sales call',
+      guidance: null,
+      sections: [
+        { key: 'what_they_want', heading: 'What the customer wants', guidance: '' },
+        { key: 'objections', heading: 'Objections and concerns', guidance: '' },
+      ],
+    }) as { properties: Record<string, { required: string[] }> };
+    expect(sales.properties.sections.required).toEqual(['what_they_want', 'objections']);
+  });
+
+  test('NO HEADING IS ANYWHERE IN THE SCHEMA', () => {
+    // The reason that matters: a heading Claude sent back would be drawn on a screen, so a
+    // hostile transcript would have a route to it. Taking the heading from the row closes it.
+    const text = JSON.stringify(schema);
+    expect(text).not.toContain('Key points');
+    expect(text).not.toContain('heading');
   });
 });
 
@@ -93,15 +147,22 @@ describe('checking the answer', () => {
   test('a good answer is read and tidied up', () => {
     const s = parseSummary(JSON.stringify(good));
     expect(s.overview).toContain('agreed to ship it on Friday');
-    expect(s.key_points).toEqual(['Sign up is slow on phones']);
+    // The HEADINGS come from the template, not from the answer.
+    expect(s.sections.map((one) => one.heading)).toEqual(['Key points', 'Decisions', 'Open questions']);
+    expect(s.sections[0].items).toEqual(['Sign up is slow on phones']);
     expect(s.action_items).toEqual([{ text: 'Send the test plan', owner: 'Priya', due: 'Friday', start_ms: 65000 }]);
   });
 
   test('an empty meeting is fine: empty lists and an overview that says so', () => {
     const s = parseSummary(
-      JSON.stringify({ title: 'Short note', overview: 'There was not enough here to summarize.', key_points: [], decisions: [], action_items: [], open_questions: [] }),
+      JSON.stringify({
+        title: 'Short note',
+        overview: 'There was not enough here to summarize.',
+        sections: { key_points: [], decisions: [], open_questions: [] },
+        action_items: [],
+      }),
     );
-    expect(s.key_points).toEqual([]);
+    expect(s.sections.every((one) => one.items.length === 0)).toBe(true);
     expect(s.action_items).toEqual([]);
     expect(s.overview).toContain('not enough');
   });
@@ -128,8 +189,10 @@ describe('checking the answer', () => {
 
   test.each([
     ['a missing overview', { ...good, overview: undefined }],
-    ['key points that are not words', { ...good, key_points: [{ a: 1 }] }],
-    ['decisions that are not a list', { ...good, decisions: 'Ship on Friday' }],
+    ['a section whose lines are not words', { ...good, sections: { ...good.sections, key_points: [{ a: 1 }] } }],
+    ['a section that is not a list at all', { ...good, sections: { ...good.sections, decisions: 'Ship on Friday' } }],
+    ['a section the template asked for and did not come back', { ...good, sections: { key_points: [] } }],
+    ['sections that came back as a list instead of a keyed object', { ...good, sections: [[], [], []] }],
     ['an action item with no text', { ...good, action_items: [{ owner: null, due: null, start_ms: 0 }] }],
     ['an action item owner that is a number', { ...good, action_items: [{ text: 'Do it', owner: 7, due: null, start_ms: 0 }] }],
   ])('INVALID ANSWER: %s is refused', (_name, body) => {

@@ -9,7 +9,10 @@ import { Button } from '@/components/ui/button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
+import { holdSignOut } from '@/hooks/use-inactivity-signout';
 import { Screen } from '@/components/ui/screen';
+import { TemplateRow } from '@/components/notes/template-row';
+import { chooseNoteTemplate } from '@/lib/summaries';
 import { Section } from '@/components/ui/section';
 import { TextField } from '@/components/ui/text-field';
 import { TickBox } from '@/components/ui/tick-box';
@@ -28,6 +31,7 @@ import {
   failRecording,
   finishRecording,
   joinRecording,
+  joiningProgress,
   limitState,
   limitStopped,
   limitWarning,
@@ -153,7 +157,27 @@ export default function RecordScreen() {
   const [agreed, setAgreed] = useState<boolean | undefined>(undefined);
   const [confirmed, setConfirmed] = useState(false);
   const [title, setTitle] = useState('');
+  /** The template this recording will be written up with. The person's default to start. */
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'before' });
+  const HOLDS_SIGN_OUT = stage.name === 'recording' || stage.name === 'sending';
+
+  /**
+   * NOTHING SIGNS YOU OUT WHILE A RECORDING IS RUNNING.
+   *
+   * The founder reported this on 2026-12-17: they started a recording, went to work in another
+   * tab -- which is exactly what this screen is for, because nothing joins the call and there is
+   * nothing here to watch -- and Gyan's automatic sign-out threw them out from under it.
+   *
+   * It covers SENDING as well as recording. Finishing an hour-long meeting on a slow connection
+   * can take longer than the whole timeout, and being signed out half way through would lose the
+   * part that had not gone up yet.
+   */
+  useEffect(() => {
+    if (!HOLDS_SIGN_OUT) return;
+    return holdSignOut();
+  }, [HOLDS_SIGN_OUT]);
+
   const [level, setLevel] = useState(0);
   const [heard, setHeard] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -284,7 +308,10 @@ export default function RecordScreen() {
         setStage({ name: 'failed', message: SHARED.joinProblem });
         return;
       }
-      const joined = await joinRecording(id);
+      // A long recording is joined a block at a time; this says how far it has got.
+      const joined = await joinRecording(id, (done, total) => {
+        setStage({ name: 'sending', message: joiningProgress(done, total) });
+      });
       if (!joined.ok) {
         setStage({ name: 'failed', message: joined.message ?? SHARED.joinProblem });
         return;
@@ -401,6 +428,11 @@ export default function RecordScreen() {
       const made = await startRecording(usage.accountId, title.trim(), recorder.mimeType, 'phone');
       meetingId.current = made.meetingId;
       maxMinutes.current = made.maxMinutes;
+
+      // The template the person picked below the clock. Swallowed on failure: a recording that
+      // has already started must never be stopped because a template could not be set, and the
+      // server falls back to their default and then to the general template by itself.
+      if (templateId) void chooseNoteTemplate(made.meetingId, templateId).catch(() => undefined);
 
       uploader.current = makeUploader(
         usage.accountId,
@@ -587,6 +619,7 @@ export default function RecordScreen() {
                 onChangeText={setTitle}
                 editable={!starting}
               />
+              <TemplateRow testID="record-template" onChange={setTemplateId} />
               {/* Centred on a phone, where it is the only thing on the screen and both thumbs
                   can reach it. Left on a wide window, with everything else on that edge. */}
               <View style={wide ? { alignSelf: 'flex-start' } : { alignItems: 'center' }}>

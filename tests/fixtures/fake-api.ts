@@ -27,7 +27,7 @@ export const FAKE_PLATFORMS = PLATFORM_ROWS;
  * needs React Native to load. __tests__/translate-claude-test.ts reads this line and fails if it
  * ever drifts from the real one.
  */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 /**
  * The two characters the database wraps a matched search word in, copied from
@@ -60,6 +60,24 @@ export type FakeData = {
   /** null means "this note has no summary yet". */
   summary: Row | null;
   actionItems: Row[];
+  /** The templates this account can write with. The six built-in ones by default. */
+  templates: Row[];
+  /** The names somebody has given the speakers on this note. */
+  speakerNames: Row[];
+  /** The person's own default template. null means they have not chosen one. */
+  defaultTemplateId: string | null;
+  /** The follow-up draft already saved for this note, or null when there is none. */
+  followUpDraft: Row | null;
+  /** What Claude answers with when asked for a follow-up. */
+  followUpReply: { subject: string; body: string };
+  /** What the summary-template function answers with. */
+  templateSections: { name: string; sections: { key: string; heading: string; guidance: string }[] };
+  /** Set to make one of the new functions fail, so the screen's own error path is exercised. */
+  followUpProblem?: string;
+  templateProblem?: string;
+  speakerProblem?: string;
+  /** The people invited to the note's own meeting, read live and never stored. */
+  calendarAttendees: string[];
   /**
    * The mind map already saved for this note, or null when nobody has drawn one.
    * null is the DEFAULT, because that is the state every note starts in: a map is drawn when
@@ -108,6 +126,35 @@ export type FakeData = {
   askAnswers: ChatAnswer[];
   /** The words inside a pasted-text note, as the private bucket would hand them back. */
   textWords: string;
+
+  // --- prompt 20: the player, highlights and share links ---
+  /** The highlights already on the open note. */
+  highlights: Row[];
+  /** Make saving a highlight fail, with the database's own word for it. */
+  highlightError?: string;
+  /** The share links already made for the open note. */
+  shareLinks: Row[];
+  /** Whether this account allows link sharing at all, and whether this person is the owner. */
+  sharingAllowed: boolean;
+  sharingIsOwner: boolean;
+  /** Make making a link fail, with the database's own word for it, e.g. 'sharing_off'. */
+  shareError?: string;
+  /**
+   * What the `share-view` function answers.
+   *
+   * Set to a refusal to test an expired or turned-off link. The default is a live link that
+   * carries the transcript, because that is the one a test usually wants to read.
+   */
+  shareView?: Record<string, unknown>;
+  /**
+   * Whether the private bucket will sign a playing address for the recording.
+   *
+   * False stands in for a note whose file is not there, which is what the player's "Gyan could
+   * not play this recording" is for.
+   */
+  canSignAudio: boolean;
+  /** How long the stand-in recording is, in seconds. The player reads it from the file itself. */
+  audioSeconds: number;
   /** The person's preferred language, as the profiles table would hand it back. */
   preferredLanguage: string;
   /**
@@ -332,6 +379,9 @@ export const noteRow = (over: Row = {}): Row => ({
   spoken_language: 'en',
   duration_seconds: 184,
   file_path: `${ACCOUNT_ID}/${NOTE_ID}/call.mp3`,
+  // Read by the note page since prompt 21, for anything that asks about the ACCOUNT rather than
+  // the note -- the names this workspace has given speakers before, for one.
+  account_id: ACCOUNT_ID,
   ...over,
 });
 
@@ -346,6 +396,7 @@ export const textNoteRow = (over: Row = {}): Row => ({
   spoken_language: null,
   duration_seconds: null,
   file_path: `${ACCOUNT_ID}/${TEXT_NOTE_ID}/notes.txt`,
+  account_id: ACCOUNT_ID,
   ...over,
 });
 
@@ -408,14 +459,165 @@ export const MEANING_HITS: Row[] = [
   },
 ];
 
+/**
+ * The six built-in templates, as the database really holds them. The keys and the headings are
+ * copied from 20261218100000_meeting_templates.sql on purpose: a fake whose headings disagreed
+ * with the real rows would let a screen pass a test and then draw the wrong words.
+ */
+export const TEMPLATE_GENERAL = '77777777-7777-4777-8777-777777777771';
+export const TEMPLATE_SALES = '77777777-7777-4777-8777-777777777772';
+export const TEMPLATE_CUSTOM = '77777777-7777-4777-8777-777777777779';
+
+export const TEMPLATES: Row[] = [
+  {
+    id: TEMPLATE_GENERAL,
+    key: 'general',
+    name: 'General meeting',
+    description: 'The everyday write-up. Use this when nothing else fits.',
+    sections: [
+      { key: 'key_points', heading: 'Key points', guidance: 'The things somebody who missed this would need to know.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Only what was actually settled.' },
+      { key: 'open_questions', heading: 'Open questions', guidance: 'Anything left hanging.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 10,
+  },
+  {
+    id: TEMPLATE_SALES,
+    key: 'sales_call',
+    name: 'Sales call',
+    description: 'A call with a customer or a prospect.',
+    sections: [
+      { key: 'what_they_want', heading: 'What the customer wants', guidance: 'Their problem, in their words.' },
+      { key: 'objections', heading: 'Objections and concerns', guidance: 'Every worry raised.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Anything agreed.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'Who does what, by when.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 20,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777773',
+    key: 'interview',
+    name: 'Interview',
+    description: 'A job interview.',
+    sections: [
+      { key: 'what_was_asked', heading: 'What was asked', guidance: 'The questions put to the candidate.' },
+      { key: 'how_they_answered', heading: 'How they answered', guidance: 'The substance of each answer.' },
+      { key: 'strengths', heading: 'Strengths', guidance: 'Only what the answers show.' },
+      { key: 'concerns', heading: 'Concerns', guidance: 'Gaps and hesitations.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'What was promised.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 30,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777774',
+    key: 'standup',
+    name: 'Daily standup',
+    description: 'A short team check-in.',
+    sections: [
+      { key: 'done', heading: 'What was finished', guidance: 'Named by the person who finished it.' },
+      { key: 'doing', heading: 'What is being worked on', guidance: 'Named by the person doing it.' },
+      { key: 'blockers', heading: 'What is in the way', guidance: 'Anything blocking anybody.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 40,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777775',
+    key: 'one_on_one',
+    name: 'One-on-one',
+    description: 'A private catch-up between two people.',
+    sections: [
+      { key: 'how_things_are', heading: 'How things are going', guidance: 'Workload and progress.' },
+      { key: 'concerns', heading: 'Worries and blockers', guidance: 'Anything raised as a problem.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Anything agreed between them.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'Before the next one.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 50,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777776',
+    key: 'kickoff',
+    name: 'Project kickoff',
+    description: 'The first meeting about a new piece of work.',
+    sections: [
+      { key: 'goal', heading: 'What we are building', guidance: 'The outcome.' },
+      { key: 'scope', heading: 'In and out of scope', guidance: 'What was ruled out as well.' },
+      { key: 'decisions', heading: 'Decisions', guidance: 'Anything settled.' },
+      { key: 'risks', heading: 'Risks', guidance: 'Anything that could go wrong.' },
+      { key: 'next_steps', heading: 'Next steps', guidance: 'Who owns what.' },
+    ],
+    is_built_in: true,
+    is_active: true,
+    sort_order: 60,
+  },
+];
+
+/** The general-template summary. Its sections carry the three keys the old columns use. */
 export const SUMMARY: Row = {
   language: 'en',
+  template_id: TEMPLATE_GENERAL,
+  summary_templates: { name: 'General meeting' },
+  sections: [
+    {
+      key: 'key_points',
+      heading: 'Key points',
+      items: ['Sign up is slow on phones', 'Two people tested it this week', 'The design itself was not changed'],
+    },
+    { key: 'decisions', heading: 'Decisions', items: ['Ship the sign up screen on Friday', 'Keep the old screen until then'] },
+    { key: 'open_questions', heading: 'Open questions', items: ['Who writes the release note?'] },
+  ],
   overview:
     'The team looked at the new sign up screen. It is still slow on phones, so one more round of testing was agreed before it goes out.',
   key_points: ['Sign up is slow on phones', 'Two people tested it this week', 'The design itself was not changed'],
   decisions: ['Ship the sign up screen on Friday', 'Keep the old screen until then'],
   open_questions: ['Who writes the release note?'],
 };
+
+/**
+ * THE SAME NOTE, WRITTEN UP AS A SALES CALL. Different headings and different words, which is
+ * the one thing "a sales call gives a different summary from the general template" means.
+ */
+export const SUMMARY_SALES: Row = {
+  language: 'en',
+  template_id: TEMPLATE_SALES,
+  summary_templates: { name: 'Sales call' },
+  sections: [
+    {
+      key: 'what_they_want',
+      heading: 'What the customer wants',
+      items: ['Sign up that works on an old phone', 'A way to invite their own team'],
+    },
+    {
+      key: 'objections',
+      heading: 'Objections and concerns',
+      items: ['It is too slow on a phone right now', 'They were not sure who signs off the budget'],
+    },
+    { key: 'decisions', heading: 'Decisions', items: ['Ship the sign up screen on Friday'] },
+    { key: 'next_steps', heading: 'Next steps', items: ['Priya sends the test plan before Friday'] },
+  ],
+  overview:
+    'The customer wants sign up to work on an older phone and asked how they would invite their own team. Speed on a phone was the main objection.',
+  // Only the section carrying the `decisions` key fills an old column. The others have none,
+  // which is exactly what finish_summary does.
+  key_points: [],
+  decisions: ['Ship the sign up screen on Friday'],
+  open_questions: [],
+};
+
+/** The names somebody has given the speakers on the note. Empty unless a test sets them. */
+export const SPEAKER_NAMES: Row[] = [];
+
+/** One draft per note per person, so it has an id of its own. */
+export const FOLLOW_UP_DRAFT_ID = '88888888-8888-4888-8888-888888888881';
 
 export const ACTION_ITEMS: Row[] = [
   { id: 'a1', text: 'Send the test plan', owner_name: 'Priya', due_text: 'Friday', start_ms: 65000, done: false },
@@ -435,6 +637,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['El registro es lento en los teléfonos', 'Dos personas lo probaron esta semana', 'El diseño no cambió'],
     decisions: ['Publicar la pantalla de registro el viernes', 'Mantener la pantalla antigua hasta entonces'],
     open_questions: ['¿Quién escribe la nota de lanzamiento?'],
+    headings: ['Puntos clave', 'Decisiones', 'Preguntas abiertas'],
+    sections: [['El registro es lento en los teléfonos', 'Dos personas lo probaron esta semana', 'El diseño no cambió'], ['Publicar la pantalla de registro el viernes', 'Mantener la pantalla antigua hasta entonces'], ['¿Quién escribe la nota de lanzamiento?']],
     action_items: [
       { text: 'Enviar el plan de pruebas', due: 'viernes' },
       { text: 'Probar el registro en un teléfono antiguo', due: null },
@@ -447,6 +651,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ["L'inscription est lente sur les téléphones", "Deux personnes l'ont testée cette semaine", "Le design n'a pas changé"],
     decisions: ["Publier l'écran d'inscription vendredi", "Garder l'ancien écran jusque-là"],
     open_questions: ['Qui rédige la note de version ?'],
+    headings: ['Points clés', 'Décisions', 'Questions ouvertes'],
+    sections: [["L'inscription est lente sur les téléphones", "Deux personnes l'ont testée cette semaine", "Le design n'a pas changé"], ["Publier l'écran d'inscription vendredi", "Garder l'ancien écran jusque-là"], ['Qui rédige la note de version ?']],
     action_items: [
       { text: 'Envoyer le plan de test', due: 'vendredi' },
       { text: "Tester l'inscription sur un vieux téléphone", due: null },
@@ -459,6 +665,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['फ़ोन पर साइन अप धीमा है', 'इस हफ़्ते दो लोगों ने इसे जाँचा', 'डिज़ाइन में कोई बदलाव नहीं हुआ'],
     decisions: ['साइन अप स्क्रीन शुक्रवार को जारी करें', 'तब तक पुरानी स्क्रीन रखें'],
     open_questions: ['रिलीज़ नोट कौन लिखेगा?'],
+    headings: ['मुख्य बातें', 'निर्णय', 'खुले प्रश्न'],
+    sections: [['फ़ोन पर साइन अप धीमा है', 'इस हफ़्ते दो लोगों ने इसे जाँचा', 'डिज़ाइन में कोई बदलाव नहीं हुआ'], ['साइन अप स्क्रीन शुक्रवार को जारी करें', 'तब तक पुरानी स्क्रीन रखें'], ['रिलीज़ नोट कौन लिखेगा?']],
     action_items: [
       { text: 'जाँच की योजना भेजें', due: 'शुक्रवार' },
       { text: 'पुराने फ़ोन पर साइन अप जाँचें', due: null },
@@ -471,6 +679,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['التسجيل بطيء على الهواتف', 'اختبرها شخصان هذا الأسبوع', 'لم يتغير التصميم نفسه'],
     decisions: ['نشر شاشة التسجيل يوم الجمعة', 'الإبقاء على الشاشة القديمة حتى ذلك الحين'],
     open_questions: ['من يكتب ملاحظة الإصدار؟'],
+    headings: ['النقاط الرئيسية', 'القرارات', 'الأسئلة المفتوحة'],
+    sections: [['التسجيل بطيء على الهواتف', 'اختبرها شخصان هذا الأسبوع', 'لم يتغير التصميم نفسه'], ['نشر شاشة التسجيل يوم الجمعة', 'الإبقاء على الشاشة القديمة حتى ذلك الحين'], ['من يكتب ملاحظة الإصدار؟']],
     action_items: [
       { text: 'إرسال خطة الاختبار', due: 'الجمعة' },
       { text: 'اختبار التسجيل على هاتف قديم', due: null },
@@ -483,6 +693,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['スマートフォンでのサインアップが遅い', '今週2人がテストした', 'デザイン自体は変更していない'],
     decisions: ['金曜日にサインアップ画面を公開する', 'それまでは古い画面を残す'],
     open_questions: ['リリースノートは誰が書きますか?'],
+    headings: ['要点', '決定事項', '未解決の質問'],
+    sections: [['スマートフォンでのサインアップが遅い', '今週2人がテストした', 'デザイン自体は変更していない'], ['金曜日にサインアップ画面を公開する', 'それまでは古い画面を残す'], ['リリースノートは誰が書きますか?']],
     action_items: [
       { text: 'テスト計画を送る', due: '金曜日' },
       { text: '古いスマートフォンでサインアップを確認する', due: null },
@@ -530,9 +742,18 @@ export const TRANSCRIPT_TRANSLATIONS: Record<string, Row> = {
 };
 
 /** Both kinds together, keyed the way the fake server looks them up. */
+/** A follow-up email draft, translated. Made-up Spanish, not real. */
+export const FOLLOW_UP_TRANSLATIONS: Record<string, Row> = {
+  es: {
+    subject: 'Pantalla de registro: dónde quedamos',
+    body: 'Hola a todos,\n\nGracias por la llamada. Esto es lo que acordamos.',
+  },
+};
+
 export const ALL_TRANSLATIONS: Record<string, unknown> = {
   ...Object.fromEntries(Object.entries(SUMMARY_TRANSLATIONS).map(([code, row]) => [`summary:${code}`, row])),
   ...Object.fromEntries(Object.entries(TRANSCRIPT_TRANSLATIONS).map(([code, row]) => [`transcript:${code}`, row])),
+  ...Object.fromEntries(Object.entries(FOLLOW_UP_TRANSLATIONS).map(([code, row]) => [`follow_up:${code}`, row])),
 };
 
 /** The passage numbers point at the SEGMENTS above: [3] is the third line, at 1:05. */
@@ -781,11 +1002,74 @@ function whyFor(m: FakeMeeting, calendar: FakeCalendar): string {
   return 'your auto-join rule covers it';
 }
 
+/**
+ * A made-up share code of the shape `create_share_link` really makes: 64 hex characters.
+ *
+ * CALLED A CODE AND NOT A TOKEN ON PURPOSE. `scripts/scan-secrets.js` reads any name ending in
+ * TOKEN with a long random-looking value as a key about to be committed, and it stopped this
+ * very commit. The founder chose renaming over switching the scanner off for this file
+ * (2026-12-16): the check stays exactly as strict everywhere, and "code" is what this is --
+ * the code in a share link's address.
+ */
+export const SHARE_CODE = 'ab12cd34'.repeat(8);
+export const SHARE_LINK_ID = '77777777-0000-4000-8000-00000000s101'.replace('s1', 'a1');
+
+/**
+ * A REAL, PLAYABLE RECORDING, built here rather than kept as a file in the repo.
+ *
+ * The player has to load something a browser will really decode, or every test of it proves
+ * only that a button can be pressed. Silence at 4 kHz, 8-bit, mono: Chromium decodes it, it
+ * reports a true duration, and two minutes of it is under half a megabyte, built in a
+ * millisecond and never committed.
+ */
+export function silentWav(seconds: number): Buffer {
+  const rate = 4000;
+  const samples = rate * seconds;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + samples, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // the size of this block
+  header.writeUInt16LE(1, 20); // plain PCM
+  header.writeUInt16LE(1, 22); // one channel
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate, 28); // bytes a second
+  header.writeUInt16LE(1, 32); // bytes per sample
+  header.writeUInt16LE(8, 34); // bits per sample
+  header.write('data', 36);
+  header.writeUInt32LE(samples, 40);
+  // 128 is the middle of an 8-bit sample, which is silence rather than a click.
+  return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+}
+
 export const DEFAULTS: FakeData = {
   notes: [noteRow()],
   segments: SEGMENTS,
   summary: SUMMARY,
   actionItems: ACTION_ITEMS,
+  templates: TEMPLATES,
+  speakerNames: SPEAKER_NAMES,
+  defaultTemplateId: null,
+  calendarAttendees: [],
+  followUpDraft: null,
+  followUpReply: {
+    subject: 'Sign up screen: where we got to',
+    body:
+      'Hi all,\n\nThanks for the call. Here is what we agreed.\n\n' +
+      '- We are shipping the sign up screen on Friday.\n' +
+      '- The old screen stays available until then.\n\n' +
+      'To do:\n- Priya: send the test plan (Friday)\n- Check sign up on an old phone\n\n' +
+      'Tell me if I have any of that wrong.',
+  },
+  templateSections: {
+    name: 'Client check-in',
+    sections: [
+      { key: 's1', heading: 'What the client asked for', guidance: 'In their own words.' },
+      { key: 's2', heading: 'What we promised', guidance: 'Only what was actually said.' },
+      { key: 's3', heading: 'Could not answer', guidance: 'Anything we had to take away.' },
+    ],
+  },
   mindMap: null,
   meaningHits: MEANING_HITS,
   usage: { used: 2, limit: 5 },
@@ -794,6 +1078,12 @@ export const DEFAULTS: FakeData = {
   askMessages: [],
   askAnswers: [{ ok: true, answer: ASK_ANSWER, sources: ASK_SOURCES, remaining: 18 }],
   textWords: TEXT_NOTE_WORDS,
+  highlights: [],
+  shareLinks: [],
+  sharingAllowed: true,
+  sharingIsOwner: true,
+  canSignAudio: true,
+  audioSeconds: 120,
   preferredLanguage: 'en',
   savedTranslations: {},
   translations: ALL_TRANSLATIONS,
@@ -918,6 +1208,8 @@ export type Recorder = {
    * to-do saves nothing but the tick should not have to step over them to find out.
    */
   searches: { name: string; body: unknown }[];
+  /** Every playing address the app asked the private bucket to sign (prompt 20). */
+  signedLinks: string[];
 };
 
 const session = () => ({
@@ -948,7 +1240,25 @@ const json = (route: Route, body: unknown, status = 200) =>
  * Returns a recorder, so a script can check what the app asked the server to do.
  */
 export async function installFakes(page: Page, overrides: Partial<FakeData> = {}): Promise<Recorder> {
-  const data: FakeData = { ...DEFAULTS, ...overrides };
+  /**
+   * EVERY LIST THE FAKE SERVER CHANGES GETS A COPY OF ITS OWN.
+   *
+   * `{ ...DEFAULTS }` copies the fields, not the arrays inside them -- so a handler that pushes
+   * a row onto `data.highlights` was pushing it onto the module-level DEFAULTS array, and the
+   * next script in the file started with the last one's leftovers. The highlight scripts found
+   * it the hard way: starring a line turned the star OFF, because the fakes said it was already
+   * on. `docs/security/audit-1.md` records the same shape of bug from 2026-11-21 ("a test
+   * fixture leaked settings between browser scripts"), which is why this is a named step with a
+   * reason rather than a spread.
+   */
+  const data: FakeData = {
+    ...DEFAULTS,
+    highlights: [...(overrides?.highlights ?? DEFAULTS.highlights)],
+    shareLinks: [...(overrides?.shareLinks ?? DEFAULTS.shareLinks)],
+    ...overrides,
+  };
+  data.highlights = [...data.highlights];
+  data.shareLinks = [...data.shareLinks];
   const recorder: Recorder = {
     functionCalls: [],
     updates: [],
@@ -956,6 +1266,7 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     storageRemovals: [],
     searches: [],
     resetCodesAsked: [],
+    signedLinks: [],
   };
 
   // Login, logout and "who am I". No real account is used.
@@ -1103,6 +1414,134 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     // fake storage route above, so this stands in for the joining and the note is simply queued.
     // SEARCHING BY MEANING. No OpenAI is ever called: the real function never runs here. The
     // app sends its words and its filters and gets passages back, exactly as it would.
+    // OPENING A SHARE LINK (prompt 20). The only function in Gyan answered without a login, so
+    // this is also the only one these scripts call with the session cleared.
+    if (name === 'share-view') {
+      const asked = body as { token?: string } | undefined;
+      if (data.shareView) return json(route, data.shareView, 200);
+      if (asked?.token !== SHARE_CODE) {
+        return json(
+          route,
+          {
+            ok: false,
+            reason: 'not_found',
+            message: 'This link does not work. Check it was copied in full, or ask whoever sent it for a new one.',
+          },
+          200,
+        );
+      }
+      const link = data.shareLinks[0];
+      const withTranscript = link ? !!link.include_transcript : true;
+      return json(
+        route,
+        {
+          ok: true,
+          include_transcript: withTranscript,
+          note: {
+            title: data.notes[0]?.title ?? 'Shared note',
+            created_at: data.notes[0]?.created_at ?? new Date().toISOString(),
+            spoken_language: 'en',
+            duration_seconds: 600,
+          },
+          summary: data.summary
+            ? {
+                language: data.summary.language,
+                overview: data.summary.overview,
+                key_points: data.summary.key_points,
+                decisions: data.summary.decisions,
+                open_questions: data.summary.open_questions,
+                sections: data.summary.sections ?? null,
+                template_name: (data.summary.summary_templates as { name?: string } | undefined)?.name ?? null,
+              }
+            : null,
+          // The names the owner typed, so the page does not say "Priya" in the summary and
+          // "Speaker 1" three lines below it.
+          speakers: Object.fromEntries(
+            (data.speakerNames as { speaker_label: string; name: string }[]).map((one) => [
+              one.speaker_label,
+              one.name,
+            ]),
+          ),
+          action_items: data.actionItems.map((a) => ({
+            text: a.text,
+            owner_name: a.owner_name ?? null,
+            due_text: a.due_text ?? null,
+            done: !!a.done,
+          })),
+          highlights: data.highlights.map((h) => ({ quote: h.quote, note: h.note ?? null, start_ms: h.start_ms })),
+          // Null, not an empty list: a hidden transcript was never read at all.
+          transcript: withTranscript
+            ? data.segments.map((seg) => ({
+                speaker_label: seg.speaker_label,
+                start_ms: seg.start_ms,
+                text: seg.text,
+              }))
+            : null,
+        },
+        200,
+      );
+    }
+
+    // --- the follow-up email (prompt 21) ---
+    //
+    // THREE MODES, AND ONLY ONE OF THEM SENDS. Every call is recorded with its mode, which is
+    // what lets a script press everything except Send and then assert that nothing left.
+    if (name === 'follow-up') {
+      const asked = (body ?? {}) as {
+        mode?: string;
+        tone?: string;
+        recipient_user_ids?: string[];
+        subject?: string;
+        body?: string;
+      };
+      if (status !== 202) return json(route, { ok: false, message: 'problem' }, status);
+      if (data.followUpProblem) return json(route, { ok: false, message: data.followUpProblem }, 400);
+
+      if (asked.mode === 'people') {
+        return json(route, { ok: true, recipients: data.recapPeople }, 200);
+      }
+      if (asked.mode === 'draft') {
+        // The real function saves the row and hands its id back, because a draft is one PER
+        // PERSON and a translation of one is saved against the draft rather than the note.
+        data.followUpDraft = {
+          id: FOLLOW_UP_DRAFT_ID,
+          subject: data.followUpReply.subject,
+          body: data.followUpReply.body,
+          tone: asked.tone ?? 'friendly',
+          language: 'en',
+          edited_at: null,
+        };
+        return json(
+          route,
+          {
+            ok: true,
+            id: FOLLOW_UP_DRAFT_ID,
+            subject: data.followUpReply.subject,
+            body: data.followUpReply.body,
+            language: 'en',
+            tone: asked.tone,
+          },
+          200,
+        );
+      }
+      if (asked.mode === 'send') {
+        const ids = asked.recipient_user_ids ?? [];
+        const people = (data.recapPeople as { user_id: string; email: string; name: string }[]).filter((one) =>
+          ids.includes(one.user_id),
+        );
+        const outcomes = people.map((one) => ({ email: one.email, name: one.name, ok: true }));
+        return json(route, { ok: true, outcomes, sent: outcomes.length, failed: 0 }, 200);
+      }
+      return json(route, { ok: false, message: 'bad_request' }, 400);
+    }
+
+    // --- turning a description into template sections (prompt 21) ---
+    if (name === 'summary-template') {
+      if (status !== 202) return json(route, { ok: false, message: 'problem' }, status);
+      if (data.templateProblem) return json(route, { ok: false, message: data.templateProblem }, 400);
+      return json(route, { ok: true, name: data.templateSections.name, sections: data.templateSections.sections }, 200);
+    }
+
     if (name === 'embed') {
       const asked = body as { query?: string; limit?: number; offset?: number } | undefined;
       recorder.searches.push({ name: 'embed', body });
@@ -1181,6 +1620,13 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       // A forced refusal applies only to the actions that CHANGE something. Reading the list has
       // its own switch (`calendarReadFails`), because a test that wants a refusal on turning a
       // meeting on still needs the list to draw first -- there has to be a switch to press.
+      // Who was invited to one meeting that has already happened (prompt 21). An EMPTY LIST is
+      // the ordinary answer -- the note may not have come from a calendar at all -- so the
+      // default here is empty and a test that wants names sets them.
+      if (asked?.action === 'attendees') {
+        return json(route, { ok: true, names: data.calendarAttendees }, 200);
+      }
+
       const changes = ['start', 'choose', 'rules', 'disconnect'];
       if (data.calendarProblem && changes.includes(asked?.action ?? '')) {
         return json(
@@ -1424,8 +1870,35 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
   await page.route('**/storage/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    // Reading a pasted-text note's words back out of the bucket.
+
+    // SIGNING A PLAYING ADDRESS for a note's recording (prompt 20). supabase-js posts to
+    // /object/sign/<bucket>/<path> and reads `signedURL` back, which it then hangs off the
+    // project's own address -- so the address it ends up with is routed by this same handler.
+    if (request.method() === 'POST' && path.includes('/object/sign/')) {
+      recorder.signedLinks.push(path);
+      if (!data.canSignAudio) {
+        return route.fulfill({
+          status: 404,
+          contentType: 'application/json',
+          body: '{"error":"Object not found"}',
+        });
+      }
+      const after = path.slice(path.indexOf('/object/sign/') + '/object/sign/'.length);
+      return json(route, { signedURL: `/object/sign/${after}?token=fake-playing-token` });
+    }
+
     if (request.method() === 'GET') {
+      // The recording itself. A real WAV, so the player really loads it, really knows how long
+      // it is and really plays -- see silentWav.
+      if (/\.(mp3|m4a|wav|webm|mp4|mov)(\?|$)/.test(path) || path.includes('/object/sign/')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'audio/wav',
+          headers: { 'Accept-Ranges': 'bytes' },
+          body: silentWav(data.audioSeconds),
+        });
+      }
+      // Reading a pasted-text note's words back out of the bucket.
       return route.fulfill({ status: 200, contentType: 'text/plain', body: data.textWords });
     }
     // Deleting a note's recording. supabase-js sends the paths as "prefixes".
@@ -1504,6 +1977,176 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         body = request.postDataJSON();
       } catch {
         body = undefined;
+      }
+
+      // --- highlights and share links (prompt 20) ---
+      // --- prompt 21: templates, speaker names, follow-up drafts ---
+      if (fn === 'choose_note_template') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_template_id: string | null };
+        // The real function writes meetings.template_id, and the summary is written again
+        // separately -- so the fake summary changes only when startSummary follows, which is
+        // what the screen really does.
+        if (asked.p_template_id === TEMPLATE_SALES) data.summary = SUMMARY_SALES;
+        else if (asked.p_template_id === TEMPLATE_GENERAL) data.summary = SUMMARY;
+        return json(route, null, 204);
+      }
+
+      if (fn === 'save_speaker_name') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.speakerProblem) return json(route, { message: data.speakerProblem, code: 'P0001' }, 400);
+        const asked = body as { p_speaker_label: string; p_name: string };
+        // ONE NAME PER LABEL, like the real unique index: naming the same speaker twice changes
+        // that row rather than piling up a second one.
+        data.speakerNames = [
+          ...data.speakerNames.filter((one) => one.speaker_label !== asked.p_speaker_label),
+          { speaker_label: asked.p_speaker_label, name: asked.p_name },
+        ];
+        return json(route, 'fake-speaker-1', 200);
+      }
+
+      if (fn === 'clear_speaker_name') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_speaker_label: string };
+        data.speakerNames = data.speakerNames.filter((one) => one.speaker_label !== asked.p_speaker_label);
+        return json(route, null, 204);
+      }
+
+      if (fn === 'speaker_name_suggestions') {
+        return json(
+          route,
+          data.speakerNames.map((one) => ({ name: one.name, times_used: 1 })),
+          200,
+        );
+      }
+
+      if (fn === 'create_summary_template') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.templateProblem) return json(route, { message: data.templateProblem, code: 'P0001' }, 400);
+        const asked = body as { p_name: string; p_description: string | null; p_sections: Row[] };
+        data.templates = [
+          ...data.templates,
+          {
+            id: TEMPLATE_CUSTOM,
+            key: null,
+            name: asked.p_name,
+            description: asked.p_description,
+            sections: asked.p_sections,
+            is_built_in: false,
+            is_active: true,
+            account_id: ACCOUNT_ID,
+            sort_order: 100,
+          },
+        ];
+        return json(route, TEMPLATE_CUSTOM, 200);
+      }
+
+      if (fn === 'update_summary_template' || fn === 'set_summary_template_active') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (fn === 'set_summary_template_active') {
+          const asked = body as { p_template_id: string; p_active: boolean };
+          data.templates = data.templates.map((one) =>
+            one.id === asked.p_template_id ? { ...one, is_active: asked.p_active } : one,
+          );
+        }
+        return json(route, null, 204);
+      }
+
+      if (fn === 'save_follow_up_draft') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_subject: string; p_body: string };
+        data.followUpDraft = {
+          id: (data.followUpDraft?.id as string) ?? FOLLOW_UP_DRAFT_ID,
+          subject: asked.p_subject,
+          body: asked.p_body,
+          tone: (data.followUpDraft?.tone as string) ?? 'friendly',
+          language: 'en',
+          // The real function sets edited_at, which is what tells the screen these are the
+          // person's words rather than Claude's.
+          edited_at: new Date().toISOString(),
+        };
+        return json(route, null, 204);
+      }
+
+      if (fn === 'save_highlight') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.highlightError) {
+          return json(route, { message: data.highlightError, code: 'P0001' }, 400);
+        }
+        const asked = body as { p_segment_id: string; p_quote: string; p_note?: string | null };
+        // The real function holds ONE highlight per line per person, so saving the same line
+        // again changes that row rather than making a second one. A fake that piled them up
+        // would make the star look like it worked when the database had refused.
+        const already = data.highlights.findIndex((h) => h.segment_id === asked.p_segment_id);
+        const row = {
+          id: already >= 0 ? data.highlights[already].id : `h-${data.highlights.length + 1}`,
+          segment_id: asked.p_segment_id,
+          // The real one takes the moment from the LINE, never from the request.
+          start_ms: data.segments.find((seg) => seg.id === asked.p_segment_id)?.start_ms ?? 0,
+          quote: asked.p_quote,
+          note: asked.p_note ?? (already >= 0 ? data.highlights[already].note : null),
+          created_by: FAKE_USER.id,
+          created_at: new Date().toISOString(),
+        };
+        if (already >= 0) data.highlights[already] = row;
+        else data.highlights.push(row);
+        return json(route, row.id);
+      }
+
+      if (fn === 'set_highlight_note') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_id: string; p_note: string };
+        const at = data.highlights.findIndex((h) => h.id === asked.p_id);
+        if (at >= 0) data.highlights[at] = { ...data.highlights[at], note: asked.p_note || null };
+        return json(route, null);
+      }
+
+      if (fn === 'delete_highlight') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_id: string };
+        data.highlights = data.highlights.filter((h) => h.id !== asked.p_id);
+        return json(route, null);
+      }
+
+      if (fn === 'get_sharing_settings') {
+        return json(route, [
+          { account_id: ACCOUNT_ID, is_owner: data.sharingIsOwner, sharing_allowed: data.sharingAllowed },
+        ]);
+      }
+
+      if (fn === 'save_sharing_settings') {
+        recorder.functionCalls.push({ name: fn, body });
+        data.sharingAllowed = !!(body as { p_allowed: boolean }).p_allowed;
+        return json(route, data.sharingAllowed);
+      }
+
+      if (fn === 'create_share_link') {
+        recorder.functionCalls.push({ name: fn, body });
+        if (data.shareError) {
+          return json(route, { message: data.shareError, code: 'P0001' }, 400);
+        }
+        const asked = body as { p_include_transcript: boolean; p_expires_at: string };
+        const row = {
+          id: `share-${data.shareLinks.length + 1}`,
+          token: SHARE_CODE,
+          include_transcript: !!asked.p_include_transcript,
+          expires_at: asked.p_expires_at,
+          revoked_at: null,
+          view_count: 0,
+          last_viewed_at: null,
+          created_at: new Date().toISOString(),
+        };
+        data.shareLinks = [row, ...data.shareLinks];
+        return json(route, [row]);
+      }
+
+      if (fn === 'revoke_share_link') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = body as { p_id: string };
+        data.shareLinks = data.shareLinks.map((l) =>
+          l.id === asked.p_id ? { ...l, revoked_at: new Date().toISOString() } : l,
+        );
+        return json(route, null);
       }
 
       // --- recording a meeting from the browser (prompt 14.6) ---
@@ -1797,10 +2440,32 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
             },
           ];
         }
+        // Both of these are read by the app as plain rows under the database's own rules, so
+        // they belong here with the other tables rather than among the function calls.
+        case 'highlights':
+          return data.highlights;
+        case 'share_links':
+          return data.shareLinks;
         case 'transcript_segments':
           return data.segments;
         case 'summaries':
           return data.summary ? [data.summary] : [];
+        // --- prompt 21 ---
+        case 'summary_templates': {
+          // The real read is filtered by is_active, and by account_id on the owner screen, so
+          // both filters are honoured here: a fake that ignored them would let a screen pass
+          // while asking the database for the wrong thing.
+          const activeOnly = (url.searchParams.get('is_active') ?? '') === 'eq.true';
+          const wantedAccount = (url.searchParams.get('account_id') ?? '').replace('eq.', '');
+          let rows = data.templates;
+          if (activeOnly) rows = rows.filter((one) => one.is_active !== false);
+          if (wantedAccount !== '') rows = rows.filter((one) => one.account_id === wantedAccount);
+          return rows;
+        }
+        case 'note_speakers':
+          return data.speakerNames;
+        case 'follow_up_drafts':
+          return data.followUpDraft ? [data.followUpDraft] : [];
         case 'mind_maps': {
           const saved =
             data.mindMap ??
@@ -1840,7 +2505,13 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
             ? data.switchablePlans
             : [{ name: 'Free', meetings_per_month: data.usage.limit }];
         case 'profiles':
-          return [{ preferred_language: data.preferredLanguage, display_name: data.displayName }];
+          return [
+            {
+              preferred_language: data.preferredLanguage,
+              display_name: data.displayName,
+              default_template_id: data.defaultTemplateId,
+            },
+          ];
         case 'translations': {
           // Only a translation that is ALREADY saved is handed back here. Anything else is a miss,
           // so the app has to ask the server function for it, exactly as it would for real.

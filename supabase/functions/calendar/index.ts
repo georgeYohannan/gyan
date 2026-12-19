@@ -26,6 +26,7 @@ import { BOT_MESSAGES } from '../_shared/meeting-bot/provider.ts';
 import { AUTO_JOIN_CONSENT_HASH, AUTO_JOIN_CONSENT_VERSION, PROVIDER_RETENTION_HOURS } from '../bot/settings.ts';
 import {
   connectionForUser,
+  attendeeNamesForEvent,
   listUpcoming,
   messageForCalendarCode,
   setOneMeeting,
@@ -64,6 +65,7 @@ Deno.serve(async (req) => {
     provider?: unknown;
     return_to?: unknown;
     event_id?: unknown;
+    meeting_id?: unknown;
     on?: unknown;
     rule?: unknown;
     skip_words?: unknown;
@@ -147,6 +149,55 @@ Deno.serve(async (req) => {
     retentionHours: PROVIDER_RETENTION_HOURS,
     connection,
   };
+
+  // ---------------------------------------------------------------------------
+  // Who was invited to one meeting that has already happened (prompt 21).
+  //
+  // So that naming "Speaker 1" on a note from a calendar meeting can offer the people who were
+  // actually in it. NOTHING IS STORED -- the names live for the length of this request, and the
+  // only thing ever written down is a name the person then types.
+  //
+  // It reads THIS PERSON'S OWN calendar connection and no one else's, so a note a teammate's
+  // calendar created offers nothing here. That is correct rather than a limitation: a colleague's
+  // calendar is not yours to read, and the names you have typed before are offered either way.
+  //
+  // An empty list is an ORDINARY ANSWER, not an error. The note may not have come from a
+  // calendar at all, the calendar may since have been disconnected, or the event may have aged
+  // out of the service's retention.
+  // ---------------------------------------------------------------------------
+  if (action === 'attendees') {
+    const meetingId = typeof body.meeting_id === 'string' ? body.meeting_id : '';
+    if (!UUID.test(meetingId)) return reply({ error: 'bad_request' }, 400);
+
+    // Read with THEIR login, so the row rules decide whether they may see this note at all.
+    const { data: visible } = await asUser.from('meetings').select('id, created_at').eq('id', meetingId).maybeSingle();
+    if (!visible) return reply({ error: 'not_allowed' }, 403);
+
+    const { data: bot } = await admin
+      .from('meeting_bots')
+      .select('calendar_connection_id, calendar_event_id, scheduled_start')
+      .eq('meeting_id', meetingId)
+      .maybeSingle();
+    const booking = bot as
+      | { calendar_connection_id?: string | null; calendar_event_id?: string | null; scheduled_start?: string | null }
+      | null;
+
+    // Not a calendar meeting, or not this person's calendar. Either way: nothing to offer.
+    if (!booking?.calendar_event_id || booking.calendar_connection_id !== connection.id) {
+      return reply({ ok: true, names: [] });
+    }
+
+    try {
+      const around = new Date(booking.scheduled_start ?? (visible as { created_at: string }).created_at);
+      const names = await attendeeNamesForEvent(options, booking.calendar_event_id, around);
+      return reply({ ok: true, names });
+    } catch (e) {
+      // Swallowed into an empty list on purpose. A suggestion that could not be fetched must
+      // never stop somebody typing a name themselves.
+      console.error('could not read the attendees:', e instanceof Error ? e.name : 'error');
+      return reply({ ok: true, names: [] });
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // The Upcoming meetings list.

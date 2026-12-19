@@ -231,12 +231,19 @@ export type Attempt = {
   contentType: string;
   /** True once the note row exists in the database. Retry then restarts it instead of making a new one. */
   created: boolean;
+  /**
+   * Which template to write this note up with. Applied straight after the note row exists,
+   * rather than being threaded through `create_note` -- seven different functions insert into
+   * `meetings` and none of them can gain a parameter without being dropped and recreated.
+   */
+  templateId?: string | null;
 };
 
 /** Gets a text or file ready to send. Nothing is sent yet. */
 export function prepareAttempt(
   accountId: string,
   input: { kind: 'text'; title: string; text: string } | { kind: 'file'; title: string; name: string; contentType: string; body: Blob | { uri: string } },
+  templateId: string | null = null,
 ): Attempt {
   const meetingId = newId();
   if (input.kind === 'text') {
@@ -249,6 +256,7 @@ export function prepareAttempt(
       body: new Blob([input.text], { type: 'text/plain' }),
       contentType: 'text/plain',
       created: false,
+      templateId,
     };
   }
   const isText = input.contentType.startsWith('text/');
@@ -262,6 +270,7 @@ export function prepareAttempt(
     body: input.body,
     contentType: input.contentType,
     created: false,
+    templateId,
   };
 }
 
@@ -282,6 +291,17 @@ export async function sendAttempt(attempt: Attempt, onProgress?: (fraction: numb
       });
       if (error) throw error;
       attempt.created = true;
+
+      // The template the person picked. SWALLOWED ON FAILURE on purpose: a note must never be
+      // lost because a template could not be set, and `claim_summary` falls back to the person's
+      // default and then to the general template by itself if this row stays empty.
+      if (attempt.templateId) {
+        const { error: templateError } = await supabase.rpc('choose_note_template', {
+          p_meeting_id: attempt.meetingId,
+          p_template_id: attempt.templateId,
+        });
+        if (templateError) console.warn('could not set the template on this note');
+      }
     } else {
       const { error } = await supabase.rpc('restart_note_upload', { p_meeting_id: attempt.meetingId });
       if (error && !error.message.includes('not_allowed')) throw error;

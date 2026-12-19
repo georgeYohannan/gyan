@@ -12,6 +12,8 @@ import { Pressable } from '@/components/ui/pressable';
 import { Screen } from '@/components/ui/screen';
 import { Section } from '@/components/ui/section';
 import { TextField } from '@/components/ui/text-field';
+import { TemplateRow } from '@/components/notes/template-row';
+import { chooseNoteTemplate } from '@/lib/summaries';
 import { TickBox } from '@/components/ui/tick-box';
 import { Colors, MinTouchTarget, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import {
@@ -33,10 +35,12 @@ import {
   failRecording,
   finishRecording,
   joinRecording,
+  joiningProgress,
   limitState,
   limitStopped,
   limitWarning,
   listenProblem,
+  LISTEN_GIVE_UP_MS,
   LISTEN_MS,
   MESSAGES,
   PART_SECONDS,
@@ -44,6 +48,7 @@ import {
   savedSoFar,
   startRecording,
 } from '@/lib/browser-recording';
+import { holdSignOut } from '@/hooks/use-inactivity-signout';
 import { copyText } from '@/lib/clipboard';
 import { getUsage, isLimitReached, type Usage } from '@/lib/notes';
 import { makeUploader, type UploadState, type Uploader } from '@/lib/recording-upload';
@@ -84,7 +89,39 @@ export default function RecordMeetingScreen() {
   const [usage, setUsage] = useState<Usage>();
   const [confirmed, setConfirmed] = useState(false);
   const [title, setTitle] = useState('');
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'before' });
+  /** True from the moment the browser hands over a shared tab until Gyan lets it go. */
+  const [sharing, setSharing] = useState(false);
+  const HOLDS_SIGN_OUT = sharing || stage.name === 'recording' || stage.name === 'finishing';
+
+  /**
+   * NOTHING SIGNS YOU OUT WHILE A SHARE IS LIVE.
+   *
+   * The founder reported this on 2026-12-17: they started a recording, went to work in another
+   * tab -- which is exactly what this screen is for, because nothing joins the call and there is
+   * nothing here to watch -- and Gyan's automatic sign-out threw them out from under it.
+   *
+   * It covers SENDING as well as recording. Finishing an hour-long meeting on a slow connection
+   * can take longer than the whole timeout, and being signed out half way through would lose the
+   * part that had not gone up yet.
+   *
+   * IT NOW STARTS AT THE SHARE AND NOT AT THE RECORDING, which is the half that was missing and
+   * the half that bit the founder again on 2026-12-19. They shared a tab, Gyan could not hear the
+   * meeting yet, and the screen sat on "Not recording yet" -- a stage that held nothing. Chrome's
+   * sharing bar was up, so it looked for all the world like a recording in progress, and fifteen
+   * minutes later they were signed out with no note to show for it. The honest test is not "is
+   * Gyan recording" but "has this person handed Gyan a tab and walked away", and that begins the
+   * instant the browser's picker closes.
+   *
+   * It cannot be held open for ever by a forgotten tab: `check` below gives up after
+   * `LISTEN_GIVE_UP_MS` of silence and stops sharing, which lets this go.
+   */
+  useEffect(() => {
+    if (!HOLDS_SIGN_OUT) return;
+    return holdSignOut();
+  }, [HOLDS_SIGN_OUT]);
+
   const [levels, setLevels] = useState({ mic: 0, tab: 0 });
   const [heard, setHeard] = useState({ mic: false, tab: false });
   const [elapsed, setElapsed] = useState(0);
@@ -109,7 +146,23 @@ export default function RecordMeetingScreen() {
    * note would be unharmed and the person would be told it had failed.
    */
   const wrappingUp = useRef(false);
+  /** True while `check` is in its listening loop, so two of them cannot race. */
+  const listening = useRef(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  /**
+   * Hands the shared tab back to the browser and says so.
+   *
+   * One function for it because the share is let go in five different places -- the picker being
+   * cancelled, listening giving up, Stop sharing, wrapping up, leaving the screen -- and the flag
+   * that keeps the sign-out at bay has to come down in every one of them. Missing a single one
+   * would leave a session held open by a share that no longer exists.
+   */
+  const letGoOfShare = useCallback(() => {
+    capture.current?.release();
+    capture.current = undefined;
+    setSharing(false);
+  }, []);
 
   useEffect(() => {
     getUsage().then(setUsage, () => undefined);
@@ -136,6 +189,7 @@ export default function RecordMeetingScreen() {
       wrappingUp.current = true;
       setStage({ name: 'finishing', message });
       capture.current?.release();
+      setSharing(false);
       await capture.current?.stop().catch(() => undefined);
 
       // Everything still on this computer goes up before the pieces are joined. Thirty seconds is
@@ -159,7 +213,11 @@ export default function RecordMeetingScreen() {
         setStage({ name: 'failed', message: MESSAGES.joinProblem });
         return;
       }
-      const joined = await joinRecording(id);
+      // A long meeting is joined a block at a time, so this says how far it has got rather than
+      // sitting on one unchanging sentence for a minute. See `joinRecording`.
+      const joined = await joinRecording(id, (done, total) => {
+        setStage({ name: 'finishing', message: joiningProgress(done, total) });
+      });
       if (!joined.ok) {
         setStage({ name: 'failed', message: joined.message ?? MESSAGES.joinProblem });
         return;
@@ -223,6 +281,9 @@ export default function RecordMeetingScreen() {
         if (meetingId.current) void wrapUp('stopped', MESSAGES.tabStopped);
       });
       capture.current = got;
+      // The browser has handed over a tab. From here until Gyan lets it go, nothing signs this
+      // person out -- see HOLDS_SIGN_OUT above.
+      setSharing(true);
 
       // LISTEN BEFORE ANYTHING IS RECORDED OR COUNTED. A silent tab is caught here, which is the
       // difference between telling somebody now and handing them a useless note in ten minutes.
@@ -231,8 +292,7 @@ export default function RecordMeetingScreen() {
       await check();
     } catch (e) {
       setStarting(false);
-      capture.current?.release();
-      capture.current = undefined;
+      letGoOfShare();
       const code = e instanceof CaptureError ? e.code : 'failed';
       setStage({
         name: 'before',
@@ -249,25 +309,64 @@ export default function RecordMeetingScreen() {
     }
   }
 
-  /** Listens for a few seconds, and either starts recording or says what to fix. */
+  /**
+   * Keeps listening until it can hear both sides, then starts recording by itself.
+   *
+   * IT USED TO LISTEN EXACTLY ONCE, for three seconds, and then stop and wait for somebody to
+   * press a button -- while the screen underneath said, in as many words, "Gyan starts the timer
+   * once it can hear you both". That sentence was a promise the code did not keep, and it is how
+   * the founder lost a meeting on 2026-12-19: they shared the meeting's tab before the call had
+   * started making any noise, walked away to the call, and came back to a screen that had given
+   * up three seconds in and recorded nothing at all.
+   *
+   * A meeting is not silent because something is wrong. It is silent because it has not started
+   * yet, or somebody is between sentences. So the right thing is to keep listening, show what is
+   * heard while waiting, and begin the moment both sides arrive -- which is what the screen
+   * always claimed to do.
+   *
+   * IT STILL GIVES UP. After `LISTEN_GIVE_UP_MS` of genuine silence the share is handed back and
+   * the sign-out is let go, so a tab shared and forgotten cannot hold a session open all night.
+   */
   const check = useCallback(async () => {
     const got = capture.current;
     if (!got || !usage) return;
+    // One listener at a time. "Check again" during a wait would otherwise start a second loop
+    // racing the first, and two of them could both decide to start the same recording.
+    if (listening.current) return;
+    listening.current = true;
     setStage({ name: 'listening' });
     setHeard({ mic: false, tab: false });
 
     // The meters move while it listens, so somebody can see which source is quiet rather than
     // waiting three seconds for a verdict.
     const watching = setInterval(() => setLevels(got.levels()), 100);
-    const result = await listenFor(got, LISTEN_MS);
-    clearInterval(watching);
-    setHeard(result);
+    let problem: string | undefined;
+    try {
+      for (let waited = 0; waited < LISTEN_GIVE_UP_MS; waited += LISTEN_MS) {
+        const result = await listenFor(got, LISTEN_MS);
+        // Somebody pressed Stop sharing, or left the screen, while this was waiting.
+        if (capture.current !== got) return;
+        setHeard(result);
+        problem = listenProblem(result);
+        if (!problem) break;
+        // Say what is missing WHILE waiting, rather than only at the end. Somebody watching can
+        // unmute the call and see it picked up a moment later.
+        setStage({ name: 'listening', problem });
+      }
+    } finally {
+      clearInterval(watching);
+      listening.current = false;
+    }
 
-    const problem = listenProblem(result);
     if (problem) {
-      setStage({ name: 'listening', problem });
+      // Really silent, for minutes. Hand the tab back so nothing is left sharing, and let go of
+      // the sign-out with it.
+      letGoOfShare();
+      setStage({ name: 'before' });
+      setWarning(MESSAGES.gaveUpListening);
       return;
     }
+    if (capture.current !== got) return;
 
     // Both sources arrived. Only now is a note made, which is also when the monthly limit is
     // checked -- so a refusal happens before a second is recorded.
@@ -275,6 +374,9 @@ export default function RecordMeetingScreen() {
       const made = await startRecording(usage.accountId, title.trim(), got.mimeType);
       meetingId.current = made.meetingId;
       maxMinutes.current = made.maxMinutes;
+      // Swallowed on failure, like the phone recording's: a recording already running must never
+      // be stopped because a template could not be set.
+      if (templateId) void chooseNoteTemplate(made.meetingId, templateId).catch(() => undefined);
       uploader.current = makeUploader(usage.accountId, made.meetingId, (state) => {
         setUpload(state);
         // THE SERVER'S OWN VERDICT ON THE LENGTH LIMIT, which outranks the clock above.
@@ -294,11 +396,13 @@ export default function RecordMeetingScreen() {
       got.record((part, index) => uploader.current?.add(part, index));
       setStage({ name: 'recording' });
     } catch (e) {
-      got.release();
-      capture.current = undefined;
+      letGoOfShare();
       setStage({ name: 'failed', message: (e as Error).message || MESSAGES.startProblem });
     }
-  }, [title, usage, wrapUp]);
+    // `templateId` was missing here before and is a real omission, not noise: this function reads
+    // it when the recording starts, so without it a template chosen after the screen settled
+    // would have been ignored.
+  }, [letGoOfShare, templateId, title, usage, wrapUp]);
 
   async function tellTheMeeting() {
     try {
@@ -418,6 +522,7 @@ export default function RecordMeetingScreen() {
                   onChangeText={setTitle}
                   editable={!starting}
                 />
+                  <TemplateRow testID="record-meeting-template" onChange={setTemplateId} />
                 <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
                   <Button
                     testID="record-meeting-start"
@@ -469,8 +574,7 @@ export default function RecordMeetingScreen() {
                   label="Stop sharing"
                   variant="secondary"
                   onPress={() => {
-                    capture.current?.release();
-                    capture.current = undefined;
+                    letGoOfShare();
                     setStage({ name: 'before' });
                   }}
                 />

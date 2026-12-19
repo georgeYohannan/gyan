@@ -13,7 +13,14 @@ import {
   pickKey,
   underRateLimit,
 } from '../_shared/guard.ts';
-import { messageForStatus, SUMMARY_SCHEMA, SummaryError, MESSAGES } from './claude.ts';
+import {
+  messageForStatus,
+  readTemplate,
+  summarySchema,
+  SummaryError,
+  MESSAGES,
+  type Template,
+} from './claude.ts';
 import { runSummary, type Ask, type Reply } from './pipeline.ts';
 import {
   CLAUDE_EFFORT,
@@ -48,14 +55,21 @@ function toSummaryError(e: unknown): Error {
   return e instanceof Error ? e : new SummaryError(MESSAGES.unknown);
 }
 
-/** Asks Claude for the summary, in the strict shape from claude.ts. */
-function makeCaller(client: Anthropic) {
+/**
+ * Asks Claude for the summary, in the strict shape built from THIS NOTE'S TEMPLATE.
+ *
+ * The schema is bound once, after the template is known, rather than per request: the API
+ * compiles a schema the first time it sees one and then caches it, so one schema per template
+ * is six warm schemas for the six built-ins instead of a compilation on every summary.
+ */
+function makeCaller(client: Anthropic, template: Template) {
+  const schema = summarySchema(template);
   return async function call(ask: Ask): Promise<Reply> {
     const base = {
       ...requestFor(ask),
       max_tokens: CLAUDE_MAX_TOKENS,
       // effort sets how hard the model thinks; format makes it answer in our exact shape.
-      output_config: { effort: CLAUDE_EFFORT, format: { type: 'json_schema' as const, schema: SUMMARY_SCHEMA } },
+      output_config: { effort: CLAUDE_EFFORT, format: { type: 'json_schema' as const, schema } },
     };
     try {
       // With the fallback on, a rare safety decline is retried on another model inside this call.
@@ -179,7 +193,15 @@ Deno.serve(async (req) => {
   }
   const { data: claimed, error: claimError } = await admin
     .rpc('claim_summary', { p_meeting_id: meetingId, p_user_id: userId })
-    .single<{ source: string; file_path: string | null; language: string }>();
+    .single<{
+      source: string;
+      file_path: string | null;
+      language: string;
+      template_id: string | null;
+      template_name: string | null;
+      template_sections: unknown;
+      template_guidance: string | null;
+    }>();
   if (claimError || !claimed) {
     const m = claimError?.message ?? '';
     if (m.includes('wrong_status')) return reply({ error: 'already_started' }, 409);
@@ -197,6 +219,11 @@ Deno.serve(async (req) => {
 
   // 4. Do the slow work in the background, so the app does not have to wait.
   const client = new Anthropic({ apiKey: anthropicKey });
+  // Which template to write with. claim_summary has already resolved it -- the note's own, else
+  // the person's default, else the built-in general one -- and checked it belongs to this
+  // account. readTemplate flattens every heading on the way in, because a heading is somebody's
+  // typed words and it is about to sit in a system prompt.
+  const template = readTemplate(claimed);
   const work = runSummary({
     admin,
     meetingId,
@@ -210,7 +237,8 @@ Deno.serve(async (req) => {
     maxInputTokens: MAX_INPUT_TOKENS,
     usdPerMtokIn: USD_PER_MTOK_IN,
     usdPerMtokOut: USD_PER_MTOK_OUT,
-    call: makeCaller(client),
+    template,
+    call: makeCaller(client, template),
     countTokens: makeCounter(client),
     // 5. The note is now Ready, so two things follow, and NEITHER MAY STOP THE OTHER.
     //

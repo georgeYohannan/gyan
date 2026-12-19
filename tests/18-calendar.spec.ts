@@ -74,29 +74,69 @@ test('THE SWITCH OFF BLOCKS EVERYTHING, even for a calendar that is already conn
 // Connecting
 // ---------------------------------------------------------------------------
 
-test('Connect Google Calendar opens Google, and nowhere else', async ({ page }) => {
+/**
+ * Stops the sign-in actually being followed, and says where the page tried to go.
+ *
+ * The sign-in must not be followed: it would leave the test sitting on Google's real page. It
+ * is caught at the network rather than by replacing `window.open`, which is how this was done
+ * until 2026-12-17 -- and which stopped being enough the moment connecting a calendar started
+ * moving the PAGE instead of opening a second window.
+ */
+async function catchTheSignIn(page: import('@playwright/test').Page): Promise<string[]> {
+  const wentTo: string[] = [];
+  for (const host of ['https://accounts.google.com/**', 'https://login.microsoftonline.com/**']) {
+    await page.route(host, async (route) => {
+      wentTo.push(route.request().url());
+      await route.abort();
+    });
+  }
+  // And a second window, so the test can prove there was not one.
+  await page.addInitScript(() => {
+    const w = window as unknown as { open: () => null; __opened?: number };
+    w.__opened = 0;
+    w.open = () => {
+      w.__opened = (w.__opened ?? 0) + 1;
+      return null;
+    };
+  });
+  return wentTo;
+}
+
+/**
+ * THE BUG THIS TEST EXISTS FOR, reported by the founder on 2026-12-17: connecting a calendar
+ * opened a SECOND WINDOW, that window became the screen they were looking at, and the Gyan they
+ * started from sat behind it. It is the same fault Google sign-in had and that prompt 19 fixed
+ * in a different file; this one never got the fix.
+ */
+test('Connect Google Calendar moves THIS page to Google, and opens no second window', async ({ page }) => {
   const recorder = await installFakes(page, ON);
+  const wentTo = await catchTheSignIn(page);
   await signIn(page);
   await openSettingsPage(page, 'integrations');
 
-  // The sign-in is not followed. A new tab would leave the test at Google's real page.
-  await page.addInitScript(() => {
-    (window as unknown as { open: () => null }).open = () => null;
-  });
   await byId(page, 'integrations-connect-google').click();
 
   const asked = recorder.functionCalls.find((c) => c.name === 'calendar');
   expect(asked?.body).toMatchObject({ action: 'start', provider: 'google' });
+
+  // The page itself went to Google.
+  await expect.poll(() => wentTo.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(wentTo[0]).toContain('accounts.google.com');
+  // And nothing opened a second copy of Gyan behind it.
+  expect(await page.evaluate(() => (window as unknown as { __opened?: number }).__opened ?? 0)).toBe(0);
 });
 
-test('Connect Outlook asks for Microsoft', async ({ page }) => {
+test('Connect Outlook asks for Microsoft, the same way', async ({ page }) => {
   const recorder = await installFakes(page, ON);
+  const wentTo = await catchTheSignIn(page);
   await signIn(page);
   await openSettingsPage(page, 'integrations');
   await byId(page, 'integrations-connect-microsoft').click();
 
   const asked = recorder.functionCalls.find((c) => c.name === 'calendar');
   expect(asked?.body).toMatchObject({ action: 'start', provider: 'microsoft' });
+  await expect.poll(() => wentTo.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(wentTo[0]).toContain('login.microsoftonline.com');
 });
 
 test('coming back from a sign-in says what happened, and shows the connection', async ({ page }) => {
@@ -459,12 +499,18 @@ test('skip words are saved, and a broader rule honours them', async ({ page }) =
   // Saved on leaving the box, so nothing is lost by walking away.
   await byId(page, 'integrations-skip-words').blur();
 
-  const saved = recorder.functionCalls
-    .filter((c) => c.name === 'calendar')
-    .map((c) => c.body as Record<string, unknown>)
-    .filter((b) => b.action === 'rules')
-    .pop();
-  expect(saved?.skip_words).toEqual(['quarter', 'private']);
+  // WAITED FOR, NOT READ STRAIGHT AWAY. Blurring the box starts a save; reading the recorded
+  // calls on the next line is a race with it, and the last `rules` call was usually still the
+  // one from choosing the rule a moment earlier -- which carries no skip words at all. That is
+  // what made this the one flaky script in the suite, found while re-running everything on
+  // 2026-12-17.
+  const lastRules = () =>
+    recorder.functionCalls
+      .filter((c) => c.name === 'calendar')
+      .map((c) => c.body as Record<string, unknown>)
+      .filter((b) => b.action === 'rules')
+      .pop()?.skip_words;
+  await expect.poll(lastRules, { timeout: 15_000 }).toEqual(['quarter', 'private']);
 
   // And the list now says that meeting is left alone, naming the word.
   await gotoApp(page, '/upcoming');

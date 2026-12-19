@@ -7,6 +7,7 @@ import {
   buildUser,
   costFor,
   formatTranscript,
+  GENERAL_TEMPLATE,
   languageName,
   MESSAGES,
   parseSummary,
@@ -14,6 +15,7 @@ import {
   SummaryShapeError,
   type Segment,
   type Summary,
+  type Template,
 } from './claude.ts';
 
 /** What we ask Claude, in the two halves of the prompt. */
@@ -33,7 +35,7 @@ export type AdminLike = {
       eq(
         column: string,
         value: string,
-      ): {
+      ): PromiseLike<{ data: unknown[] | null; error: unknown }> & {
         order(column: string, options: { ascending: boolean }): PromiseLike<{ data: unknown[] | null; error: unknown }>;
       };
     };
@@ -75,6 +77,11 @@ export type SummarizeOptions = {
   onReady?: () => Promise<void>;
   /** The account the note belongs to, so the stored file path can be checked against it. */
   accountId?: string;
+  /**
+   * The template to write with, read out of the database by claim_summary. Left out, the
+   * general template is used, which is what every note got before templates existed.
+   */
+  template?: Template;
 };
 
 /** The words to summarize: the pasted text, or the transcript lines joined together. */
@@ -115,7 +122,25 @@ async function readWords(o: SummarizeOptions): Promise<{ words: string; hasTimes
     .eq('meeting_id', o.meetingId)
     .order('start_ms', { ascending: true });
   if (error) throw new SummaryError(MESSAGES.unknown);
-  const words = formatTranscript((data ?? []) as Segment[]);
+
+  // The names somebody typed on this note, so Claude writes "Priya will send the contract"
+  // itself rather than Gyan swapping strings in afterwards. A note with no names reads exactly
+  // as it always did. A failure here is swallowed on purpose: a summary must never be blocked
+  // because a name could not be looked up.
+  let names: Record<string, string> = {};
+  try {
+    const said = await o.admin
+      .from('note_speakers')
+      .select('speaker_label, name')
+      .eq('meeting_id', o.meetingId);
+    for (const row of (said.data ?? []) as { speaker_label: string; name: string }[]) {
+      names[row.speaker_label] = row.name;
+    }
+  } catch {
+    names = {};
+  }
+
+  const words = formatTranscript((data ?? []) as Segment[], names);
   if (words.trim() === '') throw new SummaryError(MESSAGES.empty);
   return { words, hasTimes: true };
 }
@@ -135,7 +160,7 @@ async function askClaude(o: SummarizeOptions, ask: Ask): Promise<{ summary: Summ
     tokensOut += reply.tokensOut;
     if (reply.refused) throw new SummaryError(MESSAGES.declined);
     try {
-      return { summary: parseSummary(reply.text), tokensIn, tokensOut };
+      return { summary: parseSummary(reply.text, o.template ?? GENERAL_TEMPLATE), tokensIn, tokensOut };
     } catch (e) {
       if (!(e instanceof SummaryShapeError)) throw e;
       lastShapeProblem = e;
@@ -152,10 +177,12 @@ async function askClaude(o: SummarizeOptions, ask: Ask): Promise<{ summary: Summ
  */
 export async function runSummary(o: SummarizeOptions): Promise<boolean> {
   try {
+    const template = o.template ?? GENERAL_TEMPLATE;
     const { words, hasTimes } = await readWords(o);
     const ask: Ask = {
-      system: buildSystem(languageName(o.language), hasTimes),
-      user: buildUser(words),
+      system: buildSystem(languageName(o.language), hasTimes, template),
+      // The template's NAME is what the "Meeting type:" line has wanted since the first week.
+      user: buildUser(words, template.name),
     };
 
     // Never cut the text off quietly: if it is too big, stop and say so.
@@ -171,9 +198,8 @@ export async function runSummary(o: SummarizeOptions): Promise<boolean> {
       p_language: o.language,
       p_title: summary.title,
       p_overview: summary.overview,
-      p_key_points: summary.key_points,
-      p_decisions: summary.decisions,
-      p_open_questions: summary.open_questions,
+      p_template_id: template.id,
+      p_sections: summary.sections,
       p_action_items: summary.action_items,
       p_tokens: tokensIn + tokensOut,
       p_cost: costFor(tokensIn, tokensOut, o.usdPerMtokIn, o.usdPerMtokOut),

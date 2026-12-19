@@ -17,6 +17,9 @@ export type NoteDetail = {
   duration_seconds: number | null;
   /** Where the file sits in the private bucket. Pasted text keeps its words there too. */
   file_path: string | null;
+  /** Which workspace owns it. Needed for anything that asks about the account, like the names
+   * this account has given speakers before. */
+  account_id: string;
 };
 
 export type TranscriptLine = {
@@ -54,7 +57,7 @@ export const STATUS_FROM_DB: Record<string, Status> = {
 export async function getNote(id: string): Promise<NoteDetail | undefined> {
   const { data, error } = await getSupabase()
     .from('meetings')
-    .select('id, title, source, status, error_message, created_at, spoken_language, duration_seconds, file_path')
+    .select('id, title, source, status, error_message, created_at, spoken_language, duration_seconds, file_path, account_id')
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;

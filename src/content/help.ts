@@ -715,10 +715,10 @@ export const HELP: Record<string, HelpEntry> = {
     id: 'note',
     title: 'Your note',
     sentences: [
-      'This page shows one note. It has three tabs: Summary, Transcript and Chat.',
+      'This page shows one note. It has four tabs: Summary, Transcript, Mind map and Chat.',
       'The Summary tab has a short summary of the meeting and a to-do list you can tick off.',
       'The Transcript tab shows what people said, line by line, with who spoke and when.',
-      'The label under the title tells you where the note is right now.',
+      'If the note has a recording, a player sits at the bottom of the screen.',
     ],
     lists: [
       {
@@ -735,10 +735,33 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'What is behind More',
         items: [
+          'Which template wrote this note, and a way to write it up as another kind of meeting.',
+          'Draft a follow-up email from this note. Nothing is sent until you press Send.',
           'Your language: the language Gyan writes your summaries, to-dos and chat answers in.',
           'Translate this summary or transcript into another language.',
+          'Share a link: a view-only page for this one note, for somebody with no Gyan account.',
+          'Export: this note as a PDF, a Word document or Markdown.',
           'Send a recap by email to people on your account.',
           'A line that cannot be used yet says why, rather than just going grey.',
+        ],
+      },
+      {
+        heading: 'Listening to the note again',
+        items: [
+          'A note with a recording has a player along the bottom of the screen.',
+          'It stays there whichever tab you are on, so you can always stop it.',
+          'On the Transcript tab, the line being spoken is marked and the page follows it.',
+          'Tap any transcript line to jump the audio to that moment.',
+          'Press the ? on the Transcript tab for the player and the stars in full.',
+        ],
+      },
+      {
+        heading: 'Highlights',
+        items: [
+          'Tap the star on any transcript line to mark it.',
+          'Everything you mark appears in one list at the top of this note.',
+          'You can write a note on each one, to say why it matters.',
+          'Everybody on your account sees them, like the summary and the to-dos.',
         ],
       },
       {
@@ -841,7 +864,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-transcript-390.png'),
-        alt: 'The Transcript tab of a note on a phone. Under the tabs a quiet line says Spoken language: English, then each line of the conversation: the speaker name in small spaced capitals with the time beside it, the words underneath, and a hairline between one line and the next.',
+        alt: 'The Transcript tab of a note on a phone. Under the tabs is a small heading, WHO IS SPEAKING, with a pill for each speaker reading "Name Speaker 1" and "Name Speaker 2" because neither has been given a real name yet. Then a quiet line saying Spoken language: English, and each line of the conversation: the speaker in small spaced capitals with the time beside it, the words underneath, and a hairline between one line and the next.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -857,6 +880,522 @@ export const HELP: Record<string, HelpEntry> = {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-failed-1280.png'),
         alt: 'The same Failed note on a wide web window, with the sidebar down the left and the same message and Retry summary button.',
+      },
+    ],
+  },
+  /**
+   * The Transcript tab's own entry: the player and the stars, which both live there.
+   *
+   * It also took over the `transcript` id the "What language was spoken?" picker had been
+   * pointing at since it was built -- there has never been an entry by that name, and
+   * HelpButton draws nothing for an id it does not know, so that picker had no help button at
+   * all and nothing said so.
+   */
+  notePlayer: {
+    id: 'notePlayer',
+    title: 'Listening to a note',
+    sentences: [
+      'If a note has a recording, a player sits along the bottom of the screen.',
+      'As it plays, the line being spoken is marked and the page follows it down.',
+      'Tap any line to jump the audio to that moment.',
+      'The recording never leaves your account. It is not on a share link.',
+    ],
+    lists: [
+      {
+        heading: 'The buttons, left to right',
+        items: [
+          'Back 15 seconds.',
+          'Play, which becomes Pause.',
+          'Forward 15 seconds.',
+          'The time so far, and how long the whole recording is.',
+          'The speed. Press it to go 1, 1.25, 1.5, 2, then 0.75 and back to 1.',
+          'The thin line above them is how far through you are. Tap or drag it to move.',
+        ],
+      },
+      {
+        heading: 'Following the talking',
+        items: [
+          'The line being spoken has a blue edge, and the page scrolls to keep it in view.',
+          'Scroll somewhere yourself and Gyan stops following, so it does not drag you back.',
+          'A Follow the audio button then appears above the player to turn it back on.',
+          'Tapping a line turns following back on too, because you have just said where you want to be.',
+        ],
+      },
+      {
+        heading: 'Marking a line as you listen',
+        items: [
+          'Every line has a star. Tap it to mark the line, and again to unmark it.',
+          'On a computer you can drag across a few words and mark just those.',
+          'On a phone you cannot: an app is never told what you have selected, so the star is the way.',
+          'Everything you mark is listed at the top of the note, on the Summary tab.',
+        ],
+      },
+      {
+        heading: 'Notes with nothing to play',
+        items: [
+          'A note you pasted or uploaded as text has no recording, so it has no player.',
+          'A note still being transcribed has no player yet. It appears when the note is done.',
+          'A note made from a video plays the sound only. There is no picture.',
+        ],
+      },
+      {
+        heading: 'If it stops',
+        items: [
+          'Gyan gets a short-lived address to play the recording, and renews it as you listen.',
+          'If one ever runs out, the player says so and asks you to press play again.',
+          'Nothing is lost. Your place is kept and the recording is untouched.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-player-390.png'),
+        alt: 'The Transcript tab on a phone. A row headed WHO IS SPEAKING sits under the tabs, with a pill for naming each speaker. Below it are three lines, each with the speaker in small capitals, the moment, the words, and a star on the right; the third star is filled blue because that line is highlighted. A player bar is docked along the bottom above the navigation, holding a back fifteen seconds button, a round blue play button, a forward fifteen seconds button, "0:00 / 2:00", and a speed button reading 1 times.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-player-1280.png'),
+        alt: 'The same Transcript tab on a wide web window, with the sidebar down the left. The player bar sits at the foot of the note\u2019s own column rather than stretching the width of the window, and the stars line up on the right of each transcript line.',
+      },
+    ],
+  },
+  noteHighlights: {
+    id: 'noteHighlights',
+    title: 'Highlights',
+    sentences: [
+      'A highlight is a line of the transcript you have marked as worth keeping.',
+      'Tap the star on any line to mark it. Tap it again to take the mark off.',
+      'Everything you mark appears in one list at the top of the note.',
+      'You can write a note on each one, to say why it matters.',
+    ],
+    lists: [
+      {
+        heading: 'What you can do with one',
+        items: [
+          'Tap the words to go to that line in the transcript and play from there.',
+          'Add a note, to say why you marked it or what to do about it.',
+          'Remove it. Only you, or the account owner, can remove one you made.',
+        ],
+      },
+      {
+        heading: 'Who sees them',
+        items: [
+          'Everybody on your account, the same as the summary and the to-dos.',
+          'They go into an export of the note.',
+          'They are shown on a share link, including one that hides the transcript, because a highlight is a quote from it.',
+          'Your chat questions are the one thing nobody else on your account can see. Highlights are not like that.',
+        ],
+      },
+      {
+        heading: 'Marking part of a line',
+        items: [
+          'On a computer, drag across a few words and a Highlight button appears above the player.',
+          'On a phone this is not possible. An app is never told what you have selected, so the star marks the whole line.',
+          'A selection across two lines is not offered, because a highlight belongs to one moment.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-highlights-390.png'),
+        alt: 'A note on a phone, led by its highlights. The heading reads "1 highlight" with a round help button beside it, then a line saying highlights are shown on a share link even when the transcript is hidden, then the marked words with a blue bar down their left, the note written on them, the moment 1:05, and the words Change the note and Remove. The summary follows underneath and the player bar is docked at the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-highlights-1280.png'),
+        alt: 'The same note on a wide web window. The highlights sit above the summary in the same column, with the sidebar down the left.',
+      },
+    ],
+  },
+  noteTemplate: {
+    id: 'noteTemplate',
+    title: 'Meeting templates',
+    sentences: [
+      'A template decides what headings your summary has.',
+      'A sales call is written up differently from a daily standup.',
+      'Six come with Gyan, and the account owner can add more.',
+      'You can write a note up again under a different template at any time.',
+    ],
+    lists: [
+      {
+        heading: 'The six that come with Gyan',
+        items: [
+          'General meeting: key points, decisions, open questions. The everyday one.',
+          'Sales call: what the customer wants, objections and concerns, decisions, next steps.',
+          'Interview: what was asked, how they answered, strengths, concerns, next steps.',
+          'Daily standup: what was finished, what is being worked on, what is in the way.',
+          'One-on-one: how things are going, worries and blockers, decisions, next steps.',
+          'Project kickoff: what we are building, in and out of scope, decisions, risks, next steps.',
+        ],
+      },
+      {
+        heading: 'Choosing one',
+        items: [
+          'Every way of adding a note has a line saying which template it will use, with a Change link.',
+          'Settings, then Profile, sets the one you start on. It is yours, not the whole workspace\u2019s.',
+          'On a note, tap More and then the line that says how it was written.',
+        ],
+      },
+      {
+        heading: 'Writing a note up again',
+        items: [
+          'It costs the same as writing the summary again.',
+          'It does not use up another meeting from your month.',
+          'Your ticks on the to-dos are cleared, because the to-dos are written again too.',
+          'The transcript and the recording are never touched.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-template-390.png'),
+        alt: 'The template list on a phone, slid up over a note called Weekly team call. The panel is headed "Write it up as" and says the same recording can be written up a different way, for the cost of writing the summary again. Six templates are listed, each with its name, one line about it, and its own sections underneath: General meeting shows "Key points, Decisions, Open questions" and is outlined in blue with a green tick beside it, because that is the one this note used. Sales call shows "What the customer wants, Objections and concerns, Decisions, Next steps". Below it are Interview, Daily standup, One-on-one and Project kickoff, each with its own sections. A Close button sits at the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-template-1280.png'),
+        alt: 'The same template list on a wide window, where it comes in from the right side instead of up from the bottom. The note is still readable behind it on the left.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-template-sales-390.png'),
+        alt: 'The same note written up as a sales call. The headings are different from the usual ones: "What the customer wants" with two lines under it, "Objections and concerns" with two more, "Decisions" with one, and "Next steps" with one. The overview above them talks about what the customer asked for and what they objected to. The action items below are unchanged, with one of three ticked off.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-template-sales-1280.png'),
+        alt: 'The same sales call summary on a wide window, with the navigation down the left side.',
+      },
+    ],
+  },
+
+  noteSpeakers: {
+    id: 'noteSpeakers',
+    title: 'Real speaker names',
+    sentences: [
+      'Gyan hears who is speaking but not what they are called, so it writes "Speaker 1".',
+      'The row at the top of the Transcript tab gives each one a real name.',
+      'The name then shows on the transcript, in the summary and on the to-dos.',
+      'Everybody on your account sees the names you set.',
+    ],
+    lists: [
+      {
+        heading: 'Where the name shows',
+        items: [
+          'The transcript, on every line that person spoke.',
+          'The summary and the to-dos, including ones written before you set the name.',
+          'An exported file, and a share link you send to somebody with no Gyan account.',
+          'The mind map, when you tap a topic to see the lines behind it.',
+        ],
+      },
+      {
+        heading: 'Where it does not show yet',
+        items: [
+          'Search results across all your notes.',
+          'A chat answer.',
+          'Both still say "Speaker 1". That is work still to do, not something you have done wrong.',
+        ],
+      },
+      {
+        heading: 'Names Gyan offers you',
+        items: [
+          'Names you have used before on this account, so the second meeting with the same team is one tap.',
+          'The people invited to the meeting, when the note came from your own calendar.',
+          'Gyan stores nothing from your calendar. Those names are read at the moment you open the box and then forgotten.',
+          'So the only names kept are the ones you type. A note from an upload offers just those, which is normal.',
+        ],
+      },
+      {
+        heading: 'Good to know',
+        items: [
+          'The transcript itself is never changed. The name is drawn over the label.',
+          'So "Use Speaker 1 again" puts it straight back, and nothing is lost.',
+          'A share link shows the names, because they are your own words about your own meeting.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-speakers-390.png'),
+        alt: 'The Transcript tab on a phone. Under the tabs is a small heading, "WHO IS SPEAKING", with two pills beside each other: "Priya (Speaker 1)", written in blue and outlined in blue because that speaker has been named, and "Name Speaker 2" in grey because that one has not. The transcript below shows three lines; the two Priya spoke are headed PRIYA and the other is headed SPEAKER 2. The player sits docked along the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-speakers-1280.png'),
+        alt: 'The same naming row and transcript on a wide window, with the navigation down the left side.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-speakers-naming-390.png'),
+        alt: 'The box that names one speaker, slid up from the bottom of a phone. It is headed "Who is Speaker 1?" with a question-mark help button beside it, and says the name will show on the transcript, in the summary and on the to-dos, and that everyone on the account will see it. Below is an empty box labelled "Their name", then a small heading "NAMES YOU USE" with one pill under it reading "Sam" \u2014 a name already used on this account. A blue "Save the name" button sits at the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-speakers-naming-1280.png'),
+        alt: 'The same naming box on a wide window, where it comes in from the right side.',
+      },
+    ],
+  },
+
+  noteFollowUp: {
+    id: 'noteFollowUp',
+    title: 'Follow-up emails',
+    sentences: [
+      'Gyan can write the email you send after a meeting, from the note.',
+      'You pick a tone, read it over, change anything, and then send it.',
+      'Nothing is ever sent until you press Send and then confirm.',
+      'It can only go to people on your own account.',
+    ],
+    lists: [
+      {
+        heading: 'The three tones',
+        items: [
+          'Formal: full sentences, "Dear" and "Kind regards".',
+          'Friendly: warm and plain, the way a colleague writes.',
+          'Brief: as short as it can be and still be clear.',
+        ],
+      },
+      {
+        heading: 'Before it sends',
+        items: [
+          'You tick who it goes to. Their address is shown beside their name.',
+          'Press Send and Gyan asks again, naming every address.',
+          'It comes from gyan@gyantechai.com, with your name on it.',
+          'Every one, sent or failed, is written down with your other emails.',
+        ],
+      },
+      {
+        heading: 'Other things you can do',
+        items: [
+          'Change the tone and write it again. It warns you first if you have edited it.',
+          'Translate it. It is labelled "Translated by AI" and you can go back to the original.',
+          'Copy it instead, and paste it into your own email program.',
+          'Close it and come back. Your changes are still there.',
+        ],
+      },
+      {
+        heading: 'What it will not do',
+        items: [
+          'It will not invent a fact, a date, a price or a promise.',
+          'It will not say who agreed to something unless the note says so.',
+          'Read it before you send it anyway. It is your email, with your name on it.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-follow-up-390.png'),
+        alt: 'The follow-up email box on a phone, headed "Follow-up email" and saying Gyan writes it from the note and to read it over before sending. Below is "How should it sound?" with three choices \u2014 Formal, Friendly and Brief \u2014 each with one line explaining it, and Friendly outlined in blue as the chosen one. Then a "Write it again" button, a Subject box reading "Sign up screen: where we got to", and a larger box holding the email itself: a greeting, what was agreed as two bullet points, and a short to-do list naming Priya. A "Translate this email" link sits under it, then a Send button which is greyed out because nobody has been ticked yet, then "Copy it instead" and Close.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-follow-up-1280.png'),
+        alt: 'The same follow-up box on a wide window, where it comes in from the right side with the note still readable on the left.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-follow-up-confirm-1280.png'),
+        alt: 'The step that asks before anything is sent, on a wide window. A panel over the bottom of the follow-up box is headed "Send this email now?" and lists the one address it would go to, test.a@example.com, saying that person reads English. Underneath it says the email goes from gyan@gyantechai.com with your name on it. A blue "Send it" button sits below, with a quiet "Not yet" link under that. The note itself is still readable on the left, with its summary and action items.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-follow-up-confirm-390.png'),
+        alt: 'The same step that asks before sending, on a phone, where it sits over the bottom of the follow-up box.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/follow-up-email-390.png'),
+        alt: 'The email as it arrives, on a phone. It is the words that were in the box and nothing else: a greeting, a line of thanks, two bullet points about what was agreed, a short to-do list, and a closing line inviting corrections. Below a thin line is the one thing Gyan adds \u2014 a quiet footer saying "Test Person A sent this from their meeting notes in gyan", with a link reading "Open the note".',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/follow-up-email-1280.png'),
+        alt: 'The same email at the width of a computer mail program. The words are laid out wider; nothing else about it changes.',
+      },
+    ],
+  },
+
+  settingsTemplates: {
+    id: 'settingsTemplates',
+    title: 'Meeting templates',
+    sentences: [
+      'This page lists the templates your notes can be written up with.',
+      'Six come with Gyan and cannot be changed.',
+      'Only the account owner can add or turn off a template.',
+      'Anybody on the account can use any of them on a note.',
+    ],
+    lists: [
+      {
+        heading: 'Adding your own',
+        items: [
+          'Describe the sections you want, in your own words.',
+          'Gyan turns that into a list of headings. Nothing is saved yet.',
+          'Change any heading you do not like. These are the words that will appear on every note.',
+          'Give it a name and save it.',
+        ],
+      },
+      {
+        heading: 'Turning one off',
+        items: [
+          'Nobody can choose it for a new note afterwards.',
+          'Notes already written that way keep their headings. Nothing is deleted.',
+          'You can turn it back on at any time.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/settings-templates-390.png'),
+        alt: 'The Meeting templates page on a phone. Under the title is a line saying a template decides what headings a summary has, that Gyan comes with six, and that you can add your own. A section headed "Comes with Gyan" lists all six by name \u2014 General meeting, Sales call, Interview, Daily standup, One-on-one and Project kickoff \u2014 each with its own sections written out underneath in grey. Below them a panel headed "Add your own" explains that you describe the sections you want and Gyan turns that into a list you can change before saving, with an empty box to type into and an example underneath.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/settings-templates-1280.png'),
+        alt: 'The same page on a wide window, with the navigation down the left side.',
+      },
+    ],
+  },
+
+  noteShare: {
+    id: 'noteShare',
+    title: 'Sharing a note by link',
+    sentences: [
+      'A share link shows one note to anybody holding it, with no Gyan account needed.',
+      'They can only read it. Nothing on that page can be changed.',
+      'You choose how long it works and whether the transcript is on it.',
+      'You can turn it off at any time, and it stops working at once.',
+    ],
+    lists: [
+      {
+        heading: 'What is on a shared page',
+        items: [
+          'The title, the date, the summary, the action items and the highlights.',
+          'The transcript, only if you ticked Include the transcript.',
+          'Nothing else. There is no way from that page to any of your other notes.',
+        ],
+      },
+      {
+        heading: 'What is never on it',
+        items: [
+          'The recording. A share link never carries the audio.',
+          'The mind map and the chat.',
+          'Anybody\u2019s name or email address.',
+          'Anything you have highlighted IS on it, even when the transcript is hidden, because a highlight quotes the transcript.',
+        ],
+      },
+      {
+        heading: 'Turning one off',
+        items: [
+          'Open More, Share a link, and press Turn it off beside the link.',
+          'It stops working straight away, for everybody holding it.',
+          'An expired link stops working the same way, on the date you chose.',
+          'A link that has stopped working says why, so whoever has it can ask you for a new one.',
+        ],
+      },
+      {
+        heading: 'Switching sharing off for everybody',
+        items: [
+          'The account owner can switch link sharing off in Settings, Data and privacy.',
+          'That stops every link anybody has already made, at once.',
+          'Nobody on the account can make a new one until it is switched back on.',
+          'Switching it back on brings back the links that were never turned off individually.',
+        ],
+      },
+      {
+        heading: 'What is written down',
+        items: [
+          'Making a link, opening one, and turning one off all appear in Settings, Security.',
+          'It never says WHO opened a link. Gyan keeps nothing about them, not an address and not a country.',
+          'Opening is written down once an hour per link, so one reloaded page cannot fill the record.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-share-390.png'),
+        alt: 'The Share a link panel over a note on a phone. It says anybody with the link can read it with no Gyan account, that the recording is never shared and that there is no way to any other note; then four length pills with 7 days chosen, an unticked Include the transcript box, a line saying anything highlighted is shown even when the transcript is hidden, and a blue Make the link button. Underneath, a link already made reads "Works until Jan 15, 2027 - no transcript", "Opened 2 times", with Copy and Turn it off.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-share-1280.png'),
+        alt: 'The same Share a link panel on a wide web window, where it comes in from the right instead of up from the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-shared-page-390.png'),
+        alt: 'What somebody with no Gyan account sees on a phone: the gyan mark and name, a line saying this is one note somebody chose to show you, then the title, the date, the highlights, the summary under whichever headings the template gave it, the action items drawn as rings rather than tick boxes because nothing here can be changed, and the transcript. Any speaker the owner has named shows by their name here too, in the summary and in the transcript alike. There is no navigation anywhere on the page and no player.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-shared-page-1280.png'),
+        alt: 'The same shared page on a wide web window. Still no navigation, no sidebar and no player: there is nothing on it but this one note.',
+      },
+    ],
+  },
+  noteExport: {
+    id: 'noteExport',
+    title: 'Exporting a note',
+    sentences: [
+      'An export turns one note into a file you can keep, send or print.',
+      'Three kinds: PDF, Word and Markdown.',
+      'The summary, the action items and your highlights are always in it.',
+      'The file is made on this device. Nothing is uploaded to make one.',
+    ],
+    lists: [
+      {
+        heading: 'Which one to choose',
+        items: [
+          'PDF, for sending, printing or filing. It looks the same everywhere.',
+          'Word, for editing in Word, Pages or Google Docs.',
+          'Markdown, plain text with headings, for a wiki or a notes app.',
+        ],
+      },
+      {
+        heading: 'The PDF works differently on a computer',
+        items: [
+          'On a phone you get a PDF file and the usual Share sheet.',
+          'On a computer the note opens in a new tab and your browser\u2019s Print box appears.',
+          'Choose Save as PDF as the destination. The line telling you so is not on the saved page.',
+          'That is deliberate: only a real print engine draws Hindi, Arabic, Japanese and Chinese correctly.',
+          'Word and Markdown download as ordinary files, and are correct in every language.',
+        ],
+      },
+      {
+        heading: 'What is in the file',
+        items: [
+          'The title and the date.',
+          'The highlights, with any note you wrote on each.',
+          'The summary: the overview, key points, decisions and open questions.',
+          'The action items, with who and when where somebody said them.',
+          'The transcript, unless you untick Include the transcript.',
+        ],
+      },
+      {
+        heading: 'Translations are not exported',
+        items: [
+          'An export has the note\u2019s own words: the summary as Gyan wrote it, and the transcript as people spoke it.',
+          'A translation always comes with a Translated by AI label and a Show original beside it.',
+          'A file has nowhere to put that toggle, so a translation is left out rather than sent without its label.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-export-390.png'),
+        alt: 'The Export this note panel over a note on a phone. It says the summary, the action items and anything highlighted are always included, and that a translation is a separate copy and is not exported. A ticked Include the transcript box, then a blue PDF button, a Word button and a Markdown button, each with a line underneath saying what it is for; the PDF one adds that it opens the browser\u2019s print box. At the bottom: "Nothing is uploaded. The file is made on this device."',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/note-export-1280.png'),
+        alt: 'The same Export panel on a wide web window, where it comes in from the right instead of up from the bottom.',
       },
     ],
   },
@@ -1082,7 +1621,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-translated-390.png'),
-        alt: 'A summary in Spanish on a phone. A panel above it says Translated by AI, Spanish, names, numbers and times are unchanged, and offers Show original. The headings Key points, Decisions and Open questions stay in English while the words under them are Spanish.',
+        alt: 'A summary in Spanish on a phone. A panel above it says Translated by AI, Spanish, names, numbers and times are unchanged, and offers Show original. THE HEADINGS ARE SPANISH TOO \u2014 Puntos clave, Decisiones and Preguntas abiertas \u2014 with the words under each of them in Spanish. Before prompt 21 the headings stayed in English, which this alt text used to describe; a heading is part of the summary and is translated with it now. The action items below keep their own English heading, because they are a part of the screen rather than a part of the summary.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1097,7 +1636,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/note-translated-1280.png'),
-        alt: 'A summary in Spanish on a wide window, with the words Translated by AI above it.',
+        alt: 'A summary in Spanish on a wide window, with the words Translated by AI above it and its headings in Spanish as well.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1185,7 +1724,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'Your account',
         items: [
-          'Profile: your name, your email, the language Gyan writes in, and your password.',
+          'Profile: your name, your email, the language Gyan writes in, the template new notes start on, and your password.',
           'Plan and usage: which plan you are on, and how much of it you have used.',
           'Team: the people who share this account, and inviting more of them.',
         ],
@@ -1193,6 +1732,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'How Gyan works',
         items: [
+          'Meeting templates: what headings a summary has. Six come with Gyan; the owner can add more.',
           'Recaps: who gets a recap email, and when.',
           'Security: two-factor sign in, when you are signed out, and what has happened on the account.',
           'Data and privacy: how long notes are kept, downloading a copy, deleting a note, or deleting your account.',
@@ -1209,7 +1749,7 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-390.png'),
-        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage, Team and Log out, which says Signed in as test.a@example.com underneath it; How Gyan works holds Integrations, Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now. Log out is the one row with no arrow and the one written in blue, because it does something rather than opening a screen.',
+        alt: 'The Settings list on a phone, in two named groups. Your account holds Profile, Plan and usage, Team and Log out, which says Signed in as test.a@example.com underneath it; How Gyan works holds Integrations, Meeting templates, Recaps, Security and Data and privacy, with a hairline between rows. Each row says what it is set to right now, and the Meeting templates row says what headings a summary has, that six come with Gyan, and that you can add your own. Log out is the one row with no arrow and the one written in blue, because it does something rather than opening a screen.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1225,14 +1765,17 @@ export const HELP: Record<string, HelpEntry> = {
       'This page is about you, not about your account. Only you can change it.',
       'Your name is what your team sees next to the notes you make.',
       'The language you pick here is the one Gyan writes your summaries, your to-dos and its chat answers in.',
-      'You can change your password here. Type the new one twice, and you stay signed in.',
+      'New notes says which kind of meeting Gyan assumes when you add one.',
     ],
     lists: [
       {
         heading: 'Good to know',
         items: [
           'You can also change the language from any note, without coming here.',
+          'The template is yours, not the whole account\u2019s. A teammate can start on a different one.',
+          'Changing it does not change any note you have already made.',
           'Your email is how you sign in, so it cannot be changed here. Ask us if you need to.',
+          'You can change your password here. Type the new one twice, and you stay signed in.',
           'A password needs at least 8 characters.',
         ],
       },
@@ -1241,12 +1784,12 @@ export const HELP: Record<string, HelpEntry> = {
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-profile-390.png'),
-        alt: 'The Profile page on a phone. A panel headed Your name holds one box with no label above it, then panels for the email address, the language Gyan writes in, and the password, whose three boxes each keep their own label because they look alike.',
+        alt: 'The Profile page on a phone. A panel headed Your name holds one box with no label above it, then a panel for the email address. Below it a panel headed New notes reads "General meeting", with a line underneath saying it is the kind of meeting Gyan assumes when you add a note and that you can change it on any note, and a Change button beside it. Then the language Gyan writes in, and the password, whose three boxes each keep their own label because they look alike.',
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         source: require('../../docs/help/images/settings-profile-1280.png'),
-        alt: 'The same Profile page on a wide web window.',
+        alt: 'The same Profile page on a wide web window, with the New notes panel between the email and the language.',
       },
     ],
   },

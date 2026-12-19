@@ -88,9 +88,18 @@ export function languageName(code: string | null | undefined): string {
  * here more than usual: start_ms comes back from the model and is used to jump to a line, so
  * the two functions have to agree on what a time looks like.
  */
-export function formatTranscript(segments: Segment[]): string {
+export function formatTranscript(segments: Segment[], names: Record<string, string> = {}): string {
   return segments
-    .map((s) => `[${s.speaker_label ?? 'Speaker'}, ${Math.max(0, Math.round(s.start_ms))}] ${s.text.trim()}`)
+    .map((s) => {
+      const label = s.speaker_label ?? 'Speaker';
+      // The real names somebody typed on the note, put on the way into the prompt. The
+      // transcript rows themselves are never rewritten -- see 20261218100100_real_speaker_names.
+      const named = names[label];
+      const shown = named
+        ? (named.replace(/[\r\n\t\u0000-\u001f\u007f]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 60) || label)
+        : label;
+      return `[${shown}, ${Math.max(0, Math.round(s.start_ms))}] ${s.text.trim()}`;
+    })
     .filter((line) => line.trim() !== '')
     .join('\n');
 }

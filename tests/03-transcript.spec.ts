@@ -13,8 +13,11 @@ test('the transcript shows who spoke, when, and what they said', async ({ page }
 
   await page.getByRole('tab', { name: 'Transcript' }).click();
 
+  // `.first()` on both since prompt 21: the Transcript tab now leads with a row of pills for
+  // naming each speaker, so every label is on the page twice -- once as "Name Speaker 2" and
+  // once above the line they spoke.
   await expect(page.getByText('Speaker 1').first()).toBeVisible();
-  await expect(page.getByText('Speaker 2')).toBeVisible();
+  await expect(page.getByText('Speaker 2').first()).toBeVisible();
   await expect(page.getByText('Thanks for joining. Let us start with the sign up screen.')).toBeVisible();
   await expect(page.getByText('1:05')).toBeVisible();
   // A name, not a code: nobody should have to know that `ml` is Malayalam.

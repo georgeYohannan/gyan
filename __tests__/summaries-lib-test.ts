@@ -92,6 +92,9 @@ describe('the Copy text', () => {
     key_points: ['Sign up is slow'],
     decisions: ['Ship on Friday'],
     open_questions: [],
+    sections: null,
+    template_id: null,
+    template_name: null,
   };
   const items = [
     { id: 'i1', text: 'Send the test plan', owner_name: 'Priya', due_text: 'Friday', start_ms: 65000, done: false },

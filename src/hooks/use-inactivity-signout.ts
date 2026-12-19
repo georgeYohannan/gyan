@@ -40,6 +40,54 @@ export function lastActivityAt(): number {
 }
 
 /**
+ * How many things are going on that must not be interrupted.
+ *
+ * THE BUG THIS EXISTS FOR, reported by the founder on 2026-12-17. They started a browser
+ * recording of a meeting, went to work in another tab -- which is exactly what that feature is
+ * for, since nothing joins the call and there is nothing to watch -- and Gyan signed them out
+ * from under it. The recording stopped.
+ *
+ * `markActivity()` was supposed to cover this and could not. It is called from an upload's
+ * progress events, so it depended on a piece happening to be in flight at the moment the timer
+ * fired -- and on a PHONE recording it could never fire at all, because a phone uploads
+ * nothing until Stop. Recording for an hour on a phone was a guaranteed sign-out at thirty
+ * minutes.
+ *
+ * So this is not "something happened recently", it is "do not sign out at all". A counter and
+ * not a flag, because two things can hold it at once and the second one finishing must not
+ * release the first.
+ */
+let holds = 0;
+
+/**
+ * Says that something is going on that must not be interrupted, and gives back the way to let
+ * it go. Call the returned function when it is over; calling it twice is harmless.
+ */
+export function holdSignOut(): () => void {
+  holds += 1;
+  markActivity();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds = Math.max(0, holds - 1);
+    // The clock starts from the moment the recording ended, not from whenever somebody last
+    // touched the screen -- which may have been an hour ago.
+    markActivity();
+  };
+}
+
+/** Is anything holding the sign-out open right now? */
+export function signOutHeld(): boolean {
+  return holds > 0;
+}
+
+/** Lets everything go. For tests only; nothing in the app needs it. */
+export function releaseAllHolds(): void {
+  holds = 0;
+}
+
+/**
  * The actual decision, with no React and no timers in it: given when something last
  * happened, what the time is now, and how long is allowed, is it time to sign out?
  *
@@ -100,7 +148,9 @@ export function useInactivitySignOut(options: {
      */
     const check = () => {
       if (stopped) return;
-      if (busy) {
+      // `busy` is what the screen says; `signOutHeld()` is what anything anywhere says -- a
+      // recording in progress, for instance, which is nowhere near this component.
+      if (busy || signOutHeld()) {
         timer.current = setTimeout(check, 30 * 1000);
         return;
       }

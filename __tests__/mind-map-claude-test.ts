@@ -2,7 +2,11 @@
  * The mind map's prompt, its strict shape, and the checks on what comes back.
  * Nothing here calls the real AI, so nothing here costs money.
  */
-import { formatTranscript as summarizeFormat, SUMMARY_SCHEMA } from '../supabase/functions/summarize/claude';
+import {
+  formatTranscript as summarizeFormat,
+  GENERAL_TEMPLATE,
+  summarySchema,
+} from '../supabase/functions/summarize/claude';
 import {
   buildSystem,
   buildUser,
@@ -78,7 +82,7 @@ describe('the mind map prompt is the one in docs/data-model.md', () => {
    * time. Structured output accepts types, `required` and `additionalProperties: false`, and
    * nothing else; a limit anywhere in the schema fails the WHOLE request, not just that field.
    *
-   * It walks SUMMARY_SCHEMA too. That one has been right since 2026-11-18 by luck of being
+   * It walks the summary's schema too. That one has been right since 2026-11-18 by luck of being
    * written plainly, and there is no reason the next person editing it should have to know why.
    */
   test('NEITHER SCHEMA STATES A LIMIT, and every object in them is closed', () => {
@@ -127,7 +131,8 @@ describe('the mind map prompt is the one in docs/data-model.md', () => {
     };
 
     check(MIND_MAP_SCHEMA as unknown as Record<string, unknown>, 'MIND_MAP_SCHEMA');
-    check(SUMMARY_SCHEMA as unknown as Record<string, unknown>, 'SUMMARY_SCHEMA');
+    // Built per template since prompt 21, so the general one is what is walked here.
+    check(summarySchema(GENERAL_TEMPLATE) as unknown as Record<string, unknown>, 'summarySchema(general)');
   });
 
   test('the branch limit is still asked for, in the prompt, and still enforced when read', () => {

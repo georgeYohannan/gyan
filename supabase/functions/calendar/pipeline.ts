@@ -124,6 +124,42 @@ export type Options = {
  * there is no window constant here to drift out of step with them -- the screen simply says
  * "four weeks", and that sentence lives with the other words in src/lib/calendar.ts.
  */
+/**
+ * The names of the people invited to ONE meeting that has already happened.
+ *
+ * NOTHING IS STORED, and nothing is stored by anything that calls this either. Gyan keeps no
+ * calendar content at all -- not a title, not an attendee, not a link -- and the privacy policy
+ * says so. This reads the event for the length of one request, hands back the names, and forgets
+ * them; the only thing that ever gets written down is a name somebody then TYPES on a note.
+ *
+ * It is deliberately narrow, and the screen treats an empty answer as normal rather than as an
+ * error. There are three ordinary reasons to get nothing back: the note did not come from a
+ * calendar meeting, the calendar has since been disconnected, or the event has aged out of the
+ * service's own retention. None of those is anything the person did wrong.
+ */
+export async function attendeeNamesForEvent(
+  o: Options & { connection: Connection },
+  eventId: string,
+  around: Date,
+): Promise<string[]> {
+  // A day either side, because `from` is a floor and a meeting's own start is what we have.
+  const from = new Date(around.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  const events = await everyEvent(o, { from });
+  const found = events.find((e) => e.id === eventId);
+  if (!found) return [];
+
+  const names: string[] = [];
+  for (const person of found.attendees) {
+    // A NAME ONLY, NEVER AN ADDRESS. The whole point is a word somebody can put on a speaker;
+    // an email address is calendar content and has no business leaving this function.
+    const name = (person.name ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 80);
+    if (name === '' || names.includes(name)) continue;
+    names.push(name);
+    if (names.length === 12) break;
+  }
+  return names;
+}
+
 export async function listUpcoming(
   o: Options & { connection: Connection },
 ): Promise<UpcomingMeeting[]> {

@@ -27,6 +27,12 @@ import {
   type ExportResult,
 } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
+import {
+  getSharingSettings,
+  MESSAGES as SHARE_MESSAGES,
+  saveSharingAllowed,
+  type SharingSettings,
+} from '@/lib/sharing';
 import { formatNoteDate } from '@/lib/dates';
 import { noteTitle, type NoteRow } from '@/lib/notes';
 import { FIRST_PAGE, NEXT_PAGE, NO_FILTERS, findNotes, type NoteHit } from '@/lib/notes-search';
@@ -124,6 +130,17 @@ export default function DataPrivacyScreen() {
   const [check, setCheck] = useState<DeleteCheck>();
   const [privacy, setPrivacy] = useState<SecuritySettings>();
   const [privacyBusy, setPrivacyBusy] = useState(false);
+
+  /**
+   * Whether this account lets anybody share a note by LINK, to somebody with no Gyan login.
+   *
+   * It lives here rather than on its own page because it is the same kind of thing as how
+   * long notes are kept and what emails may carry: an account-wide rule about where the
+   * words in a note are allowed to go. Owner only, like the other two.
+   */
+  const [sharing, setSharing] = useState<SharingSettings>();
+  const [sharingBusy, setSharingBusy] = useState(false);
+  const [sharingError, setSharingError] = useState<string>();
   const [privacyError, setPrivacyError] = useState<string>();
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string>();
@@ -139,7 +156,7 @@ export default function DataPrivacyScreen() {
     setLoad({ state: 'loading' });
     setMoreError(undefined);
     try {
-      const [thePage, theCheck, thePrivacy] = await Promise.all([
+      const [thePage, theCheck, thePrivacy, theSharing] = await Promise.all([
         // Only the 10 newest. This panel used to ask for EVERY note, which was fine at a
         // handful and slow at four hundred. It is the same paged read Home uses, so the
         // "never more than 30 in one request" rule holds here too.
@@ -149,16 +166,32 @@ export default function DataPrivacyScreen() {
         // so this one is allowed to come back empty and the panels say nothing rather than
         // the whole screen failing.
         getSecuritySettings().catch(() => undefined),
+        // Same allowance: the sharing switch failing to load must not stop anything else here.
+        getSharingSettings().catch(() => undefined),
       ]);
       setNotes(thePage.notes);
       setTotal(thePage.total);
       setCheck(theCheck);
       setPrivacy(thePrivacy);
+      setSharing(theSharing);
       setLoad({ state: 'ready' });
     } catch {
       setLoad({ state: 'error' });
     }
   }, []);
+
+  /** Turns link sharing on or off for the whole account. Owner only; the database refuses anybody else. */
+  async function chooseSharing(allowed: boolean) {
+    setSharingBusy(true);
+    setSharingError(undefined);
+    try {
+      const now = await saveSharingAllowed(allowed);
+      setSharing((current) => (current ? { ...current, allowed: now } : current));
+    } catch {
+      setSharingError(SHARE_MESSAGES.problem);
+    }
+    setSharingBusy(false);
+  }
 
   /**
    * Twenty more, counted from the last note already drawn rather than by position, so a note
@@ -381,6 +414,42 @@ export default function DataPrivacyScreen() {
                 ) : undefined
               }
             />
+          </CollapsiblePanel>
+
+          {/* ------------------------------------------------------------- */}
+          {/* Sharing a note by link                                        */}
+          {/* ------------------------------------------------------------- */}
+          <CollapsiblePanel
+            testID="data-sharing"
+            title="Sharing notes by link"
+            summary={sharing?.allowed === false ? 'Switched off for this account' : 'Allowed'}>
+            <SettingRow
+              value={sharing?.allowed === false ? 'Switched off' : 'Allowed'}
+              note={
+                sharing?.allowed === false
+                  ? 'Nobody on this account can make a share link, and every link anybody has already made stops working at once.'
+                  : 'Anybody on this account can make a view-only link to a note they made. A link has an expiry date, never carries the recording, and can be turned off at any time.'
+              }
+              action={
+                sharing?.isOwner ? (
+                  <Button
+                    testID="data-sharing-toggle"
+                    label={sharing?.allowed === false ? 'Allow sharing' : 'Switch sharing off'}
+                    variant="secondary"
+                    loading={sharingBusy}
+                    onPress={() => void chooseSharing(sharing?.allowed === false)}
+                  />
+                ) : undefined
+              }
+            />
+            {sharingError ? (
+              <Body small color="danger" accessibilityRole="alert">
+                {sharingError}
+              </Body>
+            ) : null}
+            {sharing && !sharing.isOwner ? (
+              <Body small color="textSecondary">Only the account owner can change this.</Body>
+            ) : null}
           </CollapsiblePanel>
 
           {/* ------------------------------------------------------------- */}
