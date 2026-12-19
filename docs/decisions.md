@@ -1261,3 +1261,27 @@ The migration's note about `profiles` quoted the older `grant update (...)` line
 named the admin flag a sentence later. The guard that refuses any grant naming that flag allows
 newlines between the two, so **the comment itself failed it**. Left written down in the migration,
 because it is a good trap.
+
+- 2026-12-19: **Something on this machine makes byte-identical `" 2"` copies of files, and they are
+  not inert.** The moment pull request #16 merged and 83 new files landed in the working folder, 83
+  copies appeared beside them -- `templates 2.tsx`, `20261218100000_meeting_templates 2.sql`,
+  `27-templates.spec 2.ts` and so on. Every one was byte-for-byte identical to its original and none
+  was tracked by git, with mtimes days older than the merge, which is the fingerprint of a
+  file-syncing service (iCloud Desktop, Dropbox) restoring shadow copies rather than of an editor or
+  of the other agent working in this repo.
+
+  **Three of the places they land are harmful, and `.gitignore` fixes none of them**, because Jest,
+  Expo Router and the Supabase CLI read the folder and not git:
+
+  - `__tests__/* 2.ts` -- Jest ran **139 suites instead of 121**, every duplicate silently passing,
+    which inflates the number quoted as evidence that the work is done.
+  - `supabase/migrations/* 2.sql` -- two files claiming the same version number. The next
+    `supabase db push` has to resolve that, and nothing good is on the other side of it.
+  - `src/app/* 2.tsx` -- **every file under `src/app` is a page.** `settings/templates 2.tsx` and
+    `s/[token] 2.tsx` would have been built into the public web bundle and served at
+    `gyan.expo.app`. They were caught in the build that was about to be deployed.
+
+  Removed after asking, with a copy kept first. **Check `git status` after every merge or branch
+  switch from now on, before building or deploying anything**, and compare `npx jest --listTests |
+  wc -l` against 121. A duplicate that only ever duplicates is invisible; one that becomes a public
+  page is not.
