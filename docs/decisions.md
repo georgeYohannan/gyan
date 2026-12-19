@@ -1285,3 +1285,54 @@ because it is a good trap.
   switch from now on, before building or deploying anything**, and compare `npx jest --listTests |
   wc -l` against 121. A duplicate that only ever duplicates is invisible; one that becomes a public
   page is not.
+
+## 2026-12-19 — A native package, imported at the top of a file, took down the whole note screen
+
+### What happened
+
+Both phones -- an iPhone and an Android -- could not open a **note**. Not export one: open one.
+The iPhone said `Cannot find native module 'ExpoPrint'`; Android said `Cannot read property
+'ErrorBoundary' of undefined`, which is Expo Router asking a screen that never loaded for its
+error handler, and reads like a completely different bug.
+
+One cause. `expo-print` and `expo-sharing` are **native**: their JavaScript is only a doorway to
+code that has to be **compiled into the installed app**, and asking for one that was not
+compiled in throws the moment it is **imported** -- before a single line of the file runs. The
+installed development builds were made on **12 December (Android)** and **14 December (iOS)**;
+both packages arrived on the **17th**, with the export feature. A native part cannot reach an
+installed app over the air from `npx expo start` or from `eas update`; only a new build carries
+it. So the phones had the new JavaScript and none of the machinery it asks for.
+
+`src/lib/download.ts` imported both at the top. The note screen reaches download.ts through
+`export-dialog.tsx`, so the throw travelled all the way up and took the screen with it.
+
+### The rule
+
+**In anything a screen can reach, a native package is required inside the function that uses it,
+not imported at the top of the file.** That keeps a missing part the size of the thing that
+needs it: the note opens, and only the export buttons say what is wrong -- and they say
+*"Install the newest version of Gyan"*, not *"try again in a moment"*, because nothing anybody
+can do in a moment compiles a native module.
+
+`expo-file-system` stays at the top of download.ts deliberately. It has been in every build
+since 16 November, and recording would be dead long before anybody reached this file.
+
+`require` and not `await import(...)`. Metro is happy with either; **Jest runs this project as
+CommonJS and hands `import(...)` to Node, which refuses it without `--experimental-vm-modules`**.
+The first version of this fix used `import(...)` and every export answered "this app is too old"
+in every test while working perfectly on a phone -- the same blindness, pointing the other way.
+
+### Why no test caught the original fault
+
+`__mocks__/expo-print.js` stands in for the real module automatically, so under Jest the import
+has always succeeded. **That mock was written because the real module throws on import** -- the
+exact fault -- and its own comment says so. It made the bug invisible everywhere.
+
+So the rule is also checked by **reading download.ts as text**. No test that runs the code can
+catch this coming back: the moment somebody writes `import * as Print from 'expo-print'` at the
+top again, the mock makes it work and every test still passes.
+
+One more thing the mock was hiding: `printToFileAsync` handed back a uri with **nothing at it**,
+so the move that renames `3f9c1a2b.pdf` to the name the person asked for could never have been
+tested -- it throws *File does not exist*. The stand-in now really writes a file into jest-expo's
+file system, and the rename is really checked.
