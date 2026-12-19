@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { LanguagePicker } from '@/components/notes/language-picker';
@@ -15,6 +15,13 @@ import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 import { MAX_NAME_LENGTH, useProfile } from '@/lib/profile';
+import { TemplatePicker } from '@/components/notes/template-picker';
+import {
+  getDefaultTemplateId,
+  listTemplates,
+  setDefaultTemplateId as setDefaultTemplateId_,
+  type SummaryTemplate,
+} from '@/lib/summary-templates';
 
 /**
  * Profile: the things that are yours rather than the account's.
@@ -33,6 +40,36 @@ export default function ProfileScreen() {
 
   const [languageOpen, setLanguageOpen] = useState(false);
   const [languageError, setLanguageError] = useState<string>();
+
+  // The template new notes start on. A salesperson and a recruiter on one account each get
+  // their own, which is why it sits on the person's profile and not on the workspace.
+  const [templates, setTemplates] = useState<SummaryTemplate[]>([]);
+  const [defaultTemplateId, setDefaultTemplateId] = useState<string | null>(null);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [templateBusyId, setTemplateBusyId] = useState<string>();
+  const [templateError, setTemplateError] = useState<string>();
+
+  // Read once when the screen opens. A failure here leaves the row saying "General meeting",
+  // which is what a person with no default actually gets, so it is true either way.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const [list, chosen] = await Promise.all([
+          listTemplates(),
+          session?.user.id ? getDefaultTemplateId(session.user.id) : Promise.resolve(null),
+        ]);
+        if (!alive) return;
+        setTemplates(list);
+        setDefaultTemplateId(chosen ?? list.find((one) => one.key === 'general')?.id ?? null);
+      } catch {
+        if (alive) setTemplates([]);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [session?.user.id]);
 
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
@@ -136,6 +173,26 @@ export default function ProfileScreen() {
       </GlassPanel>
 
       <GlassPanel>
+        <Heading level={3}>New notes</Heading>
+        <SettingRow
+          value={
+            templates.find((one) => one.id === defaultTemplateId)?.name ??
+            (templates.length === 0 ? 'Loading…' : 'General meeting')
+          }
+          note="The kind of meeting Gyan assumes when you add a note. You can change it on any note."
+          action={
+            <Button
+              testID="profile-change-template"
+              label="Change"
+              variant="secondary"
+              onPress={() => setTemplateOpen(true)}
+            />
+          }
+          error={templateError}
+        />
+      </GlassPanel>
+
+      <GlassPanel>
         <Heading level={3}>Language</Heading>
         <SettingRow
           value={languageName(languageCode)}
@@ -229,6 +286,33 @@ export default function ProfileScreen() {
           </Body>
         </GlassPanel>
       )}
+
+      <TemplatePicker
+        title="Your default template"
+        hint="New notes start on this one. Changing it does not change any note you have already made."
+        templates={templates}
+        selectedId={defaultTemplateId}
+        visible={templateOpen}
+        busyId={templateBusyId}
+        helpId="noteTemplate"
+        onPick={(template) => {
+          void (async () => {
+            if (!session?.user.id) return;
+            setTemplateBusyId(template.id);
+            setTemplateError(undefined);
+            try {
+              await setDefaultTemplateId_(session.user.id, template.id);
+              setDefaultTemplateId(template.id);
+              setTemplateOpen(false);
+            } catch {
+              setTemplateError('Gyan could not save that just now.');
+            } finally {
+              setTemplateBusyId(undefined);
+            }
+          })();
+        }}
+        onClose={() => setTemplateOpen(false)}
+      />
 
       <LanguagePicker
         title="Your language"

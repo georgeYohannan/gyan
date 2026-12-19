@@ -164,15 +164,43 @@ export type SharedNote = {
   summary: {
     language: string;
     overview: string | null;
+    /** The note's sections, in its template's order. Read through sharedSections, never direct. */
+    sections: { key?: string; heading: string; items: string[] }[] | null;
+    /** Which template wrote it, so the page can say so. */
+    template_name: string | null;
+    // The three old keys are still sent, so a page served by an older copy of the app works.
     key_points: string[] | null;
     decisions: string[] | null;
     open_questions: string[] | null;
   } | null;
   actionItems: { text: string; owner_name: string | null; due_text: string | null; done: boolean }[];
   highlights: { quote: string; note: string | null; start_ms: number }[];
+  /**
+   * The names the owner typed on the note, so the page says "Priya" in the summary and in the
+   * transcript below it rather than one of each. The owner's own words about their own meeting,
+   * like a highlight's note -- the share dialog says so before a link is made.
+   */
+  speakers: Record<string, string>;
   /** Null when the owner hid it. Not an empty list: nothing was read. */
   transcript: { speaker_label: string | null; start_ms: number; text: string }[] | null;
 };
+
+/**
+ * The shared summary's sections. The same fallback the app and the SQL both use: a note written
+ * before templates existed has its words in the three old keys and is shown under the headings
+ * it has always had.
+ */
+export function sharedSections(summary: SharedNote['summary']): { heading: string; items: string[] }[] {
+  if (!summary) return [];
+  if (summary.sections && summary.sections.length > 0) {
+    return summary.sections.map((one) => ({ heading: one.heading, items: one.items ?? [] }));
+  }
+  return [
+    { heading: 'Key points', items: summary.key_points ?? [] },
+    { heading: 'Decisions', items: summary.decisions ?? [] },
+    { heading: 'Open questions', items: summary.open_questions ?? [] },
+  ];
+}
 
 /** The ways a link can fail to open. The server picks one; anything else is read as not_found. */
 export const FAIL_REASONS = ['not_found', 'expired', 'turned_off', 'problem'] as const;
@@ -210,6 +238,7 @@ export async function readSharedNote(token: string): Promise<SharedResult> {
         summary: (answer.summary as SharedNote['summary']) ?? null,
         actionItems: (answer.action_items as SharedNote['actionItems']) ?? [],
         highlights: (answer.highlights as SharedNote['highlights']) ?? [],
+        speakers: (answer.speakers as Record<string, string>) ?? {},
         transcript: (answer.transcript as SharedNote['transcript']) ?? null,
       },
     };

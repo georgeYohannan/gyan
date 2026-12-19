@@ -23,7 +23,7 @@
  */
 import { languageFor } from '@/constants/languages';
 import type { Highlight } from '@/lib/highlights';
-import type { ActionItem, Summary } from '@/lib/summaries';
+import { summarySections, type ActionItem, type Summary } from '@/lib/summaries';
 import { makeZip } from '@/lib/zip';
 
 export type ExportTranscriptLine = { speaker: string; time: string; text: string };
@@ -96,9 +96,7 @@ export function buildMarkdown(note: ExportNote): string {
   if (note.summary) {
     out.push('## Summary', '');
     if (note.summary.overview) out.push(note.summary.overview, '');
-    pushList(out, 'Key points', note.summary.key_points);
-    pushList(out, 'Decisions', note.summary.decisions);
-    pushList(out, 'Open questions', note.summary.open_questions);
+    for (const one of summarySections(note.summary)) pushList(out, one.heading, one.items);
   }
 
   if (note.items.length > 0) {
@@ -185,9 +183,7 @@ export function buildPrintHtml(note: ExportNote): string {
   if (note.summary) {
     parts.push('<h2>Summary</h2>');
     if (note.summary.overview) parts.push(`<p>${e(note.summary.overview)}</p>`);
-    parts.push(htmlList('Key points', note.summary.key_points, e));
-    parts.push(htmlList('Decisions', note.summary.decisions, e));
-    parts.push(htmlList('Open questions', note.summary.open_questions, e));
+    for (const one of summarySections(note.summary)) parts.push(htmlList(one.heading, one.items, e));
   }
 
   if (note.items.length > 0) {
@@ -306,14 +302,10 @@ export function buildDocx(note: ExportNote): Uint8Array {
   if (note.summary) {
     body.push(p('Summary', 'Heading1'));
     if (note.summary.overview) body.push(p(note.summary.overview));
-    for (const [heading, items] of [
-      ['Key points', note.summary.key_points],
-      ['Decisions', note.summary.decisions],
-      ['Open questions', note.summary.open_questions],
-    ] as const) {
-      if (!items || items.length === 0) continue;
-      body.push(p(heading, 'Heading2'));
-      for (const text of items) body.push(p(`• ${text}`));
+    for (const one of summarySections(note.summary)) {
+      if (one.items.length === 0) continue;
+      body.push(p(one.heading, 'Heading2'));
+      for (const text of one.items) body.push(p(`• ${text}`));
     }
   }
 

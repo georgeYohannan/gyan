@@ -27,7 +27,7 @@ export const FAKE_PLATFORMS = PLATFORM_ROWS;
  * needs React Native to load. __tests__/translate-claude-test.ts reads this line and fails if it
  * ever drifts from the real one.
  */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 /**
  * The two characters the database wraps a matched search word in, copied from

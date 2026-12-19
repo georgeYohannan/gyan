@@ -12,7 +12,8 @@ import { DEFAULT_LANGUAGE } from '@/constants/languages';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { copyText } from '@/lib/clipboard';
 import { noteTitle } from '@/lib/notes';
-import { summaryToPlainText, type ActionItem, type Summary } from '@/lib/summaries';
+import { listWithNames, withNames, type SpeakerNames } from '@/lib/speaker-names';
+import { summarySections, summaryToPlainText, type ActionItem, type Summary } from '@/lib/summaries';
 import type { NoteDetail } from '@/lib/transcripts';
 import type { SummaryTranslation } from '@/lib/translations';
 
@@ -49,6 +50,10 @@ type SummaryTabProps = {
    * looking at a screenshot (prompt 15.5), not by a test.
    */
   hasTranscript?: boolean;
+  /** The real names somebody typed, swapped into the words Claude already wrote. */
+  speakerNames?: SpeakerNames;
+  /** Which template wrote this, and a way to write it again with another one. */
+  onChangeTemplate?: () => void;
 };
 
 /**
@@ -125,6 +130,8 @@ export function SummaryTab({
   translationLanguage,
   translationBar,
   hasTranscript = true,
+  speakerNames,
+  onChangeTemplate,
 }: SummaryTabProps) {
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -150,7 +157,23 @@ export function SummaryTab({
     setCopyFailed(false);
     try {
       // Copy exactly what is on screen: the translation when one is showing, else the original.
-      const words: Summary = translation ? { ...summary, ...translation } : summary;
+      //
+      // Built field by field rather than by spreading one over the other. A translation carries
+      // its sections as two flat lists and a summary carries them as objects, so a spread would
+      // have put the wrong shape in and type-checked for exactly as long as the field names
+      // happened to differ.
+      const base = summarySections(summary);
+      const words: Summary = translation
+        ? {
+            ...summary,
+            overview: translation.overview,
+            sections: base.map((one, i) => ({
+              key: one.key,
+              heading: translation.headings?.[i] ?? one.heading,
+              items: translation.sections?.[i] ?? one.items,
+            })),
+          }
+        : summary;
       const toDos = translation
         ? items.map((item, i) => ({
             ...item,
@@ -267,9 +290,21 @@ export function SummaryTab({
   // When a translation is on screen, every word shown comes from it. The speaker names, the times
   // and the tick boxes stay exactly as they were, because those are not words to translate.
   // The lists line up by position: the first translated key point belongs to the first original.
-  const shown = translation ?? summary;
   const language = translation ? (translationLanguage ?? DEFAULT_LANGUAGE) : DEFAULT_LANGUAGE;
-  const overview = translation ? translation.overview : summary.overview;
+  const names = speakerNames ?? {};
+  const overview = withNames(translation ? translation.overview : (summary.overview ?? ''), names);
+
+  // THE SECTIONS COME FROM THE TEMPLATE, in its order and under its headings. A note written
+  // before templates existed has no `sections` column, and `summarySections` hands back the
+  // three it always had -- so this one loop draws both without knowing which it is looking at.
+  const original = summarySections(summary);
+  const sections = original.map((one, i) => ({
+    key: one.key,
+    // A translated heading when there is one, lined up BY POSITION, which is the same rule the
+    // translated items follow and the same rule parseSummaryTranslation enforces.
+    heading: translation?.headings?.[i] ?? one.heading,
+    items: listWithNames(translation?.sections?.[i] ?? one.items, names),
+  }));
 
   return (
     <View style={{ gap: Spacing.four }}>
@@ -283,9 +318,9 @@ export function SummaryTab({
         </ScriptText>
       ) : null}
 
-      <Points heading="Key points" items={shown.key_points} language={language} />
-      <Points heading="Decisions" items={shown.decisions} language={language} />
-      <Points heading="Open questions" items={shown.open_questions} language={language} />
+      {sections.map((one) => (
+        <Points key={one.key} heading={one.heading} items={one.items} language={language} />
+      ))}
 
       <Section
         title="Action items"
@@ -310,7 +345,19 @@ export function SummaryTab({
                 <ActionItemRow
                   key={item.id}
                   item={
-                    translated ? { ...item, text: translated.text, due_text: translated.due } : item
+                    // The real names go on here too. A to-do saying "Speaker 1 will send the
+                    // contract" is the single place where the old labels read worst, because a
+                    // to-do is the line somebody actually acts on.
+                    (() => {
+                      const shownItem = translated
+                        ? { ...item, text: translated.text, due_text: translated.due }
+                        : item;
+                      return {
+                        ...shownItem,
+                        text: withNames(shownItem.text, names),
+                        owner_name: shownItem.owner_name ? withNames(shownItem.owner_name, names) : null,
+                      };
+                    })()
                   }
                   onToggle={() => onToggleItem(item)}
                   saving={savingItemId === item.id}

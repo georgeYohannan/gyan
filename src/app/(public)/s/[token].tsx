@@ -13,7 +13,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { languageName } from '@/constants/languages';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { formatNoteDate } from '@/lib/dates';
-import { readSharedNote, type SharedNote, type SharedResult } from '@/lib/sharing';
+import { listWithNames } from '@/lib/speaker-names';
+import { readSharedNote, sharedSections, type SharedNote, type SharedResult } from '@/lib/sharing';
 import { formatTime } from '@/lib/transcripts';
 
 /**
@@ -150,9 +151,9 @@ function SharedBody({ shared }: { shared: SharedNote }) {
             {shared.summary.overview ? (
               <ScriptText language={language}>{shared.summary.overview}</ScriptText>
             ) : null}
-            <Points language={language} title="Key points" items={shared.summary.key_points} />
-            <Points language={language} title="Decisions" items={shared.summary.decisions} />
-            <Points language={language} title="Open questions" items={shared.summary.open_questions} />
+            {sharedSections(shared.summary).map((one) => (
+              <Points key={one.heading} language={language} title={one.heading} items={listWithNames(one.items, shared.speakers)} />
+            ))}
           </View>
         </Section>
       ) : null}

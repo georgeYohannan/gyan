@@ -985,3 +985,24 @@ values
   ('summary_template', 10, 20,
    'Turning a description of the sections somebody wants into a template. Costs money each time.')
 on conflict (kind) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 14. What a template cost. SERVER ONLY.
+--
+-- Turning a description into sections is a Claude call like any other, so it goes in ai_usage
+-- like any other. meeting_id is null, the way an Ask question's row is -- no meeting is involved.
+-- ---------------------------------------------------------------------------
+create function public.log_template_cost(p_account_id uuid, p_tokens numeric, p_cost numeric)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.ai_usage (account_id, meeting_id, kind, provider, units, cost)
+  values (p_account_id, null, 'summary_template', 'anthropic', p_tokens, p_cost);
+end;
+$$;
+
+revoke execute on function public.log_template_cost(uuid, numeric, numeric) from public, anon, authenticated;
+grant   execute on function public.log_template_cost(uuid, numeric, numeric) to service_role;

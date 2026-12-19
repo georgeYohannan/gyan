@@ -108,7 +108,7 @@ function claimProblem(message: string): Error {
 async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
   const { data: row, error } = await o.admin
     .from('summaries')
-    .select('overview, key_points, decisions, open_questions')
+    .select('overview, key_points, decisions, open_questions, sections')
     .eq('meeting_id', o.meetingId)
     .maybeSingle();
   if (error || !row) throw new TranslateError(MESSAGES.noSummary);
@@ -117,6 +117,7 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
     key_points: unknown;
     decisions: unknown;
     open_questions: unknown;
+    sections: unknown;
   };
 
   // The app reads the to-dos in the same order: earliest moment first, then by id so two to-dos
@@ -132,8 +133,30 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
   const asList = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
 
+  // The sections as the note holds them, or -- for a note written before templates existed --
+  // the three old columns under the headings they have always had. The same fallback
+  // `private.summary_sections` does in SQL and `summarySections` does in the app.
+  const stored = Array.isArray(summary.sections) ? summary.sections : null;
+  const parts: { key: string; heading: string; items: string[] }[] = stored
+    ? stored
+        .filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null)
+        .map((one) => ({
+          key: typeof one.key === 'string' ? one.key : '',
+          heading: typeof one.heading === 'string' ? one.heading : '',
+          items: asList(one.items),
+        }))
+        .filter((one) => one.heading !== '')
+    : [
+        { key: 'key_points', heading: 'Key points', items: asList(summary.key_points) },
+        { key: 'decisions', heading: 'Decisions', items: asList(summary.decisions) },
+        { key: 'open_questions', heading: 'Open questions', items: asList(summary.open_questions) },
+      ];
+
   const content: SummaryContent = {
     overview: summary.overview ?? '',
+    headings: parts.map((one) => one.heading),
+    sections: parts.map((one) => one.items),
+    keys: parts.map((one) => one.key),
     key_points: asList(summary.key_points),
     decisions: asList(summary.decisions),
     open_questions: asList(summary.open_questions),
@@ -145,9 +168,7 @@ async function readSummary(o: TranslateOptions): Promise<SummaryContent> {
 
   const hasWords =
     content.overview.trim() !== '' ||
-    content.key_points.length > 0 ||
-    content.decisions.length > 0 ||
-    content.open_questions.length > 0 ||
+    content.sections.some((one) => one.length > 0) ||
     content.action_items.length > 0;
   if (!hasWords) throw new TranslateError(MESSAGES.noWords);
 

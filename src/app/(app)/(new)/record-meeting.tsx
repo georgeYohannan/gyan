@@ -12,6 +12,8 @@ import { Pressable } from '@/components/ui/pressable';
 import { Screen } from '@/components/ui/screen';
 import { Section } from '@/components/ui/section';
 import { TextField } from '@/components/ui/text-field';
+import { TemplateRow } from '@/components/notes/template-row';
+import { chooseNoteTemplate } from '@/lib/summaries';
 import { TickBox } from '@/components/ui/tick-box';
 import { Colors, MinTouchTarget, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import {
@@ -85,6 +87,7 @@ export default function RecordMeetingScreen() {
   const [usage, setUsage] = useState<Usage>();
   const [confirmed, setConfirmed] = useState(false);
   const [title, setTitle] = useState('');
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'before' });
   const HOLDS_SIGN_OUT = stage.name === 'recording' || stage.name === 'finishing';
 
@@ -294,6 +297,9 @@ export default function RecordMeetingScreen() {
       const made = await startRecording(usage.accountId, title.trim(), got.mimeType);
       meetingId.current = made.meetingId;
       maxMinutes.current = made.maxMinutes;
+      // Swallowed on failure, like the phone recording's: a recording already running must never
+      // be stopped because a template could not be set.
+      if (templateId) void chooseNoteTemplate(made.meetingId, templateId).catch(() => undefined);
       uploader.current = makeUploader(usage.accountId, made.meetingId, (state) => {
         setUpload(state);
         // THE SERVER'S OWN VERDICT ON THE LENGTH LIMIT, which outranks the clock above.
@@ -437,6 +443,7 @@ export default function RecordMeetingScreen() {
                   onChangeText={setTitle}
                   editable={!starting}
                 />
+                  <TemplateRow testID="record-meeting-template" onChange={setTemplateId} />
                 <View style={wide ? { alignSelf: 'flex-start' } : undefined}>
                   <Button
                     testID="record-meeting-start"

@@ -15,6 +15,8 @@ import { SettingRow } from '@/components/ui/setting-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MaturityBadge } from '@/components/ui/status-badge';
 import { TextField } from '@/components/ui/text-field';
+import { TemplateRow } from '@/components/notes/template-row';
+import { chooseNoteTemplate } from '@/lib/summaries';
 import { TickBox } from '@/components/ui/tick-box';
 import { MinTouchTarget, Spacing, WideBreakpoint } from '@/constants/theme';
 import {
@@ -64,6 +66,7 @@ export default function MeetingLinkScreen() {
   const [plan, setPlan] = useState<PlanAndUsage>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [link, setLink] = useState('');
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -109,6 +112,9 @@ export default function MeetingLinkScreen() {
     const result = await startBot(typed, platforms);
     if (result.ok) {
       // Straight to the note, because the next thing that happens is in the call, not here.
+      // The template the person picked. Swallowed on failure: the bot is already on its way to
+      // the call and nothing about a template choice may stand in front of that.
+      if (templateId) void chooseNoteTemplate(result.meetingId, templateId).catch(() => undefined);
       router.replace(`/note/${result.meetingId}`);
       return;
     }
@@ -174,6 +180,8 @@ export default function MeetingLinkScreen() {
               keyboardType="url"
               editable={!sending}
             />
+
+            <TemplateRow testID="meeting-link-template" onChange={setTemplateId} />
 
             {/* The box itself no longer carries the error. A link Gyan cannot use needs more than
                 one red line under a field: it needs to say which calls it CAN join, and to offer

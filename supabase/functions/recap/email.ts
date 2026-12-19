@@ -148,8 +148,15 @@ export type RecapItem = { text: string; owner: string | null; due: string | null
 export type RecapBody = {
   title: string;
   overview: string;
-  keyPoints: string[];
-  decisions: string[];
+  /**
+   * The note's sections, in its template's order and under its template's headings.
+   *
+   * This replaces the two fixed `keyPoints` / `decisions` fields. A general-template note still
+   * arrives here as "Key points" and "Decisions" -- plus "Open questions", which this email
+   * never used to render at all and now does, because a section list has no reason to leave one
+   * section out and an email that silently drops a third of the summary is a quiet bug.
+   */
+  sections: { heading: string; items: string[] }[];
   actionItems: RecapItem[];
 };
 
@@ -308,7 +315,7 @@ export function renderRecap(o: RenderOptions): RenderedEmail {
   // pretty version nor the plain words version can carry something the other does not.
   const held = o.summariesInEmail === false;
   const body: RecapBody = held
-    ? { title: o.body.title, overview: '', keyPoints: [], decisions: [], actionItems: [] }
+    ? { title: o.body.title, overview: '', sections: [], actionItems: [] }
     : o.body;
   const title = (body.title ?? '').trim() === '' ? 'Your note' : body.title.trim();
   const date = plainDate(o.date);
@@ -357,8 +364,7 @@ export function renderRecap(o: RenderOptions): RenderedEmail {
     `<tr><td><h1 dir="${dir}" style="margin:0;font-family:${HEAD_FONT};font-size:26px;line-height:1.3;color:${C.heading};font-weight:bold;">${escapeHtml(title)}</h1></td></tr>` +
     dateRow +
     overviewRow +
-    htmlSection('Key points', htmlList(body.keyPoints, dir)) +
-    htmlSection('Decisions', htmlList(body.decisions, dir)) +
+    body.sections.map((one) => htmlSection(one.heading, htmlList(one.items, dir))).join('') +
     htmlSection('Action items', htmlItems(body.actionItems, dir)) +
     // The button. A blue fill with white words on it, never blue words on the navy.
     `<tr><td style="padding-top:28px;">` +
@@ -390,8 +396,7 @@ export function renderRecap(o: RenderOptions): RenderedEmail {
     (date === '' ? '' : `${date}\n`) +
     (o.translated ? `\n${TRANSLATED_LABEL}. ${languageName(o.language)}. ${TRANSLATED_NOTE}\n` : '') +
     (held ? `\n${HELD_BACK_LINE}\n` : body.overview.trim() === '' ? '' : `\n${body.overview.trim()}\n`) +
-    textSection('Key points', textList(body.keyPoints)) +
-    textSection('Decisions', textList(body.decisions)) +
+    body.sections.map((one) => textSection(one.heading, textList(one.items))).join('') +
     textSection(
       'Action items',
       body.actionItems

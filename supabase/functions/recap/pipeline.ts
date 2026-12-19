@@ -21,7 +21,7 @@ import {
  * This must match PROMPT_VERSION in supabase/functions/translate/translate.ts and in
  * src/lib/translations.ts. __tests__/translate-claude-test.ts keeps them all in step.
  */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 type RpcResult = { data: unknown; error: { message: string } | null };
 
@@ -76,6 +76,8 @@ export type Claim = {
   key_points: unknown;
   decisions: unknown;
   open_questions: unknown;
+  /** The note's sections, as private.summary_sections hands them back. */
+  sections: unknown;
   action_items: unknown;
   settings: RecapSettings;
   recipients: Recipient[];
@@ -172,10 +174,33 @@ export function originalBody(claim: Claim): RecapBody {
   return {
     title: (claim.note_title ?? '').trim(),
     overview: claim.overview ?? '',
-    keyPoints: asStringList(claim.key_points),
-    decisions: asStringList(claim.decisions),
+    sections: readSections(claim),
     actionItems: asItems(claim.action_items),
   };
+}
+
+/**
+ * The note's sections. `claim_recap` reads them through private.summary_sections, so a note
+ * written before templates existed already arrives here as its three old lists -- this only has
+ * to cope with a claim made by an older copy of the SQL, where the key is simply absent.
+ */
+function readSections(claim: Claim): { heading: string; items: string[] }[] {
+  if (Array.isArray(claim.sections)) {
+    const out: { heading: string; items: string[] }[] = [];
+    for (const raw of claim.sections) {
+      if (typeof raw !== 'object' || raw === null) continue;
+      const row = raw as Record<string, unknown>;
+      const heading = typeof row.heading === 'string' ? row.heading.trim() : '';
+      if (heading === '') continue;
+      out.push({ heading, items: asStringList(row.items) });
+    }
+    if (out.length > 0) return out;
+  }
+  return [
+    { heading: 'Key points', items: asStringList(claim.key_points) },
+    { heading: 'Decisions', items: asStringList(claim.decisions) },
+    { heading: 'Open questions', items: asStringList(claim.open_questions) },
+  ];
 }
 
 /**
@@ -210,11 +235,28 @@ export function translatedBody(claim: Claim, content: unknown, checkVersion = fa
   const translatedItems = Array.isArray(row.action_items) ? row.action_items : [];
   if (translatedItems.length !== original.actionItems.length) return null;
 
+  // The translated sections, lined up against the originals BY POSITION and refused outright on
+  // any length disagreement -- which is the rule this function has always followed for to-dos,
+  // now one level deeper. A heading that came back translated is used; one that did not keeps
+  // the note's own words, so a half-translated answer degrades rather than breaking.
+  const translatedSections = Array.isArray(row.sections) ? row.sections : null;
+  const translatedHeadings = Array.isArray(row.headings) ? row.headings : null;
+  if (translatedSections && translatedSections.length !== original.sections.length) return null;
+
   return {
     title: original.title,
     overview: row.overview,
-    keyPoints: asStringList(row.key_points),
-    decisions: asStringList(row.decisions),
+    sections: original.sections.map((one, i) => {
+      const words = translatedSections?.[i];
+      const items = Array.isArray(words)
+        ? words.filter((w): w is string => typeof w === 'string' && w.trim() !== '')
+        : one.items;
+      const heading = translatedHeadings?.[i];
+      return {
+        heading: typeof heading === 'string' && heading.trim() !== '' ? heading.trim() : one.heading,
+        items: items.length === one.items.length ? items : one.items,
+      };
+    }),
     actionItems: original.actionItems.map((item, i) => {
       const t = translatedItems[i] as Record<string, unknown> | undefined;
       return {

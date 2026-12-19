@@ -60,8 +60,21 @@ import { formatNoteDate } from '@/lib/dates';
 import { audioPathFor } from '@/lib/note-audio';
 import { MESSAGES as EXPORT_MESSAGES, type ExportNote } from '@/lib/note-export';
 import { listPassages, type Passage } from '@/lib/passages';
+import { listTemplates, type SummaryTemplate } from '@/lib/summary-templates';
+import { FollowUpDialog } from '@/components/notes/follow-up-dialog';
+import { SpeakerPanel } from '@/components/notes/speaker-panel';
+import { TemplatePicker } from '@/components/notes/template-picker';
+import {
+  clearSpeakerName,
+  getSpeakerNames,
+  nameSuggestions,
+  saveSpeakerName,
+  speakerName,
+  type SpeakerNames,
+} from '@/lib/speaker-names';
 import { noteTitle } from '@/lib/notes';
 import {
+  chooseNoteTemplate,
   getSummary,
   listActionItems,
   setActionItemDone,
@@ -102,6 +115,8 @@ type Ready = {
   items: ActionItem[];
   /** Everything marked on this note. Shared with the account, like the summary and the to-dos. */
   highlights: Highlight[];
+  /** The real names somebody has given the speakers. Shared with the account too. */
+  speakerNames: SpeakerNames;
 };
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'missing' } | Ready;
@@ -138,11 +153,11 @@ async function fetchState(id: string): Promise<Load> {
     const note = await getNote(id);
     if (!note) return { state: 'missing' };
     if (!HAS_WORDS.includes(note.status))
-      return { state: 'ready', note, lines: [], passages: [], items: [], highlights: [] };
+      return { state: 'ready', note, lines: [], passages: [], items: [], highlights: [], speakerNames: {} };
 
     // A recording has transcript lines. Pasted text has paragraphs instead, kept in the file.
     const isText = note.source === 'text';
-    const [lines, passages, summary, items, highlights] = await Promise.all([
+    const [lines, passages, summary, items, highlights, speakerNames] = await Promise.all([
       isText ? Promise.resolve([]) : listSegments(id),
       isText ? listPassages(note.file_path).catch(() => []) : Promise.resolve([]),
       getSummary(id),
@@ -150,8 +165,11 @@ async function fetchState(id: string): Promise<Load> {
       // Swallowed rather than failing the whole note: a note whose highlights could not be read
       // is still a perfectly readable note, and the list simply is not drawn.
       listHighlights(id).catch(() => []),
+      // Same rule for the names: a note whose names could not be read still reads perfectly,
+      // with "Speaker 1" where a name would have been.
+      getSpeakerNames(id).catch(() => ({})),
     ]);
-    return { state: 'ready', note, lines, passages, summary, items, highlights };
+    return { state: 'ready', note, lines, passages, summary, items, highlights, speakerNames };
   } catch {
     return { state: 'error' };
   }
@@ -171,6 +189,13 @@ export default function NoteDetailScreen() {
   const [savingItemId, setSavingItemId] = useState<string>();
   const [itemError, setItemError] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const [templates, setTemplates] = useState<SummaryTemplate[]>([]);
+  const [templateBusyId, setTemplateBusyId] = useState<string>();
+  /** The speaker whose name is being changed, or undefined when the panel is shut. */
+  const [renaming, setRenaming] = useState<string>();
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [shareOpen, setShareOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   /**
@@ -525,6 +550,8 @@ export default function NoteDetailScreen() {
 
   const lines = load.state === 'ready' ? load.lines : [];
   const passages = load.state === 'ready' ? load.passages : [];
+  const speakerNames = load.state === 'ready' ? load.speakerNames : {};
+  const accountId = load.state === 'ready' ? load.note.account_id : undefined;
   const isText = load.state === 'ready' && load.note.source === 'text';
   // A note can be asked about as soon as it has words, whether somebody spoke them or typed them.
   const canAsk = lines.length > 0 || passages.length > 0;
@@ -574,6 +601,56 @@ export default function NoteDetailScreen() {
   const canTranslate = tab === 'Summary' ? !!summary : tab === 'Transcript' ? canAsk : false;
   // There is only something worth emailing once the note is finished and has a summary.
   const canSendRecap = load.state === 'ready' && load.note.status === 'Ready' && !!summary;
+
+  /** The templates this person can write with. Read when the picker is first opened, once. */
+  useEffect(() => {
+    if (!templateOpen || templates.length > 0) return;
+    listTemplates()
+      .then(setTemplates)
+      .catch(() => setTemplates([]));
+  }, [templateOpen, templates.length]);
+
+  /** Names this account has used before, read when the rename panel is first opened. */
+  useEffect(() => {
+    if (renaming === undefined || !accountId || suggestions.length > 0) return;
+    nameSuggestions(accountId)
+      .then(setSuggestions)
+      .catch(() => setSuggestions([]));
+  }, [renaming, accountId, suggestions.length]);
+
+  /**
+   * Writes the note up again under another template.
+   *
+   * Two steps, both of which already existed: the template is saved on the note, then the
+   * ordinary Regenerate path runs. There is no second code path and no second meeting counted --
+   * `finish_summary` only counts a note whose counted_at is still null.
+   */
+  async function pickTemplate(template: SummaryTemplate) {
+    setTemplateBusyId(template.id);
+    try {
+      await chooseNoteTemplate(id, template.id);
+      await startSummary(id);
+      setTemplateOpen(false);
+      void refresh('quiet');
+    } catch {
+      setStartError(true);
+      setTemplateOpen(false);
+    } finally {
+      setTemplateBusyId(undefined);
+    }
+  }
+
+  async function nameSpeaker(label: string, name: string) {
+    await saveSpeakerName(id, label, name);
+    // Read back rather than patched in, so the screen shows what the database really holds.
+    void refresh('quiet');
+    if (accountId) nameSuggestions(accountId).then(setSuggestions).catch(() => undefined);
+  }
+
+  async function unnameSpeaker(label: string) {
+    await clearSpeakerName(id, label);
+    void refresh('quiet');
+  }
   // Transcribe again needs a recording to listen to and a finished note to replace. Both
   // conditions are checked again in SQL; this only decides whether to show the control.
   const canRedo =
@@ -646,6 +723,32 @@ export default function NoteDetailScreen() {
 
   /** Everything on this page that is not reading the note. */
   const moreItems: MenuItem[] = [
+    {
+      testID: 'note-template',
+      title: summary?.template_name ? `Written as: ${summary.template_name}` : 'Write it as another kind of meeting',
+      summary: canSendRecap
+        ? 'A sales call, an interview or a standup is written up differently. Costs the same as a summary again.'
+        : 'There is no summary yet to write again.',
+      accessibilityLabel: 'Write this note up as another kind of meeting',
+      enabled: canSendRecap,
+      onPress: () => {
+        setMoreOpen(false);
+        setTemplateOpen(true);
+      },
+    },
+    {
+      testID: 'note-follow-up',
+      title: 'Draft a follow-up email',
+      summary: canSendRecap
+        ? 'Gyan writes it from this note. Nothing is sent until you press Send.'
+        : 'There is nothing to write a follow-up from yet.',
+      accessibilityLabel: 'Draft a follow-up email from this note',
+      enabled: canSendRecap,
+      onPress: () => {
+        setMoreOpen(false);
+        setFollowUpOpen(true);
+      },
+    },
     {
       testID: 'note-language',
       title: `Your language: ${languageName(languageCode)}`,
@@ -906,6 +1009,7 @@ export default function NoteDetailScreen() {
                 translationLanguage={tabTranslation?.language}
                 translationBar={translationBar}
                 hasTranscript={canAsk}
+                speakerNames={speakerNames}
               />
             ) : tab === 'Transcript' ? (
               <TranscriptTab
@@ -923,6 +1027,8 @@ export default function NoteDetailScreen() {
                 onToggleHighlight={toggleHighlight}
                 highlightBusy={highlightBusy}
                 highlightError={highlightError}
+                speakerNames={speakerNames}
+                onRenameSpeaker={(label) => setRenaming(label)}
                 onSeekMs={
                   hasAudio
                     ? (ms) => {
@@ -1113,6 +1219,31 @@ export default function NoteDetailScreen() {
         items={moreItems}
       />
 
+      <TemplatePicker
+        title="Write it up as"
+        hint="The same recording, written up a different way. This costs the same as writing the summary again."
+        templates={templates}
+        selectedId={summary?.template_id ?? null}
+        visible={templateOpen}
+        busyId={templateBusyId}
+        busyLabel="Writing…"
+        helpId="noteTemplate"
+        onPick={(template) => void pickTemplate(template)}
+        onClose={() => setTemplateOpen(false)}
+      />
+
+      <SpeakerPanel
+        visible={renaming !== undefined}
+        label={renaming ?? 'Speaker'}
+        currentName={renaming ? (speakerNames[renaming] ?? null) : null}
+        suggestions={suggestions.filter((one) => one !== (renaming ? speakerNames[renaming] : undefined))}
+        onSave={(name) => nameSpeaker(renaming ?? '', name)}
+        onClear={() => unnameSpeaker(renaming ?? '')}
+        onClose={() => setRenaming(undefined)}
+      />
+
+      <FollowUpDialog meetingId={id} visible={followUpOpen} onClose={() => setFollowUpOpen(false)} />
+
       <LanguagePicker
         title="Your language"
         hint="Gyan writes your summaries, your to-dos and its chat answers in this language."
@@ -1218,10 +1349,16 @@ function TranscriptTab({
   translationLanguage,
   translationBar,
   redo,
+  speakerNames,
+  onRenameSpeaker,
 }: {
   note: NoteDetail;
   lines: TranscriptLine[];
   passages: Passage[];
+  /** The real names somebody has given the speakers on this note. */
+  speakerNames: SpeakerNames;
+  /** Opens the panel that names one speaker. Left out when nothing can be renamed. */
+  onRenameSpeaker?: (label: string) => void;
   onStart: () => void;
   starting: boolean;
   startError: boolean;
@@ -1333,9 +1470,67 @@ function TranscriptTab({
   const language = translation ? (translationLanguage ?? 'en') : 'en';
   const wordsFor = (index: number, original: string) => translation?.lines[index] ?? original;
 
+  /**
+   * Everybody who speaks on this note, in the order they first speak.
+   *
+   * The naming control is HERE and not on each line, which was the first thing tried. A line is
+   * already one big button that plays the recording from that moment, and a control inside a
+   * control "is announced as one thing and reached as neither" -- the comment four hundred lines
+   * below this one, written when the star was added in prompt 20 and still true. A row at the top
+   * is also simply better: everybody is named from one place instead of hunting for the line
+   * where somebody first spoke.
+   */
+  const speakers: string[] = [];
+  for (const line of lines) {
+    const label = line.speaker_label;
+    if (label && !speakers.includes(label)) speakers.push(label);
+  }
+
   return (
     <View style={{ gap: Spacing.three }}>
       {translationBar}
+
+      {onRenameSpeaker && speakers.length > 0 ? (
+        <View style={{ gap: Spacing.two }} testID="transcript-speakers">
+          <Body
+            small
+            color="textSecondary"
+            weight="medium"
+            style={{ letterSpacing: 1, textTransform: 'uppercase' }}>
+            Who is speaking
+          </Body>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+            {speakers.map((label) => {
+              const named = speakerNames[label];
+              return (
+                <Pressable
+                  key={label}
+                  testID={`speaker-rename-${label}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    named ? `${label} is ${named}. Change the name.` : `Give ${label} a real name`
+                  }
+                  onPress={() => onRenameSpeaker(label)}
+                  style={({ pressed }) => ({
+                    minHeight: MinTouchTarget,
+                    justifyContent: 'center',
+                    paddingHorizontal: Spacing.three,
+                    borderRadius: Radius.pill,
+                    borderWidth: 1,
+                    // A named speaker is outlined in brand blue, so it is obvious at a glance
+                    // which ones are still waiting for a name.
+                    borderColor: named ? Colors.brand : Colors.glassBorder,
+                    backgroundColor: pressed ? Colors.backgroundSelected : 'transparent',
+                  })}>
+                  <Body small color={named ? 'link' : 'textSecondary'} weight={named ? 'semibold' : 'regular'}>
+                    {named ? `${named} (${label})` : `Name ${label}`}
+                  </Body>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
       {failedWithTranscript ? (
         <GlassPanel style={{ borderColor: Colors.dangerBorder }}>
           <Body color="danger" accessibilityRole="alert">
@@ -1376,14 +1571,14 @@ function TranscriptTab({
           <TranscriptLine
             key={l.id}
             id={l.id}
-            speaker={l.speaker_label ?? 'Speaker'}
+            speaker={speakerName(l.speaker_label, speakerNames)}
             time={formatTime(l.start_ms)}
             lit={l.id === highlightId}
             last={i === lines.length - 1}
             onLineLayout={onLineLayout}
             language={language}
             words={wordsFor(i, l.text)}
-            spoken={`${l.speaker_label ?? 'Speaker'}, ${formatTime(l.start_ms)}. ${wordsFor(i, l.text)}`}
+            spoken={`${speakerName(l.speaker_label, speakerNames)}, ${formatTime(l.start_ms)}. ${wordsFor(i, l.text)}`}
             onSeek={onSeekMs ? () => onSeekMs(l.start_ms) : undefined}
             /* THE STAR MARKS WHAT WAS SAID, NEVER A TRANSLATION OF IT. `l.text` and not
                `wordsFor(i, ...)`: a highlight is a quote from the transcript, the database

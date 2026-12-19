@@ -11,6 +11,8 @@ import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
 import { holdSignOut } from '@/hooks/use-inactivity-signout';
 import { Screen } from '@/components/ui/screen';
+import { TemplateRow } from '@/components/notes/template-row';
+import { chooseNoteTemplate } from '@/lib/summaries';
 import { Section } from '@/components/ui/section';
 import { TextField } from '@/components/ui/text-field';
 import { TickBox } from '@/components/ui/tick-box';
@@ -154,6 +156,8 @@ export default function RecordScreen() {
   const [agreed, setAgreed] = useState<boolean | undefined>(undefined);
   const [confirmed, setConfirmed] = useState(false);
   const [title, setTitle] = useState('');
+  /** The template this recording will be written up with. The person's default to start. */
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'before' });
   const HOLDS_SIGN_OUT = stage.name === 'recording' || stage.name === 'sending';
 
@@ -421,6 +425,11 @@ export default function RecordScreen() {
       meetingId.current = made.meetingId;
       maxMinutes.current = made.maxMinutes;
 
+      // The template the person picked below the clock. Swallowed on failure: a recording that
+      // has already started must never be stopped because a template could not be set, and the
+      // server falls back to their default and then to the general template by itself.
+      if (templateId) void chooseNoteTemplate(made.meetingId, templateId).catch(() => undefined);
+
       uploader.current = makeUploader(
         usage.accountId,
         made.meetingId,
@@ -606,6 +615,7 @@ export default function RecordScreen() {
                 onChangeText={setTitle}
                 editable={!starting}
               />
+              <TemplateRow testID="record-template" onChange={setTemplateId} />
               {/* Centred on a phone, where it is the only thing on the screen and both thumbs
                   can reach it. Left on a wide window, with everything else on that edge. */}
               <View style={wide ? { alignSelf: 'flex-start' } : { alignItems: 'center' }}>

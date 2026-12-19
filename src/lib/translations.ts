@@ -11,10 +11,16 @@ export type TranslateKind = 'summary' | 'transcript';
 /** The translated words of a Summary tab, in the same order as the original. */
 export type SummaryTranslation = {
   overview: string;
+  /** The translated headings, one per section, in the template's order. */
+  headings?: string[];
+  /** The translated words, one list per section, each the same length as its original. */
+  sections?: string[][];
+  action_items: { text: string; due: string | null }[];
+  // Kept so a translation bought before 2026-12-18 still reads. A general-template note fills
+  // these from its sections, by key, exactly as the summary's own columns are filled.
   key_points: string[];
   decisions: string[];
   open_questions: string[];
-  action_items: { text: string; due: string | null }[];
 };
 
 /** The translated words of a transcript: one spoken line, or one pasted paragraph, each. */
@@ -33,7 +39,7 @@ export const TRANSLATED_LABEL = 'Translated by AI';
  * This must match PROMPT_VERSION in supabase/functions/translate/translate.ts.
  * __tests__/translate-claude-test.ts keeps the two in step.
  */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 export const MESSAGES = {
   problem: 'Gyan could not translate this note just now. Please try again.',
