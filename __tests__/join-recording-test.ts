@@ -451,7 +451,9 @@ const pieceText = (i: number) => `<${i}>`;
  * fine for a join that never looks anywhere else. A block join reads `blocks/` too, so this one
  * keeps the two folders separate and remembers what was written into each.
  */
-function fakeBlockAdmin(options: { parts: number; unreadable?: number[]; ext?: string } = { parts: 7 }) {
+function fakeBlockAdmin(
+  options: { parts: number; unreadable?: number[]; ext?: string; brokenBlocks?: string[] } = { parts: 7 },
+) {
   const ext = options.ext ?? '.webm';
   const blocks = new Map<string, string>();
   const finals: { path: string; text: string }[] = [];
@@ -483,6 +485,11 @@ function fakeBlockAdmin(options: { parts: number; unreadable?: number[]; ext?: s
           downloaded.push(path);
           const blockName = path.includes('/blocks/') ? path.split('/').pop() ?? '' : '';
           if (blockName) {
+            // Listed, but the store will not hand it over -- which is a different thing from
+            // never having been written, and has to be treated differently.
+            if (options.brokenBlocks?.includes(blockName)) {
+              return Promise.resolve({ data: null, error: { message: 'gone' } });
+            }
             const held = blocks.get(blockName);
             return Promise.resolve(
               held === undefined
@@ -667,5 +674,57 @@ describe('fetching many things at once', () => {
 
   test('an empty list is not a special case', async () => {
     expect(await mapWithLimit([], 4, async () => 1)).toEqual([]);
+  });
+});
+
+describe('a long recording that is bigger than the store will take', () => {
+  test('IS HONESTLY SHORTENED, never left retrying for ever', async () => {
+    // Four hours at 32 kbps comes to about 57 MB against a 50 MB ceiling, so the blocks of a
+    // very long meeting can be too big between them. That is the end of the audio, not a
+    // failure -- and it has to be, because asking again could never get past a ceiling. Calling
+    // it "could not join" would leave the longest recordings in a loop for ever.
+    const admin = fakeBlockAdmin({ parts: 7 });
+    // Each piece is three bytes, so two blocks of three pieces are nine bytes each.
+    const tight = { blockParts: 3, maxBytes: 12 };
+
+    await runJoin(blockDeps(admin, tight));
+    await runJoin(blockDeps(admin, tight));
+    const result = await runJoin(blockDeps(admin, tight));
+
+    // The first block fits under the ceiling; the second would not, so the recording ends there.
+    expect(result).toMatchObject({ ok: true, done: true, parts: 3 });
+    expect(admin.finals[0].text).toBe(wholeRecording(3));
+    // And it really was queued, which is the part that makes it a note rather than a dead end.
+    expect(admin.rpcs.find((r) => r.name === 'browser_recording_ready')).toBeDefined();
+  });
+
+  test('A BLOCK THAT VANISHED IS SIMPLY BUILT AGAIN', async () => {
+    // Nothing anywhere records how far the join got except the blocks themselves, so losing one
+    // is not a problem to recover from -- it is just less work already done. This is the whole
+    // reason the progress lives in the names rather than in a column.
+    const admin = fakeBlockAdmin({ parts: 7 });
+    await runJoin(blockDeps(admin));
+    await runJoin(blockDeps(admin));
+    admin.blocks.delete('000000_000002.webm');
+
+    // Picks up from piece zero again, rebuilds, and still ends with the whole recording.
+    for (let call = 0; call < 4; call++) await runJoin(blockDeps(admin));
+    expect(admin.finals[0].text).toBe(wholeRecording(7));
+  });
+
+  test('a block the store WILL NOT HAND BACK is a failure, not a short recording', async () => {
+    // The other way to come up short, and it must NOT be read as the end of the audio: gluing
+    // the rest on would make a file that plays for a while and then goes wrong, which is the one
+    // outcome worse than a short recording because nothing looks broken until somebody listens.
+    const admin = fakeBlockAdmin({ parts: 7, brokenBlocks: ['000000_000002.webm'] });
+    await runJoin(blockDeps(admin));
+    await runJoin(blockDeps(admin));
+
+    const result = await runJoin(blockDeps(admin));
+    expect(result).toMatchObject({ ok: false, reason: 'join_failed' });
+    expect(admin.finals).toEqual([]);
+    // And nothing was queued or thrown away on the strength of it.
+    expect(admin.rpcs).toEqual([]);
+    expect(admin.removed).toEqual([]);
   });
 });

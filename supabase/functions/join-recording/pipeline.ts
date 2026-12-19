@@ -465,29 +465,43 @@ export async function runJoin(deps: JoinDeps): Promise<JoinResult> {
   if (covered > 0) {
     // The blocks are few and large, so this is a handful of reads rather than thousands.
     const earlier = await gather(deps, done.map((b) => blockPath(b.first, b.last)), deps.maxBytes, budgetUntil);
-    if (earlier.taken < done.length) {
-      // A block that will not come back cannot be skipped -- everything after it continues a
-      // stream that is not there. Rather than write a corrupt file, say so and keep the pieces.
+    // TWO VERY DIFFERENT REASONS TO COME UP SHORT HERE, and telling them apart matters.
+    //
+    // A BLOCK THAT WILL NOT COME BACK cannot be skipped -- everything after it continues a
+    // stream that is not there. Rather than write a corrupt file, say so and keep the pieces.
+    if (earlier.taken < done.length && (!earlier.ended || earlier.taken === 0)) {
       return { ok: false, reason: 'join_failed', message: MESSAGES.joinFailed };
     }
-    const room = deps.maxBytes - earlier.bytes;
-    if (room <= 0) {
+
+    if (earlier.taken < done.length) {
+      // THE CEILING, reached inside the blocks themselves. That really is the end of this
+      // recording, so it finishes honestly shortened rather than failing -- and it MUST, because
+      // no amount of asking again would ever get past it. A four-hour meeting comes to about
+      // 57 MB against a 50 MB ceiling, so this is reachable rather than theoretical, and calling
+      // it a failure would leave the longest recordings retrying for ever.
       chunks = earlier.chunks;
       bytes = earlier.bytes;
-      parts = covered;
+      parts = done[earlier.taken - 1].last + 1;
     } else {
-      // Trim the tail to what is left of the ceiling, piece by piece, so the file is honestly
-      // shorter rather than cut off mid-piece.
-      let keptBytes = 0;
-      let kept = 0;
-      for (const chunk of got.chunks) {
-        if (keptBytes + chunk.byteLength > room) break;
-        keptBytes += chunk.byteLength;
-        kept++;
+      const room = deps.maxBytes - earlier.bytes;
+      if (room <= 0) {
+        chunks = earlier.chunks;
+        bytes = earlier.bytes;
+        parts = covered;
+      } else {
+        // Trim the tail to what is left of the ceiling, piece by piece, so the file is honestly
+        // shorter rather than cut off mid-piece.
+        let keptBytes = 0;
+        let kept = 0;
+        for (const chunk of got.chunks) {
+          if (keptBytes + chunk.byteLength > room) break;
+          keptBytes += chunk.byteLength;
+          kept++;
+        }
+        chunks = [...earlier.chunks, ...got.chunks.slice(0, kept)];
+        bytes = earlier.bytes + keptBytes;
+        parts = covered + kept;
       }
-      chunks = [...earlier.chunks, ...got.chunks.slice(0, kept)];
-      bytes = earlier.bytes + keptBytes;
-      parts = covered + kept;
     }
   }
 
