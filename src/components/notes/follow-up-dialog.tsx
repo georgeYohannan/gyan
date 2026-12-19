@@ -143,7 +143,9 @@ export function FollowUpDialog({ meetingId, visible, onClose }: FollowUpDialogPr
     try {
       // Save first, so what is translated is what is on screen rather than what Claude wrote.
       await keepEdits();
-      let content = (await getSavedTranslation(meetingId, 'follow_up', code).catch(() => undefined)) as
+      // Asked for by the DRAFT'S id, not the note's: a draft is one per person, so two people
+      // translating their own follow-up into the same language would otherwise collide.
+      let content = (await getSavedTranslation(meetingId, 'follow_up', code, draft?.id).catch(() => undefined)) as
         | FollowUpTranslation
         | undefined;
       if (!content) {

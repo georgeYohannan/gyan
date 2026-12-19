@@ -3853,3 +3853,79 @@ begin
 end $$;
 reset role;
 reset request.jwt.claim.sub;
+
+-- ======================================================================
+\echo '--- 37. two people, one note, two follow-ups, two translations (prompt 21) ---'
+-- ======================================================================
+-- A summary and a transcript are ONE PER NOTE, so a translation of one is named by
+-- (meeting, kind, language). A DRAFT IS ONE PER PERSON, so without the draft's own id in
+-- `source_id` two people on an account translating their own follow-up into the same language
+-- would overwrite each other -- or one of them would be shown the other's half-finished email.
+set role postgres;
+
+do $$
+declare
+  a_account uuid;
+  note uuid;
+  owner_person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  mate uuid := 'cccccccc-0000-4000-8000-000000000003';
+  owner_draft uuid;
+  mate_draft uuid;
+  claimed record;
+begin
+  select id into a_account from public.accounts where owner_id = owner_person;
+  select id into note from public.meetings where title = 'A call to follow up';
+
+  select id into owner_draft from public.follow_up_drafts where meeting_id = note and created_by = owner_person;
+  select id into mate_draft from public.follow_up_drafts where meeting_id = note and created_by = mate;
+
+  if owner_draft is distinct from mate_draft and owner_draft is not null and mate_draft is not null then
+    raise notice 'PASS: two people on one account have two different drafts of the same note';
+  else
+    raise notice 'FAIL: the two drafts are % and %', owner_draft, mate_draft;
+  end if;
+
+  -- Each one's translation is claimed against THEIR OWN draft.
+  select * into claimed from public.claim_translation(note, owner_person, 'follow_up', 'es');
+  if claimed.source_id = owner_draft then
+    raise notice 'PASS: a follow-up translation is claimed against that person''s own draft';
+  else
+    raise notice 'FAIL: the owner''s claim pointed at %', claimed.source_id;
+  end if;
+
+  select * into claimed from public.claim_translation(note, mate, 'follow_up', 'es');
+  if claimed.source_id = mate_draft then
+    raise notice 'PASS: and the teammate''s claim points at theirs, not at the owner''s';
+  else
+    raise notice 'FAIL: the teammate''s claim pointed at %', claimed.source_id;
+  end if;
+
+  -- Both can be saved into the same language without either replacing the other.
+  perform public.save_translation(note, a_account, 'follow_up', owner_draft, 'es',
+                                  '{"v":3,"subject":"Mio","body":"El mio."}', 10, 0.0001);
+  perform public.save_translation(note, a_account, 'follow_up', mate_draft, 'es',
+                                  '{"v":3,"subject":"Suyo","body":"El suyo."}', 10, 0.0001);
+  if (select count(*) from public.translations where kind = 'follow_up' and language = 'es') = 2 then
+    raise notice 'PASS: two people''s Spanish follow-ups sit side by side, neither overwritten';
+  else
+    raise notice 'FAIL: there are % Spanish follow-up translations',
+      (select count(*) from public.translations where kind = 'follow_up' and language = 'es');
+  end if;
+
+  -- A person with no draft has nothing to translate, and is told so rather than given one.
+  begin
+    perform public.claim_translation(note, 'bbbbbbbb-0000-4000-8000-000000000002', 'follow_up', 'es');
+    raise notice 'FAIL: somebody not on the account claimed a translation';
+  exception when others then
+    raise notice 'PASS: somebody who is not on the account cannot claim one at all';
+  end;
+
+  begin
+    perform public.claim_translation(note, owner_person, 'invented_kind', 'es');
+    raise notice 'FAIL: a made-up kind was accepted';
+  exception when others then
+    raise notice 'PASS: a kind that is not one of the three is refused';
+  end;
+end $$;
+reset role;
+reset request.jwt.claim.sub;

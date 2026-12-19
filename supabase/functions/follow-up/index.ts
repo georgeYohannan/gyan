@@ -203,7 +203,16 @@ Deno.serve(async (req) => {
         call: makeCaller(client),
         countTokens: makeCounter(client),
       });
-      return reply({ ok: true, subject: draft.subject, body: draft.body, language: draft.language, tone });
+      return reply({
+        ok: true,
+        // The row's own id, so the app can ask for THIS draft's translation rather than
+        // whichever of the account's drafts for this note happened to be saved first.
+        id: draft.id,
+        subject: draft.subject,
+        body: draft.body,
+        language: draft.language,
+        tone,
+      });
     } catch (e) {
       const message = e instanceof FollowUpError ? e.message : MESSAGES.unknown;
       return reply({ ok: false, message }, e instanceof FollowUpError ? 400 : 500);

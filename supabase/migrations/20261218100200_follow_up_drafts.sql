@@ -135,13 +135,14 @@ create function public.finish_follow_up_draft(
   p_tokens numeric,
   p_cost numeric
 )
-returns void
+returns uuid
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   note_account uuid;
+  saved uuid;
 begin
   select m.account_id into note_account from public.meetings m where m.id = p_meeting_id;
   if note_account is null
@@ -163,10 +164,16 @@ begin
         body = excluded.body,
         language = excluded.language,
         edited_at = null,
-        updated_at = now();
+        updated_at = now()
+  returning id into saved;
 
   insert into public.ai_usage (account_id, meeting_id, kind, provider, units, cost)
   values (note_account, p_meeting_id, 'follow_up', 'anthropic', p_tokens, p_cost);
+
+  -- The row's own id goes back, because a draft is one PER PERSON: a translation of one is
+  -- saved against the draft and not against the note, or two people on an account translating
+  -- their own follow-up into the same language would overwrite each other.
+  return saved;
 end;
 $$;
 

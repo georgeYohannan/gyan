@@ -22,7 +22,15 @@ export const TONE_LABELS: Record<Tone, { label: string; note: string }> = {
   brief: { label: 'Brief', note: 'As short as it can be and still be clear.' },
 };
 
-export type Draft = { subject: string; body: string; tone: Tone; language: string; edited: boolean };
+export type Draft = {
+  /** The row's own id. A translation of a draft is saved against THIS, not against the note. */
+  id: string;
+  subject: string;
+  body: string;
+  tone: Tone;
+  language: string;
+  edited: boolean;
+};
 
 export type Recipient = {
   userId: string;
@@ -48,12 +56,13 @@ export const MESSAGES = {
 export async function getDraft(meetingId: string): Promise<Draft | undefined> {
   const { data, error } = await getSupabase()
     .from('follow_up_drafts')
-    .select('subject, body, tone, language, edited_at')
+    .select('id, subject, body, tone, language, edited_at')
     .eq('meeting_id', meetingId)
     .maybeSingle();
   if (error) throw new Error(MESSAGES.loadFailed);
   if (!data) return undefined;
   return {
+    id: (data.id as string) ?? '',
     subject: (data.subject as string) ?? '',
     body: (data.body as string) ?? '',
     tone: ((data.tone as Tone) ?? 'friendly') as Tone,
@@ -69,7 +78,7 @@ export async function draftFollowUp(meetingId: string, tone: Tone): Promise<Draf
   const { data, error, response } = (await getSupabase().functions.invoke('follow-up', {
     body: { meeting_id: meetingId, mode: 'draft', tone },
   })) as {
-    data?: { subject?: string; body?: string; language?: string; message?: string };
+    data?: { id?: string; subject?: string; body?: string; language?: string; message?: string };
     error: { message?: string } | null;
     response?: Response;
   };
@@ -78,6 +87,9 @@ export async function draftFollowUp(meetingId: string, tone: Tone): Promise<Draf
     throw new Error(typeof data?.message === 'string' ? data.message : MESSAGES.draftFailed);
   }
   return {
+    // The server has just written the row; its id comes back on the next read. Until then the
+    // draft cannot be translated, which is correct: there is nothing saved to translate against.
+    id: data.id ?? '',
     subject: data.subject ?? '',
     body: data.body,
     tone,

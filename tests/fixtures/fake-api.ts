@@ -614,6 +614,9 @@ export const SUMMARY_SALES: Row = {
 /** The names somebody has given the speakers on the note. Empty unless a test sets them. */
 export const SPEAKER_NAMES: Row[] = [];
 
+/** One draft per note per person, so it has an id of its own. */
+export const FOLLOW_UP_DRAFT_ID = '88888888-8888-4888-8888-888888888881';
+
 export const ACTION_ITEMS: Row[] = [
   { id: 'a1', text: 'Send the test plan', owner_name: 'Priya', due_text: 'Friday', start_ms: 65000, done: false },
   { id: 'a2', text: 'Check sign up on an old phone', owner_name: null, due_text: null, start_ms: 4200, done: false },
@@ -632,6 +635,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['El registro es lento en los teléfonos', 'Dos personas lo probaron esta semana', 'El diseño no cambió'],
     decisions: ['Publicar la pantalla de registro el viernes', 'Mantener la pantalla antigua hasta entonces'],
     open_questions: ['¿Quién escribe la nota de lanzamiento?'],
+    headings: ['Puntos clave', 'Decisiones', 'Preguntas abiertas'],
+    sections: [['El registro es lento en los teléfonos', 'Dos personas lo probaron esta semana', 'El diseño no cambió'], ['Publicar la pantalla de registro el viernes', 'Mantener la pantalla antigua hasta entonces'], ['¿Quién escribe la nota de lanzamiento?']],
     action_items: [
       { text: 'Enviar el plan de pruebas', due: 'viernes' },
       { text: 'Probar el registro en un teléfono antiguo', due: null },
@@ -644,6 +649,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ["L'inscription est lente sur les téléphones", "Deux personnes l'ont testée cette semaine", "Le design n'a pas changé"],
     decisions: ["Publier l'écran d'inscription vendredi", "Garder l'ancien écran jusque-là"],
     open_questions: ['Qui rédige la note de version ?'],
+    headings: ['Points clés', 'Décisions', 'Questions ouvertes'],
+    sections: [["L'inscription est lente sur les téléphones", "Deux personnes l'ont testée cette semaine", "Le design n'a pas changé"], ["Publier l'écran d'inscription vendredi", "Garder l'ancien écran jusque-là"], ['Qui rédige la note de version ?']],
     action_items: [
       { text: 'Envoyer le plan de test', due: 'vendredi' },
       { text: "Tester l'inscription sur un vieux téléphone", due: null },
@@ -656,6 +663,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['फ़ोन पर साइन अप धीमा है', 'इस हफ़्ते दो लोगों ने इसे जाँचा', 'डिज़ाइन में कोई बदलाव नहीं हुआ'],
     decisions: ['साइन अप स्क्रीन शुक्रवार को जारी करें', 'तब तक पुरानी स्क्रीन रखें'],
     open_questions: ['रिलीज़ नोट कौन लिखेगा?'],
+    headings: ['मुख्य बातें', 'निर्णय', 'खुले प्रश्न'],
+    sections: [['फ़ोन पर साइन अप धीमा है', 'इस हफ़्ते दो लोगों ने इसे जाँचा', 'डिज़ाइन में कोई बदलाव नहीं हुआ'], ['साइन अप स्क्रीन शुक्रवार को जारी करें', 'तब तक पुरानी स्क्रीन रखें'], ['रिलीज़ नोट कौन लिखेगा?']],
     action_items: [
       { text: 'जाँच की योजना भेजें', due: 'शुक्रवार' },
       { text: 'पुराने फ़ोन पर साइन अप जाँचें', due: null },
@@ -668,6 +677,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['التسجيل بطيء على الهواتف', 'اختبرها شخصان هذا الأسبوع', 'لم يتغير التصميم نفسه'],
     decisions: ['نشر شاشة التسجيل يوم الجمعة', 'الإبقاء على الشاشة القديمة حتى ذلك الحين'],
     open_questions: ['من يكتب ملاحظة الإصدار؟'],
+    headings: ['النقاط الرئيسية', 'القرارات', 'الأسئلة المفتوحة'],
+    sections: [['التسجيل بطيء على الهواتف', 'اختبرها شخصان هذا الأسبوع', 'لم يتغير التصميم نفسه'], ['نشر شاشة التسجيل يوم الجمعة', 'الإبقاء على الشاشة القديمة حتى ذلك الحين'], ['من يكتب ملاحظة الإصدار؟']],
     action_items: [
       { text: 'إرسال خطة الاختبار', due: 'الجمعة' },
       { text: 'اختبار التسجيل على هاتف قديم', due: null },
@@ -680,6 +691,8 @@ export const SUMMARY_TRANSLATIONS: Record<string, Row> = {
     key_points: ['スマートフォンでのサインアップが遅い', '今週2人がテストした', 'デザイン自体は変更していない'],
     decisions: ['金曜日にサインアップ画面を公開する', 'それまでは古い画面を残す'],
     open_questions: ['リリースノートは誰が書きますか?'],
+    headings: ['要点', '決定事項', '未解決の質問'],
+    sections: [['スマートフォンでのサインアップが遅い', '今週2人がテストした', 'デザイン自体は変更していない'], ['金曜日にサインアップ画面を公開する', 'それまでは古い画面を残す'], ['リリースノートは誰が書きますか?']],
     action_items: [
       { text: 'テスト計画を送る', due: '金曜日' },
       { text: '古いスマートフォンでサインアップを確認する', due: null },
@@ -1485,9 +1498,26 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         return json(route, { ok: true, recipients: data.recapPeople }, 200);
       }
       if (asked.mode === 'draft') {
+        // The real function saves the row and hands its id back, because a draft is one PER
+        // PERSON and a translation of one is saved against the draft rather than the note.
+        data.followUpDraft = {
+          id: FOLLOW_UP_DRAFT_ID,
+          subject: data.followUpReply.subject,
+          body: data.followUpReply.body,
+          tone: asked.tone ?? 'friendly',
+          language: 'en',
+          edited_at: null,
+        };
         return json(
           route,
-          { ok: true, subject: data.followUpReply.subject, body: data.followUpReply.body, language: 'en', tone: asked.tone },
+          {
+            ok: true,
+            id: FOLLOW_UP_DRAFT_ID,
+            subject: data.followUpReply.subject,
+            body: data.followUpReply.body,
+            language: 'en',
+            tone: asked.tone,
+          },
           200,
         );
       }
@@ -2016,6 +2046,7 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         recorder.functionCalls.push({ name: fn, body });
         const asked = body as { p_subject: string; p_body: string };
         data.followUpDraft = {
+          id: (data.followUpDraft?.id as string) ?? FOLLOW_UP_DRAFT_ID,
           subject: asked.p_subject,
           body: asked.p_body,
           tone: (data.followUpDraft?.tone as string) ?? 'friendly',

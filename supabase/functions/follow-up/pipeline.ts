@@ -132,7 +132,7 @@ export type DraftOptions = {
 };
 
 /** Asks Claude for a draft, checks it, saves it. Returns what to show the person. */
-export async function runDraft(o: DraftOptions): Promise<Draft & { language: string }> {
+export async function runDraft(o: DraftOptions): Promise<Draft & { language: string; id: string }> {
   const { data: claim, error: claimError } = await o.admin
     .rpc('claim_follow_up_draft', { p_meeting_id: o.meetingId, p_user_id: o.userId, p_tone: o.tone })
     .single<Claim>();
@@ -194,7 +194,7 @@ export async function runDraft(o: DraftOptions): Promise<Draft & { language: str
     throw new FollowUpError(MESSAGES.badShape);
   }
 
-  const { error: saveError } = await o.admin.rpc('finish_follow_up_draft', {
+  const { data: savedId, error: saveError } = await o.admin.rpc('finish_follow_up_draft', {
     p_meeting_id: o.meetingId,
     p_user_id: o.userId,
     p_tone: o.tone,
@@ -206,7 +206,9 @@ export async function runDraft(o: DraftOptions): Promise<Draft & { language: str
   });
   if (saveError) throw new FollowUpError(MESSAGES.unknown);
 
-  return { ...draft, language: claim.writer_language };
+  // The row's own id, so the app can ask for THIS draft's translation. A draft is one per
+  // person, so (meeting, kind, language) alone would not name one row.
+  return { ...draft, language: claim.writer_language, id: typeof savedId === 'string' ? savedId : '' };
 }
 
 export type SendOptions = {

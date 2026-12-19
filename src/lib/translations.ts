@@ -115,14 +115,25 @@ export async function getSavedTranslation(
   meetingId: string,
   kind: TranslateKind,
   language: string,
+  /**
+   * Which thing on the note, when the note can hold more than one.
+   *
+   * REQUIRED FOR A FOLLOW-UP DRAFT, and the reason is not tidiness. A summary and a transcript
+   * are one per note, so (meeting, kind, language) names exactly one row. A DRAFT IS ONE PER
+   * PERSON, so two people on an account each translating their own follow-up into Spanish make
+   * two rows that match on all three -- and without this the read would either throw on finding
+   * two or hand somebody their colleague's half-finished email.
+   */
+  sourceId?: string,
 ): Promise<TranslationContent | undefined> {
-  const { data, error } = await getSupabase()
+  let query = getSupabase()
     .from('translations')
     .select('content')
     .eq('meeting_id', meetingId)
     .eq('kind', kind)
-    .eq('language', language)
-    .maybeSingle();
+    .eq('language', language);
+  if (sourceId) query = query.eq('source_id', sourceId);
+  const { data, error } = await query.maybeSingle();
   if (error) throw error;
   if (!data) return undefined;
   return readContent(kind, data.content, true);
