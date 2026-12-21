@@ -1494,3 +1494,28 @@ check`.** `expo-doctor` passing means the versions agree with each other, not th
 The upgrade was put back with `git stash` rather than deleted, so it can be picked up again —
 it is a real bug worth reporting to Expo, and narrowing it to one package is work still to do.
 Gyan stays on SDK 58.0.x until then.
+
+## 2026-12-21 — Sleek, the design tool, is paid for until December 2027
+
+Sleek ([sleek.design](https://sleek.design)) drew the four screen pictures in `docs/design/sleek/`
+on 2026-11-18. Nothing written down said whether the account behind them was still paid for, so
+here it is.
+
+The account is on the **Pro plan, billed yearly**, bought on 2026-12-15. One project lives in it:
+**Gyan**, id `tWmySNLIkTd` — the same id already named in `docs/design/sleek/README.md`. Credit use
+is 323 of 43,000 for the period, so the allowance is nowhere near spent.
+
+**Access ends on 2027-12-14, and the plan is set to cancel at that date.** It will not renew on its
+own. Everything works normally until then. If Sleek is still wanted after that, somebody has to turn
+renewal back on in the Sleek billing settings before 2027-12-14.
+
+### How this was checked
+
+A read-only call to `GET /api/v1/projects`, using the `SLEEK_API_KEY` in `.env.local`, answered
+`200` with the Gyan project. A free or capped account answers `403 FORBIDDEN` or `out_of_credits`
+instead, so a plain `200` is what confirms the plan is live. The rest — plan name, billing period,
+credit count, end date — was read off the Sleek dashboard, because the API has no billing endpoint
+to ask.
+
+The key stays in `.env.local`, which is never committed. Sleek is a **build-time tool only**: no
+app code calls it, and no key of Sleek's ever reaches a user's phone.
