@@ -11,6 +11,7 @@ import { Heading } from '@/components/ui/heading';
 import { NavRow } from '@/components/ui/nav-row';
 import { Pressable } from '@/components/ui/pressable';
 import { Screen } from '@/components/ui/screen';
+import { ChannelSection } from '@/components/settings/channel-section';
 import { Section } from '@/components/ui/section';
 import { SettingRow } from '@/components/ui/setting-row';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -38,6 +39,11 @@ import {
   type CalendarConnection,
   type Rule,
 } from '@/lib/calendar';
+import {
+  OUTCOME_MESSAGE as CHANNEL_OUTCOME,
+  getChannels,
+  type ChannelState,
+} from '@/lib/channels';
 import { getBotSettings, MESSAGES as BOT_MESSAGES, saveBotName, type BotSettings } from '@/lib/meeting-bot';
 
 type Load =
@@ -65,7 +71,7 @@ type Load =
  */
 export default function IntegrationsScreen() {
   // The sign-in sends the browser back here with a word saying how it went.
-  const params = useLocalSearchParams<{ calendar?: string }>();
+  const params = useLocalSearchParams<{ calendar?: string; channel?: string }>();
   const [outcome, setOutcome] = useState<string | undefined>();
 
   const [load, setLoad] = useState<Load>({ state: 'loading' });
@@ -85,13 +91,22 @@ export default function IntegrationsScreen() {
   const [nameDraft, setNameDraft] = useState('');
   const [nameProblem, setNameProblem] = useState<string>();
   const [asking, setAsking] = useState(false);
+  const [channels, setChannels] = useState<ChannelState | undefined>();
 
   const refresh = useCallback(() => {
     setLoad({ state: 'loading' });
-    Promise.all([getCalendar(), getBotSettings().catch(() => undefined)])
-      .then(([mine, botSettings]) => {
+    // Three reads at once, and TWO OF THEM ARE ALLOWED TO FAIL. The calendar is this page's
+    // reason to exist; the bot settings and the channels are extra, and one of them being
+    // unreadable must not leave the whole page saying it is broken.
+    Promise.all([
+      getCalendar(),
+      getBotSettings().catch(() => undefined),
+      getChannels().catch(() => undefined),
+    ])
+      .then(([mine, botSettings, channelSettings]) => {
         setConnection(mine);
         setBot(botSettings);
+        setChannels(channelSettings);
         if (mine) {
           setRule(mine.rule);
           setSkipWords(mine.skipWords.join(', '));
@@ -115,6 +130,16 @@ export default function IntegrationsScreen() {
     // A connection was just made or just refused, so what is on screen is out of date.
     if (word === 'connected') refresh();
   }, [params.calendar, refresh]);
+
+  // The same shape again for Slack, under its own word in the address so the two cannot be
+  // mistaken for each other -- `?calendar=connected` and `?channel=connected` say different
+  // things and land on the same screen.
+  useEffect(() => {
+    const word = typeof params.channel === 'string' ? params.channel : '';
+    if (word === '') return;
+    setOutcome(CHANNEL_OUTCOME[word] ?? CHANNEL_OUTCOME.failed);
+    if (word === 'connected') refresh();
+  }, [params.channel, refresh]);
 
   async function connect(which: 'google' | 'microsoft') {
     setBusy(which);
@@ -524,6 +549,11 @@ export default function IntegrationsScreen() {
         onConfirm={disconnect}
         onCancel={() => setAsking(false)}
       />
+
+      {/* Posting into a channel. BELOW the calendar on purpose: a calendar is something Gyan
+          READS, and a channel is somewhere Gyan WRITES, and this page is read by somebody
+          deciding how much of their work Gyan may touch. */}
+      <ChannelSection channels={channels} onChanged={refresh} />
 
       <View style={{ height: Spacing.six }} />
     </Screen>

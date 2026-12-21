@@ -110,6 +110,14 @@ describe('the app has no way to show text as HTML', () => {
         expect(source).toContain('.includes(asked.hostname.toLowerCase())');
         expect(source).not.toMatch(/hostname[^\n]*endsWith/);
       },
+      // THE FOURTH, added in prompt 22 for connecting a Slack channel. It is the calendar's case
+      // exactly -- an address on somebody ELSE'S website, handed to us by our own server -- so it
+      // is checked the same way and held to the same two promises: one named host, and no suffix
+      // match anywhere near a hostname.
+      isSlackSignIn: (source) => {
+        expect(source).toContain("asked.hostname.toLowerCase() === 'slack.com'");
+        expect(source).not.toMatch(/hostname[^\n]*endsWith/);
+      },
     };
 
     const openers = appFiles
@@ -149,9 +157,9 @@ describe('the app has no way to show text as HTML', () => {
       expect(source).toContain("asked.protocol !== 'https:'");
       checks[named](source);
     }
-    // Three, and each one is named above. A fourth appearing is a decision somebody has to make
+    // Four, and each one is named above. A fifth appearing is a decision somebody has to make
     // on purpose rather than a line that slipped in.
-    expect(openers.length).toBeLessThanOrEqual(3);
+    expect(openers.length).toBeLessThanOrEqual(4);
   });
 });
 

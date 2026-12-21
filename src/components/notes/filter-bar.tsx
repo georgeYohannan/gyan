@@ -7,42 +7,14 @@
  * spacing or which filters it offers, and nobody would notice until somebody filtered on one
  * screen and got different results on the other.
  */
-import { View } from 'react-native';
-
 import { Body } from '@/components/ui/body';
+import { FilterChip, PillRow, QuickPill } from '@/components/ui/pills';
 import { Pressable } from '@/components/ui/pressable';
 import { WORKING_STATUSES, type Status } from '@/components/ui/status-badge';
 import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 import { describeRange, PRESET_LABEL } from '@/lib/dates';
 import { SOURCE_LABEL } from '@/lib/notes';
 import { filterCount, filtersFor, isEmptyView, type ViewState } from '@/lib/notes-search';
-
-/** One filter that is on, which can be taken off on its own. */
-function FilterChip({ label, onRemove, testIDPrefix }: { label: string; onRemove: () => void; testIDPrefix: string }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      testID={`${testIDPrefix}-filter-chip-${label}`}
-      accessibilityLabel={`Remove the ${label} filter`}
-      onPress={onRemove}
-      style={({ pressed }) => ({
-        minHeight: MinTouchTarget,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: Spacing.two,
-        paddingHorizontal: Spacing.three,
-        borderRadius: Radius.pill,
-        borderWidth: 1,
-        borderColor: Colors.glassBorder,
-        backgroundColor: pressed ? Colors.backgroundSelected : Colors.glass,
-      })}>
-      <Body small>{label}</Body>
-      <Body small color="textSecondary" accessibilityElementsHidden>
-        {'✕'}
-      </Body>
-    </Pressable>
-  );
-}
 
 /**
  * THE FOUR QUICK FILTERS, which are the whole filter sheet's four commonest answers.
@@ -128,40 +100,18 @@ export function FilterBar({ view, onChange, onOpen, onClear, testIDPrefix }: Fil
   const quietChips = quick !== undefined && quick !== 'all';
 
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two }}>
+    <PillRow>
       {QUICK_ORDER.map((name) => {
         const lit = quick === name;
         return (
-          <Pressable
+          <QuickPill
             key={name}
             testID={`${testIDPrefix}-quick-${name}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected: lit }}
-            // PHONES READ accessibilityState; THE WEB READS NEITHER OF IT. react-native-web
-            // 0.21 handles `accessibilityState` only inside TouchableWithoutFeedback and its
-            // disabled check -- a Pressable's selected/checked/busy is dropped without a word,
-            // so a lit pill was telling a screen reader nothing at all and the blue border was
-            // the only cue there was. Six other files in this app already pass both and say so
-            // in a comment; this row was written on 2026-12-14 and missed the pattern. The
-            // browser suite caught it.
-            //
-            // `aria-pressed` RATHER THAN `aria-selected`, because the role here is button and
-            // ARIA only allows aria-selected on gridcell, option, row and tab. A pill that is
-            // on is a button that is pressed, which is exactly what aria-pressed means.
-            aria-pressed={lit}
-            accessibilityLabel={QUICK_SPOKEN[name]}
+            label={QUICK_LABEL[name]}
+            spokenLabel={QUICK_SPOKEN[name]}
+            lit={lit}
             onPress={() => onChange(withQuick(view, lit ? 'all' : name))}
-            style={({ pressed }) => ({
-              minHeight: MinTouchTarget,
-              justifyContent: 'center',
-              paddingHorizontal: Spacing.three,
-              borderRadius: Radius.pill,
-              borderWidth: 1,
-              borderColor: lit ? Colors.brand : Colors.glassBorder,
-              backgroundColor: lit || pressed ? Colors.backgroundSelected : Colors.glass,
-            })}>
-            <Body small>{QUICK_LABEL[name]}</Body>
-          </Pressable>
+          />
         );
       })}
 
@@ -228,6 +178,6 @@ export function FilterBar({ view, onChange, onOpen, onClear, testIDPrefix }: Fil
           </Body>
         </Pressable>
       ) : null}
-    </View>
+    </PillRow>
   );
 }

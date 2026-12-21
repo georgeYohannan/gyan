@@ -17,6 +17,7 @@ import { getPlanAndUsage, type PlanAndUsage } from '@/lib/plans';
 import { useProfile } from '@/lib/profile';
 import { getSecuritySettings, getTwoFactor, type SecuritySettings, type TwoFactor } from '@/lib/security';
 import { DEFAULT_SETTINGS, getRecapSettings, shortRecipients, type RecapSettings } from '@/lib/recaps';
+import { getReminders, type ReminderSettings } from '@/lib/reminders';
 import { listTeam, seatsSentence, type Team } from '@/lib/team';
 
 type Summaries = {
@@ -26,6 +27,7 @@ type Summaries = {
   security?: SecuritySettings;
   twoFactor?: TwoFactor;
   calendar?: CalendarConnection;
+  reminders?: ReminderSettings;
 };
 
 /**
@@ -54,6 +56,20 @@ function securitySummary(security?: SecuritySettings, twoFactor?: TwoFactor): st
  * in prompt 15, and it went under "How Gyan works" because a connected calendar is something
  * Gyan acts on your behalf with, not something about who you are.)
  */
+/**
+ * The Reminders row's own line.
+ *
+ * Deliberately NOT `stateSentence` from the lib: that writes a full sentence for the top of the
+ * reminders page, and a row in a list of nine needs three or four words. The two say the same
+ * thing at two different lengths, which is why only one of them is shared.
+ */
+function reminderSummary(settings: ReminderSettings | undefined): string {
+  if (!settings) return 'Emails about your to-dos';
+  if (!settings.dueSoon && !settings.weekly) return 'Off';
+  if (settings.dueSoon && settings.weekly) return 'Due soon, and weekly';
+  return settings.dueSoon ? 'When something is due' : 'Once a week';
+}
+
 export default function SettingsScreen() {
   const { session, signOut } = useAuth();
   const { displayName, languageCode } = useProfile();
@@ -71,7 +87,8 @@ export default function SettingsScreen() {
       getSecuritySettings().catch(() => undefined),
       getTwoFactor().catch(() => undefined),
       getCalendar().catch(() => undefined),
-    ]).then(([plan, team, recap, security, twoFactor, calendar]) => {
+      getReminders().catch(() => undefined),
+    ]).then(([plan, team, recap, security, twoFactor, calendar, reminders]) => {
       setSummaries({
         plan,
         team,
@@ -79,6 +96,7 @@ export default function SettingsScreen() {
         security,
         twoFactor,
         calendar,
+        reminders,
       });
       setLoading(false);
     });
@@ -176,6 +194,12 @@ export default function SettingsScreen() {
                 title="Recaps"
                 summary={shortRecipients(recap)}
                 href="/settings/recaps"
+              />
+              <NavRow
+                testID="settings-row-reminders"
+                title="Reminders"
+                summary={reminderSummary(summaries.reminders)}
+                href="/settings/reminders"
               />
               <NavRow
                 testID="settings-row-security"
