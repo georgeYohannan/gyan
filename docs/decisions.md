@@ -1430,3 +1430,67 @@ not enabled on this account (`simulator:availability` → `available: false`), a
 neither Xcode nor Android Studio — only command line tools. So the iPhone half rests on reading
 what React Native's `Modal` does on iOS plus a Jest test of the invariant, not on a screen that
 was watched. Said here rather than left to be assumed.
+
+## 2026-12-21 — SDK 58.1 breaks the app after you log in, and nothing but the browser scripts says so
+
+### What happened
+
+The founder reported a **blank screen on web and on both phones**. Nothing in Gyan's own code
+had changed. At 10:19 that morning the dependencies had been upgraded in the working folder and
+never committed — the shape of `npx expo install --fix`:
+
+| | was | became |
+|---|---|---|
+| `expo` | 58.0.25 | 58.1.4 |
+| `expo-router` | 58.0.31 | 58.1.1 |
+| `react-native` | 0.88.1 | 0.88.2 |
+| `@expo/ui` | 58.0.28 | 58.2.0 |
+
+plus `expo-dev-client`, `expo-image`, `expo-splash-screen`, `expo-status-bar`,
+`expo-glass-effect`, `expo-web-browser`, `react-native-screens`, `react-native-worklets`,
+`jest-expo`.
+
+### The two halves of the blank screen
+
+**The phones were a fingerprint mismatch.** Several of those packages are native, and the builds
+installed on 19 December were compiled against the old ones. EAS's own hash of everything
+affecting the native side proves it:
+
+```
+build on the phone                     4b3ae83559119470be42388a9ce8fc7365c790e6
+project after the upgrade              87d40735f8e72bfe9a93729053989c91ef9fc66f
+project with the upgrade put back      4b3ae83559119470be42388a9ce8fc7365c790e6
+```
+
+So this half needed no fix at all: putting the versions back made the installed builds match
+again, with no new build.
+
+**The web half is a real fault in the upgrade.** After signing in, the app never reaches Home.
+The failure screenshot shows it on **Ask**, with Ask lit in the sidebar — which points at the
+tab navigation and so at `expo-router` 58.0.31 → 58.1.1, though that was not narrowed to a
+single package. Measured both ways on the same test:
+
+| | `a good login lands on Home` |
+|---|---|
+| old versions | passes in **7.2s** |
+| upgraded | **two 60-second timeouts** |
+
+Across the three specs run: **36 passed in 2.3 minutes** on the old versions; **21 of 36 failed,
+taking 41.9 minutes**, on the upgraded ones. Everything that failed was a screen you can only
+reach by logging in.
+
+### The trap worth keeping
+
+**Every gate a person would normally run was green on the broken version**: typecheck clean,
+3,132 unit tests pass, and `npx expo-doctor` reported 20 of 20 checks passed. None of them logs
+into the app. Only the browser scripts do, and they are the slow ones nobody runs after a
+routine dependency fix.
+
+So: **after any change to `package.json`, the browser scripts are the gate, not `npm run
+check`.** `expo-doctor` passing means the versions agree with each other, not that the app works.
+
+### What was done
+
+The upgrade was put back with `git stash` rather than deleted, so it can be picked up again —
+it is a real bug worth reporting to Expo, and narrowing it to one package is work still to do.
+Gyan stays on SDK 58.0.x until then.
