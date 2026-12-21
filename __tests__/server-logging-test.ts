@@ -91,7 +91,16 @@ describe('the server logs', () => {
     const withAnError = logs.filter((l) => /\be\b/.test(l.call));
     expect(withAnError.length).toBeGreaterThan(5);
     for (const { file, call } of withAnError) {
-      const safe = /e instanceof Error \? e\.name : 'error'/.test(call) || /e\.name/.test(call);
+      // `e.code` on a SlackOAuthError is allowed, and ONLY there. The rule this guard exists for
+      // is "nothing a vendor wrote reaches a log", and `.code` is not vendor wording: prompt 22
+      // added `slackErrorCode()`, which maps Slack's answer onto a list Gyan wrote and returns
+      // 'unknown' for anything not on it -- pinned by a test in __tests__/channel-oauth-test.ts
+      // that feeds it made-up text. It is allowed because the value is Gyan's, not because the
+      // property is called `code`; any other `.code` is still a failure here.
+      const safe =
+        /e instanceof Error \? e\.name : 'error'/.test(call) ||
+        /e\.name/.test(call) ||
+        /e instanceof SlackOAuthError \? e\.code : 'error'/.test(call);
       if (!safe) throw new Error(`${file}: an error reaches a log without being reduced to its name: ${call}`);
     }
   });

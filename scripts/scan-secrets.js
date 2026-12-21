@@ -36,14 +36,37 @@ const DEFINITE = [
   { name: 'an AWS access key id', re: /\bAKIA[0-9A-Z]{16}\b/g },
   { name: 'a GitHub token', re: /\bgh[pousr]_[A-Za-z0-9]{36,}\b/g },
   { name: 'a private key file', re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/g },
+  // Added in prompt 22, with Slack and Teams. A WEBHOOK ADDRESS IS A CREDENTIAL even though it
+  // looks like an ordinary link: anybody holding one can post into that channel for as long as
+  // it exists. That is exactly why it is the easy one to paste into a commit by accident.
+  //
+  // Both of these match THE REAL SHAPE rather than anything that rhymes with it. A genuine
+  // webhook path is a team id, a bot id and a 24-character token
+  // (/services/T0123ABCD/B0123ABCD/xxxxxxxxxxxxxxxxxxxxxxxx), and a genuine bot token is well
+  // over forty characters. Matching loosely would catch every stand-in a test has to contain
+  // -- and a scanner that cries wolf in the files people edit most is a scanner people learn
+  // to pass with --no-verify.
+  {
+    name: 'a Slack webhook address',
+    re: /https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]{7,}\/B[A-Z0-9]{7,}\/[A-Za-z0-9]{20,}/g,
+  },
+  { name: 'a Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{40,}/g },
+  { name: 'a Teams workflow address', re: /https:\/\/[A-Za-z0-9.-]+\.logic\.azure\.com\/[^\s"'`]*sig=[A-Za-z0-9_-]{10,}/g },
+  // The Sleek key lives in .env.local and is used by the design tooling, not by the app.
+  { name: 'a Sleek API key', re: /\bsk_sleek_[A-Za-z0-9_-]{16,}/g },
 ];
 
 // A setting whose NAME says secret, given a real-looking value.
-const SECRET_NAME = /\b((?:[A-Z][A-Z0-9]*_)*(?:KEY|SECRET|PASSWORD|PASSWD|TOKEN|CREDENTIAL|CREDENTIALS))\b\s*[:=]\s*(["'`]?)([^\s"'`,;)}\n]{8,})\2/g;
+// `[ \t]*` rather than `\s*` on BOTH sides of the = sign, and that is a fix rather than a
+// tidy-up: `\s*` crosses a newline, so an env file with `FOO_SECRET=` on one line and
+// `BAR_KEY=` on the next read the second line's NAME as the first line's VALUE and stopped the
+// commit over nothing. It cannot hide a real secret, because a secret is always written on the
+// same line as the name it is given to. (Found on 2026-12-21, by two empty settings in a row.)
+const SECRET_NAME = /\b((?:[A-Z][A-Z0-9]*_)*(?:KEY|SECRET|PASSWORD|PASSWD|TOKEN|CREDENTIAL|CREDENTIALS))\b[ \t]*[:=][ \t]*(["'`]?)([^\s"'`,;)}\n]{8,})\2/g;
 
 // Values that are plainly not a real secret.
 const NOT_A_SECRET =
-  /^(?:\$|process\.env|Deno\.env|import\.meta|undefined|null|true|false|\{|\[|<|xxx|your|changeme|placeholder|example|redacted|fake|dummy|test|todo|none|empty|\.\.\.)/i;
+  /^(?:\$|process\.env|Deno\.env|import\.meta|undefined|null|true|false|\{|\[|<|xxx|your|changeme|placeholder|example|redacted|fake|dummy|test|todo|none|empty|\.\.\.|Buffer\.|crypto\.|new [A-Z]|await )/i;
 
 // A stand-in written by hand in a document or a checklist, rather than a real key.
 // Two giveaways: it trails off with dots (sk-ant-...), or it is ordinary lowercase

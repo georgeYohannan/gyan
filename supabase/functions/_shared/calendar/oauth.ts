@@ -14,6 +14,11 @@
 // bot service and is then dropped. It is never written to Gyan's database -- there is no column
 // for it -- and never logged. See supabase/migrations/20261203100000_calendar.sql.
 
+// The four cryptographic helpers this file used to carry itself moved to `_shared/signing.ts` in
+// prompt 22, when Slack's install flow needed exactly the same four. Nothing about what is signed
+// or what is accepted moved with them.
+import { base64Url, fromBase64Url, mac, sameString } from '../signing.ts';
+
 export const CALENDAR_PROVIDERS = ['google', 'microsoft'] as const;
 export type Provider = (typeof CALENDAR_PROVIDERS)[number];
 
@@ -282,44 +287,4 @@ async function readEmail(o: {
     (typeof answer?.preferred_username === 'string' && answer.preferred_username) ||
     '';
   return value.trim().toLowerCase();
-}
-
-// ---------------------------------------------------------------------------
-// The small cryptographic pieces
-// ---------------------------------------------------------------------------
-
-async function mac(message: string, secret: string): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  return new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
-}
-
-/** Base64 that survives being a query parameter, so the state needs no further escaping. */
-function base64Url(bytes: Uint8Array): string {
-  let text = '';
-  for (const b of bytes) text += String.fromCharCode(b);
-  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64Url(text: string): Uint8Array {
-  const padded = text.replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4));
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
-
-/** Constant time for equal-length strings, and no early exit on length either. */
-function sameString(a: string, b: string): boolean {
-  const length = Math.max(a.length, b.length);
-  let different = a.length ^ b.length;
-  for (let i = 0; i < length; i++) {
-    different |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  }
-  return different === 0;
 }

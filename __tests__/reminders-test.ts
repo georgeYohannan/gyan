@@ -1,0 +1,280 @@
+/**
+ * The reminder sweep, with a fake database and a FAKE mail server.
+ *
+ * Three promises are being checked here, in order of how much they matter:
+ *
+ *   1. NOTHING IS SENT UNLESS THE SWEEP IS ASKED OUT LOUD. It runs on a timer with nobody
+ *      watching, so a dry run that quietly sent email would be found by a customer, not by us.
+ *   2. The privacy setting reaches it. A reminder LISTS TO-DOS, and a to-do is something
+ *      somebody said in a meeting -- so this is the easiest place in Gyan to leak a meeting
+ *      without noticing, and `account_privacy.email_summaries` has to bite here as it does on a
+ *      recap.
+ *   3. One person's failure does not stop everybody else's. A single bad address silently
+ *      cancelling the rest of a run is the kind of fault nobody reports, because the people who
+ *      got nothing have no idea anything happened.
+ */
+import { render, subjectFor, dueLabel, HELD_BACK_LINE } from '../supabase/functions/reminders/email';
+import { runReminders, type AdminLike, type OutgoingEmail } from '../supabase/functions/reminders/pipeline';
+import { readUnsubscribe, signUnsubscribe, unsubscribeUrlFor } from '../supabase/functions/reminders/token';
+import { base64Url, mac } from '../supabase/functions/_shared/signing';
+
+const APP = 'https://gyan.expo.app';
+const SECRET = 'a-server-secret-nobody-outside-gyan-has';
+const PERSON = '11111111-2222-4333-8444-555555555555';
+const MATE = '22222222-2222-4333-8444-555555555555';
+const ACCOUNT = 'aaaaaaaa-2222-4333-8444-555555555555';
+
+const ITEMS = [
+  { text: 'Send the pricing deck to Acme', due_date: '2027-01-02', note_id: 'n1', note_title: 'Weekly team call', overdue: true },
+  { text: 'Confirm the data clause', due_date: '2027-01-08', note_id: 'n2', note_title: 'Customer call', overdue: false },
+];
+
+function candidate(over: Record<string, unknown> = {}) {
+  return {
+    user_id: PERSON,
+    email: 'sam@example.com',
+    display_name: 'Sam',
+    language: 'en',
+    account_id: ACCOUNT,
+    items: ITEMS,
+    overdue_count: 1,
+    open_count: 2,
+    ...over,
+  };
+}
+
+function fake(options: { people?: unknown[]; emailSummaries?: boolean; failFor?: string } = {}) {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  const sent: OutgoingEmail[] = [];
+
+  const admin: AdminLike = {
+    rpc(name: string, args: Record<string, unknown>) {
+      calls.push({ name, args });
+      if (name === 'reminders_due') {
+        return Promise.resolve({ data: options.people ?? [candidate()], error: null });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+    from() {
+      return {
+        select() {
+          return {
+            eq() {
+              return {
+                maybeSingle<T>() {
+                  const row = options.emailSummaries === undefined
+                    ? null
+                    : ({ email_summaries: options.emailSummaries } as unknown as T);
+                  return Promise.resolve({ data: row, error: null });
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+
+  const send = async (message: OutgoingEmail): Promise<void> => {
+    if (options.failFor && message.to === options.failFor) throw new Error('mailbox refused');
+    sent.push(message);
+  };
+
+  return { opts: { admin, send, appUrl: APP, tokenSecret: SECRET, now: new Date('2027-01-05T08:00:00Z') }, calls, sent };
+}
+
+describe('nothing is sent unless the sweep is asked out loud', () => {
+  test('a dry run sends nothing at all, and still reports what it would have sent', async () => {
+    const { opts, sent } = fake();
+    const outcome = await runReminders(opts, 'due_soon', false);
+
+    expect(sent).toHaveLength(0);
+    expect(outcome.dryRun).toBe(true);
+    expect(outcome.considered).toBe(1);
+    expect(outcome.sent).toBe(0);
+  });
+
+  test('a dry run writes nothing to the email record either', async () => {
+    const { opts, calls } = fake();
+    await runReminders(opts, 'weekly', false);
+    expect(calls.filter((c) => c.name === 'log_reminder_email')).toHaveLength(0);
+  });
+
+  test('confirm: true really sends, and writes it down', async () => {
+    const { opts, calls, sent } = fake();
+    const outcome = await runReminders(opts, 'due_soon', true);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('sam@example.com');
+    expect(outcome.sent).toBe(1);
+    expect(calls.find((c) => c.name === 'log_reminder_email')?.args).toMatchObject({
+      p_user_id: PERSON,
+      p_result: 'sent',
+    });
+  });
+});
+
+describe('the privacy setting bites here too', () => {
+  test('with it OFF, no to-do is named anywhere in the email', async () => {
+    const { opts, sent } = fake({ emailSummaries: false });
+    await runReminders(opts, 'due_soon', true);
+
+    const whole = `${sent[0].html} ${sent[0].text} ${sent[0].subject}`;
+    expect(whole).not.toContain('Send the pricing deck');
+    expect(whole).not.toContain('Confirm the data clause');
+    expect(whole).not.toContain('Weekly team call');
+    // It still says how much is waiting, and says why it says no more.
+    expect(whole).toContain('2 things');
+    expect(whole).toContain(HELD_BACK_LINE);
+  });
+
+  test('with it ON, the to-dos are named', async () => {
+    const { opts, sent } = fake({ emailSummaries: true });
+    await runReminders(opts, 'due_soon', true);
+    expect(sent[0].text).toContain('Send the pricing deck');
+  });
+
+  test('a workspace that never touched the setting gets the full email', async () => {
+    const { opts, sent } = fake();
+    await runReminders(opts, 'due_soon', true);
+    expect(sent[0].text).toContain('Send the pricing deck');
+  });
+
+  test('the setting is read ONCE per account, not once per person', async () => {
+    // Four people on one account is four reads of the same row, every night, for ever.
+    const people = Array.from({ length: 4 }, (_, i) =>
+      candidate({ user_id: `${i}1111111-2222-4333-8444-555555555555`, email: `p${i}@example.com` }),
+    );
+    let reads = 0;
+    const { opts } = fake({ people });
+    const realFrom = opts.admin.from.bind(opts.admin);
+    opts.admin.from = (table: string) => {
+      reads += 1;
+      return realFrom(table);
+    };
+    await runReminders(opts, 'due_soon', true);
+    expect(reads).toBe(1);
+  });
+});
+
+describe('one person failing does not stop the rest', () => {
+  test('a refused address is counted and everybody after it still gets theirs', async () => {
+    const people = [
+      candidate({ user_id: PERSON, email: 'broken@example.com' }),
+      candidate({ user_id: MATE, email: 'fine@example.com' }),
+    ];
+    const { opts, calls, sent } = fake({ people, failFor: 'broken@example.com' });
+    const outcome = await runReminders(opts, 'due_soon', true);
+
+    expect(outcome.failed).toBe(1);
+    expect(outcome.sent).toBe(1);
+    expect(sent.map((s) => s.to)).toEqual(['fine@example.com']);
+
+    const failure = calls.find((c) => c.name === 'log_reminder_email' && c.args.p_result === 'failed');
+    expect(failure?.args.p_email).toBe('broken@example.com');
+  });
+});
+
+describe('what the email says', () => {
+  const base = {
+    kind: 'due_soon' as const,
+    name: 'Sam',
+    items: ITEMS,
+    openCount: 2,
+    overdueCount: 1,
+    appUrl: APP,
+    unsubscribeUrl: `${APP}/unsubscribe/abc.def`,
+    mayNameThem: true,
+    today: '2027-01-05',
+  };
+
+  test('EVERY reminder carries a way out, in both the html and the plain words', () => {
+    const email = render(base);
+    expect(email.html).toContain(`${APP}/unsubscribe/abc.def`);
+    expect(email.text).toContain(`${APP}/unsubscribe/abc.def`);
+    expect(email.html).toContain('Turn reminders off');
+  });
+
+  test('the subject leads with the number, because that is the only question it has to answer', () => {
+    expect(subjectFor({ kind: 'due_soon', openCount: 3, overdueCount: 2 })).toBe('2 things are overdue');
+    expect(subjectFor({ kind: 'due_soon', openCount: 1, overdueCount: 0 })).toBe('1 thing due soon');
+    expect(subjectFor({ kind: 'weekly', openCount: 1, overdueCount: 0 })).toBe('1 thing still open');
+    expect(subjectFor({ kind: 'weekly', openCount: 7, overdueCount: 2 })).toBe('7 things still open');
+  });
+
+  test('a date is written as a person would say it, not as a date', () => {
+    const item = (due: string | null) => ({ ...ITEMS[0], due_date: due });
+    expect(dueLabel(item('2027-01-05'), '2027-01-05')).toBe('due today');
+    expect(dueLabel(item('2027-01-06'), '2027-01-05')).toBe('due tomorrow');
+    expect(dueLabel(item('2027-01-04'), '2027-01-05')).toBe('overdue by a day');
+    expect(dueLabel(item('2027-01-01'), '2027-01-05')).toBe('overdue by 4 days');
+    expect(dueLabel(item(null), '2027-01-05')).toBe('no date');
+    expect(dueLabel(item('not a date'), '2027-01-05')).toBe('no date');
+  });
+
+  test('the plain words say everything the html says', () => {
+    // The plain half is the one nobody looks at, so it is the one that quietly starts saying
+    // something different.
+    const email = render(base);
+    for (const item of ITEMS) {
+      expect(email.html).toContain(item.text);
+      expect(email.text).toContain(item.text);
+    }
+    expect(email.text).toContain('/action-items');
+    expect(email.html).toContain('/action-items');
+  });
+
+  test('somebody with no name gets a greeting, not "Hello ,"', () => {
+    expect(render({ ...base, name: '' }).text.startsWith('Hello,')).toBe(true);
+  });
+});
+
+describe('the unsubscribe token', () => {
+  test('it round-trips', async () => {
+    const token = await signUnsubscribe(PERSON, SECRET);
+    await expect(readUnsubscribe(token, SECRET)).resolves.toBe(PERSON);
+  });
+
+  test('ANOTHER SECRET CANNOT MAKE ONE', async () => {
+    const token = await signUnsubscribe(PERSON, 'somebody else’s secret');
+    await expect(readUnsubscribe(token, SECRET)).resolves.toBeNull();
+  });
+
+  test('swapping in another person’s id breaks the signature', async () => {
+    const token = await signUnsubscribe(PERSON, SECRET);
+    const forged = `${Buffer.from(`unsub:${MATE}`).toString('base64url')}.${token.split('.')[1]}`;
+    await expect(readUnsubscribe(forged, SECRET)).resolves.toBeNull();
+  });
+
+  test.each([
+    ['nothing', ''],
+    ['no dot', 'abc'],
+    ['no signature', 'abc.'],
+    ['a made-up signature', `${Buffer.from(`unsub:${PERSON}`).toString('base64url')}.nope`],
+    ['a very long string', `${'a'.repeat(3000)}.b`],
+  ])('%s is refused', async (_why, token) => {
+    await expect(readUnsubscribe(token, SECRET)).resolves.toBeNull();
+  });
+
+  test('a token for some other purpose is refused even when signed with the same secret', async () => {
+    // The `unsub:` prefix is what stops a signed thing from elsewhere being spent here.
+    const body = base64Url(new TextEncoder().encode(`other:${PERSON}`));
+    const token = `${body}.${base64Url(await mac(body, SECRET))}`;
+    await expect(readUnsubscribe(token, SECRET)).resolves.toBeNull();
+  });
+
+  test('something that is not an id is refused even when properly signed', async () => {
+    const body = base64Url(new TextEncoder().encode('unsub:not-a-uuid'));
+    const token = `${body}.${base64Url(await mac(body, SECRET))}`;
+    await expect(readUnsubscribe(token, SECRET)).resolves.toBeNull();
+  });
+
+  test('the link is a real address and survives being one', async () => {
+    const link = await unsubscribeUrlFor(`${APP}/`, PERSON, SECRET);
+    expect(() => new URL(link)).not.toThrow();
+    expect(link).toContain('/unsubscribe/');
+    expect(link).not.toContain('//unsubscribe');
+    const token = link.split('/unsubscribe/')[1];
+    await expect(readUnsubscribe(token, SECRET)).resolves.toBe(PERSON);
+  });
+});

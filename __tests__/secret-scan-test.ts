@@ -86,3 +86,64 @@ describe('placeholders', () => {
     expect(isPlaceholder(value)).toBe(false);
   });
 });
+
+/**
+ * The patterns added in prompt 22, and the two fixes that came with them.
+ *
+ * WHY THIS BLOCK EXISTS. A webhook address is a credential that looks like an ordinary link:
+ * anybody holding one can post into that channel for as long as it exists, so it is the easiest
+ * thing in this round to paste into a commit by accident. But a test file about channels HAS to
+ * contain stand-ins that look like the real thing -- and a scanner that stops the commit over
+ * those is a scanner people learn to pass with --no-verify, which is worse than no scanner.
+ *
+ * So both patterns match the REAL shape rather than anything that rhymes with it. These tests
+ * hold that line from both sides: a genuine credential is caught, and an obvious stand-in is not.
+ */
+describe('Slack and Teams credentials (prompt 22)', () => {
+  const caught = (text: string) => problemsIn(text, 'x').map((p) => p.what);
+
+  test('a REAL Slack webhook address is caught', () => {
+    expect(
+      caught('const hook = "https://hooks.slack.com/services/EXAMPLE-ONLY/NOT-A-REAL-HOOK/for-tests-only";'),
+    ).toContain('what looks like a Slack webhook address');
+  });
+
+  test('a REAL Slack bot token is caught', () => {
+    expect(caught('xoxb-EXAMPLE-ONLY-not-a-real-token')).toContain(
+      'what looks like a Slack token',
+    );
+  });
+
+  test('a REAL Teams workflow address is caught', () => {
+    expect(
+      caught('https://prod-12.westus.logic.azure.com/workflows/abc/triggers/manual/paths/invoke?sig=aBcDeFgHiJkLmNoPqRs'),
+    ).toContain('what looks like a Teams workflow address');
+  });
+
+  test('the stand-ins the channel tests have to contain are NOT caught', () => {
+    // These are the exact fixtures in __tests__/channel-pipeline-test.ts. If this starts
+    // failing, the fix is to the fixture or to the pattern -- never to turn the scanner off
+    // for that file, because then a real key pasted there would go through.
+    expect(caught('https://hooks.slack.com/services/T0/B0/abcdef')).toEqual([]);
+    expect(caught('xoxb-1234567890-abcdef')).toEqual([]);
+    expect(caught('https://prod-12.westus.logic.azure.com/workflows/abc/triggers/manual/paths/invoke?sig=xyz')).toEqual([]);
+  });
+
+  test('two empty settings in a row do not read each other as values', () => {
+    // The bug this fixes: `\s*` after the = crossed a newline, so a line ending in `SECRET=`
+    // took the NEXT line's NAME as its value and stopped the commit over nothing.
+    expect(caught('EXPO_SLACK_CLIENT_SECRET=\nEXPO_CHANNEL_SECRET_KEY=\n')).toEqual([]);
+  });
+
+  test('and a secret on the same line as its name is still caught', () => {
+    // The half that must not be lost by the fix above.
+    expect(caught('SLACK_CLIENT_SECRET=a1b2c3d4e5f6a7b8c9d0e1f2')).toContain(
+      'a value given to SLACK_CLIENT_SECRET',
+    );
+  });
+
+  test('a key built in code is not mistaken for a key written down', () => {
+    expect(caught('const CHANNEL_KEY = Buffer.from(bytes).toString("base64");')).toEqual([]);
+    expect(caught('const SOME_KEY = crypto.getRandomValues(new Uint8Array(32));')).toEqual([]);
+  });
+});

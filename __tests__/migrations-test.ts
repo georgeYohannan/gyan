@@ -40,19 +40,23 @@ const serverOnly = [
 ];
 
 describe('database migration files', () => {
+  // 36 since 2026-12-21, when `reminder_rules` arrived with the action item hub -- one row
+  // holding when reminders go out and how many, readable by anybody signed in and writable by
+  // nobody from the app, exactly like `security_settings`. It was
   // 35 since 2026-12-18, when `summary_templates`, `note_speakers` and `follow_up_drafts`
   // arrived with meeting templates, real speaker names and follow-up email drafts. It was 32
   // from 2026-12-15 (`highlights`, `share_links`) and 30 from 2026-12-10, when `chunks` finally
   // arrived after waiting a month for the embedding model to be chosen -- the model fixes the
   // vector size and so fixes the column.
-  test('create the 35 tables from the data model', () => {
+  test('create the 36 tables from the data model', () => {
     expect(tables.sort()).toEqual([
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
       'bot_attempts', 'browser_recordings', 'calendar_choices', 'calendar_connections',
       'chat_messages', 'chat_threads', 'chunks', 'consent_records', 'email_log', 'export_log',
       'follow_up_drafts', 'highlights', 'integrations', 'invites', 'meeting_bots',
       'meeting_platforms', 'meetings', 'mind_maps', 'note_speakers', 'plans', 'profiles',
-      'rate_limits', 'security_settings', 'share_links', 'summaries', 'summary_templates',
+      'rate_limits', 'reminder_rules', 'security_settings', 'share_links', 'summaries',
+      'summary_templates',
       'transcript_segments', 'translations', 'usage',
     ]);
   });

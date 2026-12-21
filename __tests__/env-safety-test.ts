@@ -273,10 +273,10 @@ describe('supabase/config.toml', () => {
     }
   });
 
-  test('and exactly FOUR of them are allowed in without a Supabase token', () => {
+  test('and exactly SIX of them are allowed in without a Supabase token', () => {
     const toml = fs.readFileSync(path.join(root, 'supabase/config.toml'), 'utf8');
     const open = [...toml.matchAll(/\[functions\.([^\]]+)\]\s*\nverify_jwt = false/g)].map((m) => m[1]);
-    // These four, and only these four. Anything else appearing here is a mistake.
+    // These six, and only these six. Anything else appearing here is a mistake.
     //
     //   bot-webhook, calendar-webhook -- the bot service holds no Supabase token, so its
     //     signature is its whole identity, checked against MEETING_BOT_WEBHOOK_SECRET.
@@ -294,9 +294,30 @@ describe('supabase/config.toml', () => {
     // careless edit to the function cannot widen a link. The live database checks prove a
     // hidden transcript is ABSENT from that answer rather than merely unshown.
     //
+    // TWO MORE IN PROMPT 22, and each is argued for rather than waved through:
+    //
+    //   channels-oauth -- the same shape as calendar-oauth exactly: Slack sends the BROWSER back
+    //     here after somebody picks a channel, and a redirect carries no token. Its identity is
+    //     the signed `state`, forged every way anybody could think of in
+    //     __tests__/channel-oauth-test.ts. It answers a REDIRECT and never a word of anybody's
+    //     note, so it is the easy one of the two.
+    //   unsubscribe -- the link at the bottom of every reminder email. This one is open because
+    //     making it closed would defeat it: an unsubscribe link is read in an inbox, on a phone,
+    //     in a different browser, months later, and "sign in first to stop these emails" is not
+    //     an unsubscribe link. What makes it SAFE is how little it can do -- it takes one signed
+    //     token and one argument, can only ever turn reminders OFF and never on, and can read
+    //     nothing at all. So the worst a leaked token achieves is the thing the link is for.
+    //
     // This list growing is the single most consequential change anybody can make to this
     // project, which is why it is written down as a number and not as a pattern.
-    expect(open.sort()).toEqual(['bot-webhook', 'calendar-oauth', 'calendar-webhook', 'share-view']);
+    expect(open.sort()).toEqual([
+      'bot-webhook',
+      'calendar-oauth',
+      'calendar-webhook',
+      'channels-oauth',
+      'share-view',
+      'unsubscribe',
+    ]);
   });
 
   test('every server secret the calendar functions read is written down in two places', () => {
