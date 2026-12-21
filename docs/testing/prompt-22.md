@@ -1,0 +1,333 @@
+# Prompt 22: Slack and Teams, the action item hub, reminders
+
+Three things landed together:
+
+1. **Post a summary into a channel.** Connect one Slack channel or one Microsoft Teams channel,
+   see exactly what will be posted, and press Post. Or let it post by itself when a note is ready.
+2. **The action item hub.** Every to-do from every note in one list, with filters, a tick box,
+   and the ability to say who each one is for and when it is due.
+3. **Reminder emails.** Gyan emails you about to-dos that are due soon or overdue, and once a
+   week about everything open. Each person chooses their own, and every email has a way out.
+
+This checklist takes about **forty-five minutes**. Part A is setup and is the slow bit; parts B
+to F need nobody but you.
+
+> **Your brief asked for this to be `prompt-20.md`.** That file already exists and holds the
+> checklist for the player, highlights, share links and export, so this is `prompt-22.md` and
+> nothing was overwritten.
+
+---
+
+## Part A — what you have to do before you can test (8 things)
+
+Do these in order.
+
+### 1. Make a Slack app (about five minutes, free)
+
+You need a Slack workspace you can install an app into. A free personal one is fine for testing.
+
+1. Go to **https://api.slack.com/apps** and press **Create New App** → **From scratch**.
+2. Name it **gyan** and pick your test workspace.
+3. In the left menu open **Incoming Webhooks** and turn **Activate Incoming Webhooks** on.
+4. In the left menu open **OAuth & Permissions**. Under **Redirect URLs** press **Add New
+   Redirect URL** and paste:
+
+   ```
+   https://<your-project>.supabase.co/functions/v1/channels-oauth
+   ```
+
+   Replace `<your-project>` with your Supabase project's name — it is the same address you can
+   see in `EXPO_PUBLIC_SUPABASE_URL` in `.env.local`. Press **Save URLs**.
+5. In the left menu open **Basic Information** → **App Credentials**. You need two values from
+   here: **Client ID** and **Client Secret** (press Show).
+
+**You do NOT need to submit anything to Slack.** Slack's own distribution page says a review
+applies only to being listed in their Marketplace, which gyan is not asking for.
+
+### 2. Make the two random secrets
+
+Run this once and keep the two lines it prints:
+
+```
+echo "CHANNEL_SECRET_KEY=$(openssl rand -base64 32)"
+echo "CHANNEL_STATE_SECRET=$(openssl rand -base64 32)"
+echo "REMINDER_TOKEN_SECRET=$(openssl rand -base64 32)"
+```
+
+**`CHANNEL_SECRET_KEY` is the only key in gyan that encrypts anything.** A connected channel's
+address is stored encrypted with it, and it lives in Supabase's secrets rather than in the
+database on purpose — so a copy of the database on its own decrypts to nothing. **If you lose
+it, every connected channel has to be connected again, and nothing else breaks.**
+
+### 3. Set five server secrets
+
+```
+npx supabase secrets set \
+  SLACK_CLIENT_ID=... \
+  SLACK_CLIENT_SECRET=... \
+  CHANNEL_SECRET_KEY=... \
+  CHANNEL_STATE_SECRET=... \
+  REMINDER_TOKEN_SECRET=... \
+  CHANNEL_REDIRECT_URI=https://<your-project>.supabase.co/functions/v1/channels-oauth
+```
+
+The redirect address must be **character for character** what you pasted into Slack in step 1.4.
+If the two differ, Slack refuses with `bad_redirect_uri` and the screen just says it could not
+connect — see "If something goes wrong" at the bottom for how to read the real reason.
+
+### 4. Push the database
+
+```
+npx supabase db push --remote
+```
+
+**The `--remote` matters.** Without it the command pushes to a copy of Postgres on your own
+laptop, prints *"Local database is up to date"*, and changes nothing in the project the app talks
+to. This has caught us out before.
+
+### 5. Deploy five server functions
+
+Two of them need `--no-verify-jwt`, and they are the two that have to open without a login.
+
+```
+npx supabase functions deploy channels reminders summarize
+npx supabase functions deploy channels-oauth --no-verify-jwt
+npx supabase functions deploy unsubscribe --no-verify-jwt
+```
+
+`summarize` is in the list because it is what asks for an automatic post when a note is ready.
+**Deploy every one.** A function you miss does not break loudly: the app asks for it, Supabase
+says there is no such thing, and the screen shows the quiet "gyan could not do that just now"
+message. On 2026-12-19 a missed function cost an afternoon for exactly this reason.
+
+### 6. Make a Teams workflow (about three minutes)
+
+Only if you want to test Teams as well as Slack. You need a Microsoft 365 account with Teams.
+
+1. In Teams, open **Workflows** from the apps down the left.
+2. Search for **"Send webhook alerts to a channel"**.
+3. Pick the team and the channel you want notes posted into. Press **Save**.
+4. **Copy the web address it gives you.** You will paste it into gyan in part C.
+
+**The old way of doing this no longer exists.** Microsoft switched off Office 365 Connectors —
+the "Incoming Webhook" every tutorial describes — between 18 and 22 May 2026. If you find an
+older set of instructions, they will not work.
+
+### 7. Turn your own reminders on
+
+In gyan: **Settings → Reminders**, and turn on **Remind me about to-dos due soon**. They start
+off for everybody, so nothing arrives until you do this.
+
+### 8. Switch the nightly sweep on (optional, and do it last)
+
+Nothing in gyan runs on a timer unless you say so — the same decision the note tidy-up was given
+in prompt 11, for the same reason: a job that emails your customers should be switched on by a
+person, knowingly. Until you do this, reminders go out only when you ask for them by hand, which
+is what part E does.
+
+When you want it automatic: **Supabase dashboard → Database → Cron**, new job, every hour:
+
+```sql
+select net.http_post(
+  url := 'https://<your-project>.supabase.co/functions/v1/reminders',
+  headers := jsonb_build_object(
+    'Content-Type', 'application/json',
+    'Authorization', 'Bearer <your service_role key>'),
+  body := jsonb_build_object('kind', 'due_soon', 'confirm', true)
+);
+```
+
+Add a second job the same way with `'kind', 'weekly'`. **Every hour, not every minute:** the
+function works out whose local hour it is now, so running it hourly is what makes "8 am in your
+zone" mean anything.
+
+**If you only have ten minutes, do steps 1 to 5 and then just part B.**
+
+---
+
+## Part B — the one test that matters (5 minutes)
+
+**A summary really lands in a Slack channel, and you saw it before it went.**
+
+1. Open gyan and go to **Settings → Integrations**.
+2. Scroll to **Post summaries to a channel** and press **Connect Slack**.
+3. Slack asks which channel. Pick one. Press **Allow**.
+4. You land back on Integrations. It should say **Posting to #whatever-you-picked**.
+5. Open any finished note (one that says **Ready**).
+6. Press **More** → **Post to a channel**.
+7. Read the preview. Press **Post to #yourchannel**.
+8. Go and look at Slack.
+
+**What you should see:** the message in Slack has the note's title, the date and length, the
+overview, the to-dos with who each is for, and a button reading **Open in gyan** that opens that
+note.
+
+**What to check beyond that:**
+
+- The preview on screen and the message in Slack say the same thing. They are built by one piece
+  of code on purpose, so if they differ, that is a real bug and worth telling me about.
+- Press **Open in gyan** from Slack. It should take you to that note.
+- Nothing was posted until you pressed the button. Open the sheet again and press **Cancel** —
+  nothing new appears in Slack.
+
+---
+
+## Part C — Microsoft Teams (5 minutes, steps 9 to 13)
+
+9. **Settings → Integrations**, find the **Microsoft Teams** panel.
+10. Press **How do I get the address?** and read the four steps. They are the ones you followed
+    in part A step 6.
+11. First, paste something that is **not** a Teams address — `https://example.com/hello` will do
+    — and press **Save**.
+
+    **What you should see:** a refusal naming both what was expected and what arrived: *"gyan
+    expected an address on logic.azure.com and got one on example.com."* The box keeps what you
+    pasted, so you can look at it.
+
+12. Now paste the real address from part A step 6, give it a name like **Sales channel**, and
+    press **Save**.
+13. Open a Ready note → **More** → **Post to a channel**. Now there are two choices. Pick
+    **Microsoft Teams** and post.
+
+**What to expect and not worry about:** in Teams the message shows under Microsoft's own
+**Workflows** name rather than gyan's. That is Microsoft's rule for this kind of connection and
+there is no setting for it. The alternative was an Azure app registration, an Azure Bot, a Teams
+app package and a tenant admin's approval — weeks of work for a different avatar.
+
+---
+
+## Part D — the action item hub (10 minutes, steps 14 to 22)
+
+14. Go to **Home**. Above your notes there should be a card reading something like **"7 things
+    to do"**.
+
+    **If there is no card at all**, that is correct and not a bug: it means no note of yours has
+    an open to-do. Make one — record or paste a short note where somebody agrees to do something
+    — and it will appear.
+
+15. Press the card. You land on **Action items**.
+16. Check the list really spans **more than one meeting**. Each row says which note it came from
+    on its quiet second line.
+17. Press the pills along the top: **Open**, **Mine**, **Due soon**, **Overdue**, **Done**. The
+    list should narrow each time, and the web address should change with it.
+18. **Press the back button.** You should land on the previous filter, not on an unfiltered list.
+19. Tick something off. It should go immediately, not after a pause.
+20. Press the **grey line under a to-do** (the one saying who it is for and when it is due).
+    A panel opens.
+21. Give it to somebody on your account, and give it a date. Press **Done**.
+
+    **What to check:** if the meeting had somebody's name in it, the panel says *"In the meeting
+    somebody said 'Priya'. That stays whatever you pick here."* The transcript is never rewritten
+    — the real person is drawn over it, the same way speaker names work.
+
+22. Press the **words** of a to-do. It should open that note.
+
+**One thing that is deliberately NOT done, so you are not surprised:** if you write a note up
+again under a different template, gyan keeps the owner and the date you typed — but only for a
+to-do whose wording came back the same. If the AI words one differently the second time, it is a
+new to-do and your owner and date are gone. Matching more loosely would quietly attach your due
+date to a different promise, which is worse than losing it. It is written down in
+`docs/decisions.md` and said in the help.
+
+---
+
+## Part E — reminders (10 minutes, steps 23 to 29)
+
+23. **Settings → Reminders.** Both switches start **off**. That is deliberate: gyan does not
+    begin emailing somebody because a feature shipped.
+24. Read the line at the top: *"These are yours. Nobody else on your workspace is affected."*
+    This is the only setting in this round that is not the account owner's.
+25. Turn **Remind me about to-dos due soon** on. Pick an hour and your time zone.
+26. Go to the hub and give a to-do a date **in the past**, so it is overdue.
+27. Now make the sweep run. First as a **dry run**, which sends nothing:
+
+    ```
+    curl -s -X POST \
+      -H "Authorization: Bearer <your service_role key>" \
+      -H "Content-Type: application/json" \
+      -d '{"kind":"due_soon"}' \
+      https://<your-project>.supabase.co/functions/v1/reminders
+    ```
+
+    **What you should see:** something like `{"ok":true,"kind":"due_soon","considered":1,
+    "sent":0,"failed":0,"dryRun":true}`. It looked, and it sent nothing.
+
+    > **`considered` is 0?** The sweep only emails people whose chosen hour is the hour it is
+    > right now, in their own zone. Set your hour in Settings → Reminders to the hour it is now
+    > where you are, and run it again.
+
+28. Now send it for real, by adding `"confirm":true`:
+
+    ```
+    curl -s -X POST \
+      -H "Authorization: Bearer <your service_role key>" \
+      -H "Content-Type: application/json" \
+      -d '{"kind":"due_soon","confirm":true}' \
+      https://<your-project>.supabase.co/functions/v1/reminders
+    ```
+
+29. **Check your email.** It should list the overdue to-do, say how late it is, name the meeting
+    it came from, and have a button reading **See them all in gyan**.
+
+30. **Press "Turn reminders off" at the bottom of that email.**
+
+    **What you should see:** a gyan page saying **Reminders are off**, with your name on it, and
+    a line saying your notes and your account are unchanged. It happens on arrival — there is
+    nothing to press.
+
+31. Go back to **Settings → Reminders**. Both switches should now be off.
+
+---
+
+## Part F — the privacy setting (3 minutes, steps 32 to 34)
+
+This is the one worth doing if you ever sell to anybody careful.
+
+32. **Settings → Data and privacy**, and switch **off** whatever lets emails carry the summary.
+33. Open a Ready note → **More** → **Post to a channel**.
+
+    **What you should see:** the preview itself is now **shorter** — a title, a date and a link,
+    and no overview and no to-dos — with a line under it explaining why. The preview shrinks
+    rather than showing you one thing and posting another.
+
+34. Post it, and look at Slack. The message should carry the title, the date and the link, and a
+    line saying the workspace keeps what was said out of channels.
+
+Run the reminder sweep again while this is off, and the email should say *how many* things are
+waiting without naming any of them.
+
+---
+
+## Part G — the things only you can answer
+
+1. **Is a channel post the right shape?** A posted message is readable by everybody in that
+   channel, for ever, and **gyan cannot delete one** — a webhook has no such call. Does that
+   match how you want customers using this?
+2. **Does the Teams message look acceptable under Microsoft's "Workflows" name**, or is that
+   enough of a problem to justify building a real Teams app later?
+3. **Does the reminder email arrive at a useful time**, and does it say enough without being a
+   wall? The cap is 20 to-dos per email and it is a row in `reminder_rules` you can change in the
+   dashboard without a release.
+4. **Is "Mine" the filter you reach for**, or is the hub really a list you read as a whole?
+
+---
+
+## If something goes wrong
+
+| What you see | What it probably is |
+|---|---|
+| **Connect Slack does nothing, or says it could not start** | A secret from part A step 3 is missing. Run `npx supabase secrets list` and check all six are there. |
+| **Slack sends you back and gyan says the sign-in did not look right** | `CHANNEL_STATE_SECRET` was changed between starting and finishing, or `channels-oauth` was deployed **without** `--no-verify-jwt`. |
+| **Slack sends you back and gyan says it could not finish** | The redirect address in the Slack app and `CHANNEL_REDIRECT_URI` are not identical. Supabase dashboard → Edge Functions → `channels-oauth` → Logs will show the real reason, one of `bad_redirect_uri`, `invalid_client_id` or `bad_client_secret`. |
+| **"That channel is not connected"** on a note | The connection is on the **account**, not on you. If a teammate connected it and you are looking at a different account, that is why. |
+| **The post goes, but nothing appears in Slack** | The webhook was deleted at the Slack end. Disconnect and connect again. gyan should say *"That channel no longer accepts posts from gyan"* rather than "try again" — tell me if it says the wrong one. |
+| **A Teams address is refused that you are sure is right** | gyan only accepts addresses on `logic.azure.com`. If Microsoft has started issuing them somewhere else, that is a real change and I need to know — the refusal names the host it got, so send me that line. |
+| **No card on Home** | Correct when nothing is open. An empty card saying "0 things to do" would take the space the notes go in. |
+| **`considered: 0` from the reminder sweep** | Your chosen hour is not the hour it is now in your zone. The sweep is meant to be run every hour. |
+| **The reminder email never arrives** | Check Supabase → Edge Functions → `reminders` → Logs. The mailbox caps at 1,000 a day, which you will not hit testing. |
+
+---
+
+**One thing to expect and not worry about:** the first time you post to Slack, the message may
+take a second or two to appear. gyan waits for Slack to say it took the message before it says
+Posted, so a slow Slack looks like a slow button rather than a lost post.

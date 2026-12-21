@@ -76,7 +76,13 @@ export function HubItemRow({ item, onToggle, onOpenNote, onEdit, saving, testID 
           </Body>
         </Pressable>
 
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two }}>
+        {/* THE NOTE'S NAME GETS ITS OWN LINE, ALWAYS.
+            It used to sit beside the owner and the date in a wrapping row, which looked right
+            for two of the three rows on the first real screenshot and clipped the third: the row
+            only wrapped when the owner and date happened to be long enough to push it over, so a
+            to-do with nobody picked and no date ran off the right edge. Accidentally correct is
+            worse than plainly wrong, because it survives review. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Pressable
             testID={testID ? `${testID}-edit` : undefined}
             accessibilityRole="button"
@@ -98,11 +104,11 @@ export function HubItemRow({ item, onToggle, onOpenNote, onEdit, saving, testID 
               </Body>
             </Body>
           </Pressable>
-
-          <Body small color="textSecondary">
-            {item.noteTitle}
-          </Body>
         </View>
+
+        <Body small color="textSecondary" numberOfLines={1}>
+          {item.noteTitle}
+        </Body>
       </View>
     </View>
   );

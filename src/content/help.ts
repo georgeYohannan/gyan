@@ -1868,11 +1868,183 @@ export const HELP: Record<string, HelpEntry> = {
       },
     ],
   },
+  // ---------------------------------------------------------------------------------------
+  // Prompt 22: posting into a channel, the action item hub, and reminders.
+  // ---------------------------------------------------------------------------------------
+
+  channels: {
+    id: 'channels',
+    title: 'Slack and Teams',
+    sentences: [
+      'Gyan can put a note\u2019s summary and to-dos into one Slack or Microsoft Teams channel.',
+      'The account owner connects the channel once, in Settings, then Integrations.',
+      'Nothing is ever posted until somebody presses Post, unless the owner turns automatic posting on.',
+      'You always see exactly what will be posted before it goes.',
+    ],
+    lists: [
+      {
+        heading: 'Slack',
+        items: [
+          'Press Connect Slack. Slack asks you which channel, on its own screen.',
+          'gyan asks Slack for one permission and it is write-only. It cannot read a message, list your channels, or see who is in one.',
+          'The post appears under gyan\u2019s own name.',
+        ],
+      },
+      {
+        heading: 'Microsoft Teams',
+        items: [
+          'Teams takes a few more steps, because Microsoft switched off the simple way of doing this in May 2026.',
+          'In Teams open Workflows, pick "Send webhook alerts to a channel", choose your channel, and copy the address it gives you.',
+          'Paste that address into gyan.',
+          'In Teams the post shows under Microsoft\u2019s own Workflows name rather than gyan\u2019s. That is Microsoft\u2019s rule, not a setting.',
+        ],
+      },
+      {
+        heading: 'What a post contains',
+        items: [
+          'The title, the date, how long the meeting was, the overview, the to-dos and a link to the note.',
+          'Never the recording, and never the transcript.',
+          'If your workspace keeps what was said out of email, a post carries only the title, the date and the link. The preview shows you that shorter version.',
+        ],
+      },
+      {
+        heading: 'Posting by itself',
+        items: [
+          'The account owner can turn on "Post automatically when a note is ready".',
+          'Then every finished note goes to that channel with nobody pressing anything.',
+          'It starts off, and connecting again never turns it back on.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/integrations-channels-390.png'),
+        alt: 'The lower part of the Integrations page on a phone, under a heading reading "Post summaries to a channel". A Slack panel shows the channel "#general" above the line "Where notes are posted", then a switch reading "Post automatically when a note is ready" showing Off, then a Disconnect button. Below it a Microsoft Teams panel, not connected, explaining that Teams takes a few more steps because Microsoft switched off the simple way in May 2026, with a blue "How do I get the address?" link and two boxes to paste the address and name the channel.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/integrations-channels-1280.png'),
+        alt: 'The same two panels on a wide web window, with the sidebar down the left.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/channel-post-390.png'),
+        alt: 'A panel sliding up over a note on a phone, headed "Post to a channel". Inside it a bordered box begins with the quiet line "This is what will be posted" and then shows the real message: the title "Weekly team check-in", the line "Sun 15 Nov \u00b7 48 min", a paragraph of the overview, a heading reading Action items with two bulleted to-dos each followed by the person it is for in grey, and a blue "Open in gyan" line. Under the box a wide blue button reads "Post to #general", with a quiet Cancel link below it.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/channel-post-1280.png'),
+        alt: 'The same panel on a wide web window, where it comes in from the right instead of up from the bottom, with the note behind it.',
+      },
+    ],
+  },
+
+  actionItems: {
+    id: 'actionItems',
+    title: 'Action items',
+    sentences: [
+      'Every to-do from every note, in one list.',
+      'A to-do appears here when somebody agrees to something in a meeting.',
+      'Tick one off, or change who it is for and when it is due.',
+      'Open it from the card at the top of Home.',
+    ],
+    lists: [
+      {
+        heading: 'Narrowing the list',
+        items: [
+          'Open: everything still to do. Mine: only the ones pointed at you.',
+          'Due soon: the ones with a date coming up. Overdue: the ones that have gone past.',
+          'Done: the ones already ticked.',
+          'What you picked is kept in the web address, so a refresh or a saved link opens the same list.',
+        ],
+      },
+      {
+        heading: 'Who a to-do is for',
+        items: [
+          'Gyan writes down the name somebody SAID in the meeting, like "Priya". That name never changes.',
+          'You can also pick a real person from your account, and that is who gets reminded.',
+          'A to-do with nobody picked is reminded to whoever made the note.',
+          'You can only pick somebody who is on your account, because a reminder has to reach a real address.',
+        ],
+      },
+      {
+        heading: 'One thing worth knowing',
+        items: [
+          'If you write a note up again under another template, Gyan keeps the owner and the date you typed.',
+          'It can only do that for a to-do whose words came back the same.',
+          'If the AI words one differently the second time, it is a new to-do, and your owner and date are not carried over.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/action-items-390.png'),
+        alt: 'A phone screen headed "Action items" with a Home link above it. Under the title a wrapped row of pills reading Open, Mine, Due soon, Overdue and Done, with Open lit. Then a count line, then a list of to-dos: each has a tick box on the left, the to-do in white, and a quieter second line with the person it is for, when it is due, and the meeting it came from. An overdue one has an orange bar down its left edge and its date is in red.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/action-items-1280.png'),
+        alt: 'The same list on a wide web window, with the sidebar down the left and the pills all on one line.',
+      },
+    ],
+  },
+
+  settingsReminders: {
+    id: 'settingsReminders',
+    title: 'Reminders',
+    sentences: [
+      'Gyan can email you about to-dos that are due soon or overdue.',
+      'It can also send one email a week listing everything still open.',
+      'These are yours alone. Nobody else on your workspace is affected by what you choose here.',
+      'Both start switched off.',
+    ],
+    lists: [
+      {
+        heading: 'What you can set',
+        items: [
+          'Remind me about to-dos due soon: an email the morning something is due, and again if it goes past.',
+          'Weekly summary: every Monday morning, everything still waiting.',
+          'What hour they arrive, and which time zone that hour is read in.',
+        ],
+      },
+      {
+        heading: 'Which to-dos you are told about',
+        items: [
+          'The ones pointed at you.',
+          'And the ones on notes you made that nobody has been picked for.',
+          'If your workspace keeps what was said out of email, a reminder says how many things are waiting and does not list them.',
+        ],
+      },
+      {
+        heading: 'Stopping them',
+        items: [
+          'Every reminder has a link at the bottom that turns them off.',
+          'That link needs no sign in, so it works wherever you read your email.',
+          'It only ever turns them off. Turning them back on is this screen.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/reminders-390.png'),
+        alt: 'A phone screen headed "Reminders" with a Settings link above it. A line says these are yours and nobody else is affected. A panel reports that gyan is not sending any reminders. Below it two switches, both off, for to-dos due soon and a weekly summary. Then a row of hour pills reading 6 am, 8 am, midday and 5 pm with 8 am lit, and a wrapped row of place names for the time zone.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/reminders-1280.png'),
+        alt: 'The same settings on a wide web window, with the sidebar down the left.',
+      },
+    ],
+  },
+
   settingsIntegrations: {
     id: 'settingsIntegrations',
     title: 'Integrations',
     sentences: [
-      'Connect Google Calendar or Outlook and Gyan can send a notetaker to meetings in your calendar.',
+      'Connect Google Calendar or Outlook and Gyan can send a notetaker to meetings in your calendar. Further down the same page you can connect a Slack or Microsoft Teams channel, which has its own help.',
       'Gyan can only read your calendar. It can never change, move or delete anything in it.',
       'Nothing about a meeting is saved. Gyan reads the title, the time and who is invited each time you open the list, and keeps only which meetings you turned on.',
       'By default nothing is recorded until you turn that meeting on yourself.',

@@ -1,6 +1,6 @@
 # Who else sees your customers' data
 
-**Checked on 2026-11-21**, by reading each company's own pages. Nothing here is from memory. **Google and Microsoft added, and the Recall.ai section brought up to date for calendars, on 2026-12-03. OpenAI added on 2026-12-09, when it was chosen to turn passages of notes into numbers for searching by meaning.**
+**Checked on 2026-11-21**, by reading each company's own pages. Nothing here is from memory. **Google and Microsoft added, and the Recall.ai section brought up to date for calendars, on 2026-12-03. OpenAI added on 2026-12-09, when it was chosen to turn passages of notes into numbers for searching by meaning. Slack and Microsoft Power Automate added on 2026-12-21, when Gyan learned to post a summary into a channel.**
 
 Gyan is **built to support HIPAA and GDPR requirements, pending legal review.** That is not
 the same as being HIPAA compliant or GDPR compliant, and nobody should write that anywhere
@@ -31,6 +31,8 @@ these pages change.
 | **Recall.ai** | **The whole meeting**: everybody in the call, what they say, and the recording. **Since prompt 15, also the calendar**: titles, times and the email address of everybody invited | **Could not check** | **Not found** |
 | **Google** | Nothing of yours. Gyan READS a little of your Google Calendar, read only | Not applicable | Not applicable |
 | **Microsoft** | Nothing of yours. Gyan READS a little of your Outlook calendar, read only | Not applicable | Not applicable |
+| **Slack** | Only what gyan POSTS into one channel: a note's title, date, overview and to-dos. It can read nothing at all | **Not found** | **Not found** |
+| **Microsoft Power Automate** | The same post, relayed through your customer's OWN Microsoft tenant rather than through an account of yours | Not applicable | Not applicable |
 
 **Signed status is left blank on purpose.** That column is yours to fill in.
 
@@ -283,6 +285,9 @@ Being straight about the edges:
 - **Recall.ai:** whether a BAA exists; whether they train on recordings; what they keep of a
   calendar and for how long; their data processing
   agreement; their sub-processor list. Their security page still will not load.
+- **Slack:** whether a BAA covers a third-party app posting into a channel; whether they train
+  on message content; where a posted message sits. None of this is public, and all three are
+  about the CUSTOMER'S Slack rather than about an account of yours.
 
 ## When to check this again
 
@@ -291,8 +296,108 @@ Being straight about the edges:
   allow. The four questions above are still open and need an email, not a web page.
 - **Before Google's verification is submitted**, to check the scope list in section 7 still matches
   what the code asks for. Google rejects a submission whose scopes do not match exactly.
+- **Before a customer connects a channel for anything sensitive.** A posted message is outside
+  every retention setting gyan has, and gyan cannot delete one.
 - If a vendor is added, removed, or changes plan.
 - Otherwise every six months. These pages change, and nothing here warns you when they do.
+
+
+---
+
+## 9. Slack — posting a summary into a channel
+
+**Checked on 2026-12-21**, by reading Slack's own developer pages. Built in prompt 22.
+
+**What it sees: only what gyan deliberately posts, and nothing else at all.** This is the
+narrowest relationship on this page and it is worth being precise about why, because "connect
+your Slack" sounds like a far bigger ask than it is.
+
+gyan's Slack app requests **one** permission, `incoming-webhook`. Slack's own page says it
+"triggers a user-facing channel picker in the OAuth 2.0 installation sequence", and that the
+resulting address is "specific to a single user and a single channel". So:
+
+- **The customer picks the channel**, on Slack's screen, not in gyan.
+- gyan **cannot read a message**, cannot list channels, cannot see who is in one, and cannot
+  post anywhere except the one channel they picked.
+- gyan **cannot delete a message it has sent**. A webhook has no such call. That is said on the
+  disconnect confirmation, because people assume otherwise.
+
+| | |
+|---|---|
+| **BAA for HIPAA** | **Not found** on the pages read. Slack sells HIPAA-eligible plans to its own customers; whether that covers a third-party app posting into a channel is a different question and is not answered publicly. **If you ever sell to healthcare, the honest answer is that a meeting summary in a Slack channel is a copy of that meeting in somebody else's system** — the privacy setting below matters more than the paperwork. |
+| **App review** | **Verified: none needed.** Their distribution page says you click "Activate Public Distribution" and other workspaces can install it. Review applies to being LISTED in the Slack Marketplace — "apps listed in the Slack Marketplace are reviewed against our requirements & guidelines" — which gyan is not asking for. **Worth knowing:** a workspace admin can still require approval before anybody installs an app, which is theirs to set. |
+| **Where data sits** | **Could not check** for a posted message specifically. It sits wherever that customer's Slack workspace sits, which is their arrangement with Slack rather than yours. |
+| **Retention you control** | **None, and this is the sharpest edge on this page.** A posted message stays in that channel until somebody in that workspace deletes it. gyan's own retention setting — delete notes after 30, 90 or 365 days — **does not reach it**. Deleting a note in gyan does not remove a summary already posted. |
+| **Trains on your data** | **Not found.** Worth asking if you ever post anything sensitive. |
+| **Agreement needed** | A data agreement would be between gyan and Slack only if Slack processed data on gyan's behalf, and it does not: gyan hands a message to the customer's own workspace. |
+| **Signed** | |
+
+### What gyan does to keep it to a minimum
+
+- **One permission, write only.** `__tests__/channel-oauth-test.ts` names every wider scope that
+  was rejected (`channels:read`, `channels:history`, `users:read`, `chat:write`, `files:read`,
+  `im:history`) so widening one is a deliberate act with a failing test in front of it.
+- **Never the recording and never the transcript.** A post carries the title, the date, the
+  length, the overview, the open to-dos and a link. Nothing else can be put in one.
+- **The privacy setting reaches it.** With `account_privacy.email_summaries` off, a post carries
+  the title, the date and a link, and nothing that was said — the same rule recap emails follow.
+  That is applied in one place (`channels/message.ts`) so there is no second path that forgets.
+- **The webhook address is stored encrypted**, with the key in Supabase's function secrets and
+  not in the database, so a dump of the `integrations` table decrypts to nothing.
+- **Nothing is posted without somebody pressing Post**, unless the account owner has turned
+  automatic posting on — which starts off and is not turned back on by reconnecting.
+
+### Two things still for you
+
+1. **Decide whether a channel post is acceptable for the customers you want.** This is a product
+   question, not a code one. A summary in a Slack channel is readable by everybody in that
+   channel, for ever, and gyan cannot take it back.
+2. **If a healthcare customer ever asks**, point them at the privacy setting first. It is the
+   difference between a channel holding the contents of a meeting and holding a link to it.
+
+---
+
+## 10. Microsoft Power Automate (Teams Workflows) — the same post, into Teams
+
+**Checked on 2026-12-21**, by reading Microsoft's own pages. Built in prompt 22.
+
+**Read this first, because the obvious answer no longer exists.** Every tutorial about posting
+to Teams describes an "Incoming Webhook" connector. Microsoft **retired those**: their developer
+blog says Office 365 Connectors were "progressively disabled" between **18 and 22 May 2026**, and
+that "After these dates, Office 365 Connectors will no longer function."
+
+**This is a different shape of relationship from every other row on this page, and the difference
+is the point.** gyan has no account with Microsoft for this, registers nothing, and asks for no
+permission. The customer makes a **Workflows** connection inside their own Microsoft tenant and
+hands gyan the address it produces. gyan then posts to that address.
+
+| | |
+|---|---|
+| **What gyan holds** | One web address, encrypted, that posts into one channel. Nothing else. No token, no account, no permission on anybody's Microsoft. |
+| **Licence needed** | **Verified: none beyond Microsoft 365.** Their page says "Using these templates and the Teams webhook trigger does not require a premium license." |
+| **App review** | **Verified: none.** There is nothing to submit, because there is no app. |
+| **Whose name the post carries** | **Verified, and it shows on every message.** Microsoft's blog says "Messages posted via Workflows webhooks will display with the default Workflows bot (Flow bot) identity", and custom names and icons are not available. So a gyan post in Teams appears under Microsoft's own Workflows name. |
+| **Where data sits** | The customer's own Microsoft tenant, under their own arrangement with Microsoft. |
+| **Retention you control** | **None**, exactly as with Slack, and for the same reason. A posted message is theirs. |
+| **Agreement needed** | **None with Microsoft on gyan's behalf**, because Microsoft is not processing anything for gyan here. |
+| **Signed** | |
+
+### The route gyan did NOT take, and why it is worth knowing
+
+Microsoft Graph can post a channel message: `POST /teams/{id}/channels/{id}/messages`. Its page
+lists `ChannelMessage.Send` as a **delegated** permission only — a signed-in person — and the
+application permission is `Teamwork.Migrate.All`, about which the same page says "Application
+permissions are only supported for [migration]". So a service posting on its own behalf is not
+what Graph is for. Taking that route would need an Azure app registration, an Azure Bot, a Teams
+app package and a tenant admin's consent, plus Teams Store submission for other companies to
+install it easily — weeks of work, a review, and the same message in the same channel.
+
+### One thing still for you
+
+1. **The address a customer pastes is a credential.** Anybody holding it can post into that
+   channel. gyan stores it encrypted and never shows it again, and the secret scanner now refuses
+   to let one into a commit — but if a customer ever pastes one into an email or a support
+   ticket, they should delete that workflow in Teams and make a new one.
 
 ---
 

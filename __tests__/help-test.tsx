@@ -84,3 +84,42 @@ describe('useMotion', () => {
     expect(screen.getByText('0/0')).toBeTruthy();
   });
 });
+
+/**
+ * EVERY HELP PICTURE REALLY EXISTS ON DISK, AND IS A REAL PICTURE.
+ *
+ * This is here because the failure is circular and costs an hour every time. `help.ts` pulls its
+ * pictures in with `require()`, which Metro resolves when the bundle is BUILT -- so a help entry
+ * naming a picture that is not there yet does not fail quietly. It stops the web bundle from
+ * building at all. And the browser script that generates those pictures needs the web bundle to
+ * build before it can take them.
+ *
+ * So writing the help entry first and generating the pictures second cannot work, and the error
+ * it produces ("Process from config.webServer was not able to start") says nothing about help or
+ * about pictures. It has caught this project twice.
+ *
+ * The size check is the other half: a one-byte placeholder resolves perfectly well, so without
+ * it the obvious way out of the circle -- make an empty file, build, shoot -- leaves a blank
+ * image in the help if the shoot is then forgotten.
+ */
+describe('every help picture is on disk', () => {
+  const fs = require('node:fs') as typeof import('fs');
+  const path = require('node:path') as typeof import('path');
+
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src/content/help.ts'), 'utf8');
+  const named = [...source.matchAll(/require\('\.\.\/\.\.\/(docs\/help\/images\/[^']+)'\)/g)].map(
+    (m) => m[1],
+  );
+
+  test('there are pictures to check, so this cannot pass by finding none', () => {
+    expect(named.length).toBeGreaterThan(50);
+  });
+
+  test.each(named)('%s exists and is a real picture', (file) => {
+    const full = path.join(__dirname, '..', file);
+    expect(fs.existsSync(full)).toBe(true);
+    // A 1x1 placeholder is about 70 bytes. A real screenshot of a phone screen is tens of
+    // thousands. Anything under 2,000 is a placeholder somebody forgot to replace.
+    expect(fs.statSync(full).size).toBeGreaterThan(2_000);
+  });
+});
