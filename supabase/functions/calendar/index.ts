@@ -19,7 +19,7 @@
 // setting name. The two calendar providers are named because they ARE the thing.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-import { RATE_LIMIT_MESSAGE, RateLimited, corsFor, pickKey, underRateLimit } from '../_shared/guard.ts';
+import { RATE_LIMIT_MESSAGE, RateLimited, UUID, corsFor, pickKey, underRateLimit } from '../_shared/guard.ts';
 import { authorizeUrl, isProvider, signState, type Provider } from '../_shared/calendar/oauth.ts';
 import { loadPlatforms, provider } from '../_shared/meeting-bot/index.ts';
 import { BOT_MESSAGES } from '../_shared/meeting-bot/provider.ts';
