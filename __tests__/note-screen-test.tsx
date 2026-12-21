@@ -20,6 +20,7 @@ const mockSaved = jest.fn();
 const mockTranslate = jest.fn();
 const mockPreviewRecap = jest.fn();
 const mockPush = jest.fn();
+const mockListTemplates = jest.fn();
 /** The preferred language the fake profile reports. Tests change it. */
 let mockMyLanguage = 'en';
 
@@ -72,6 +73,10 @@ jest.mock('@/lib/recaps', () => ({
   ...jest.requireActual('@/lib/recaps'),
   previewRecap: (...a: unknown[]) => mockPreviewRecap(...a),
   sendRecap: jest.fn(),
+}));
+jest.mock('@/lib/summary-templates', () => ({
+  ...jest.requireActual('@/lib/summary-templates'),
+  listTemplates: (...a: unknown[]) => mockListTemplates(...a),
 }));
 jest.mock('@/lib/translations', () => ({
   ...jest.requireActual('@/lib/translations'),
@@ -139,6 +144,7 @@ beforeEach(() => {
   mockSaved.mockReset().mockResolvedValue(undefined);
   mockTranslate.mockReset();
   mockPush.mockReset();
+  mockListTemplates.mockReset().mockResolvedValue([]);
   mockPreviewRecap.mockReset().mockResolvedValue({
     ok: true,
     recipients: [
@@ -528,6 +534,22 @@ async function openMore() {
   });
 }
 
+/**
+ * Press a row in a panel that a menu has just opened.
+ *
+ * SINCE 2026-12-19 PANELS TAKE TURNS. A menu item closes the menu and opens the next panel in
+ * one breath, and on a phone those are two operating-system windows; the one arriving now waits
+ * a beat for the one leaving to be gone, or iOS puts up neither and eats your taps. So the row
+ * is not on screen the instant the menu item is pressed. Finding it has to happen OUTSIDE
+ * `act()` -- a `findBy` nested inside one never gets the chance to wait.
+ */
+async function pressRadio(name: string) {
+  const row = await screen.findByRole('radio', { name });
+  await act(async () => {
+    fireEvent.press(row);
+  });
+}
+
 describe('<NoteDetailScreen /> the Chat tab', () => {
   const CHAT = [
     { id: 'c1', role: 'user' as const, content: 'What were the decisions?', sources: [], created_at: 'x' },
@@ -762,7 +784,7 @@ describe('<NoteDetailScreen /> your language', () => {
     await act(async () => {
       fireEvent.press(await screen.findByRole('button', { name: 'Your language: English' }));
     });
-    expect(screen.getByRole('header', { name: 'Your language' })).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your language' })).toBeTruthy();
     expect(screen.getByText('Gyan writes your summaries, your to-dos and its chat answers in this language.')).toBeTruthy();
   });
 
@@ -775,9 +797,7 @@ describe('<NoteDetailScreen /> your language', () => {
     await act(async () => {
       fireEvent.press(await screen.findByRole('button', { name: 'Your language: English' }));
     });
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Hindi, हिन्दी' }));
-    });
+    await pressRadio('Hindi, हिन्दी');
     expect(mockSetLanguage).toHaveBeenCalledWith('hi');
   });
 
@@ -841,9 +861,7 @@ describe('<NoteDetailScreen /> translating', () => {
   test('a translated summary shows the Spanish words and says it was translated by AI', async () => {
     mockTranslate.mockResolvedValue({ ok: true, kind: 'summary', language: 'es', content: spanishSummary, reused: false });
     await openTranslate();
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Spanish, Español' }));
-    });
+    await pressRadio('Spanish, Español');
 
     expect(mockTranslate).toHaveBeenCalledWith('n1', 'summary', 'es');
     expect(await screen.findByText('Translated by AI')).toBeTruthy();
@@ -861,9 +879,7 @@ describe('<NoteDetailScreen /> translating', () => {
   test('Show original brings the English back, and Show translation puts it back', async () => {
     mockTranslate.mockResolvedValue({ ok: true, kind: 'summary', language: 'es', content: spanishSummary, reused: false });
     await openTranslate();
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Spanish, Español' }));
-    });
+    await pressRadio('Spanish, Español');
 
     await act(async () => {
       fireEvent.press(await screen.findByRole('button', { name: 'Show original' }));
@@ -882,9 +898,7 @@ describe('<NoteDetailScreen /> translating', () => {
   test('PAID ONCE: a saved translation appears without asking the server at all', async () => {
     mockSaved.mockResolvedValue(spanishSummary);
     await openTranslate();
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Spanish, Español' }));
-    });
+    await pressRadio('Spanish, Español');
 
     expect(mockSaved).toHaveBeenCalledWith('n1', 'summary', 'es');
     expect(mockTranslate).not.toHaveBeenCalled();
@@ -894,9 +908,7 @@ describe('<NoteDetailScreen /> translating', () => {
 
   test('ALREADY IN THAT LANGUAGE: it says so instead of paying for nothing', async () => {
     await openTranslate();
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'English, English' }));
-    });
+    await pressRadio('English, English');
     expect(screen.getByText('This note is already in that language, so there is nothing to translate.')).toBeTruthy();
     expect(mockSaved).not.toHaveBeenCalled();
     expect(mockTranslate).not.toHaveBeenCalled();
@@ -905,9 +917,7 @@ describe('<NoteDetailScreen /> translating', () => {
   test('a problem shows a plain sentence, and the English stays on screen', async () => {
     mockTranslate.mockResolvedValue({ ok: false, message: 'Gyan could not translate this note just now. Please try again.' });
     await openTranslate();
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Arabic, العربية' }));
-    });
+    await pressRadio('Arabic, العربية');
     expect(await screen.findByText(/could not translate this note just now/)).toBeTruthy();
     expect(screen.getByText('Ship on Friday')).toBeTruthy();
   });
@@ -932,9 +942,7 @@ describe('<NoteDetailScreen /> translating', () => {
     await act(async () => {
       fireEvent.press(await screen.findByRole('button', { name: 'Translate this transcript' }));
     });
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Arabic, العربية' }));
-    });
+    await pressRadio('Arabic, العربية');
 
     expect(mockTranslate).toHaveBeenCalledWith('n1', 'transcript', 'ar');
     expect(await screen.findByText('Translated by AI')).toBeTruthy();
@@ -948,9 +956,7 @@ describe('<NoteDetailScreen /> translating', () => {
   test('ticking a translated to-do still saves the right one', async () => {
     mockTranslate.mockResolvedValue({ ok: true, kind: 'summary', language: 'es', content: spanishSummary, reused: false });
     await openTranslate();
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Spanish, Español' }));
-    });
+    await pressRadio('Spanish, Español');
     await act(async () => {
       fireEvent.press(await screen.findByRole('checkbox', { name: 'Enviar el plan de pruebas' }));
     });
@@ -971,9 +977,7 @@ describe('<NoteDetailScreen /> translating', () => {
     await act(async () => {
       fireEvent.press(await screen.findByRole('button', { name: 'Translate this summary' }));
     });
-    await act(async () => {
-      fireEvent.press(screen.getByRole('radio', { name: 'Spanish, Español' }));
-    });
+    await pressRadio('Spanish, Español');
     expect(await screen.findByText('Translated by AI')).toBeTruthy();
 
     // The Transcript tab has not been translated, so it shows no label.
@@ -1072,5 +1076,108 @@ describe('<NoteDetailScreen /> sending a recap', () => {
     expect(await screen.findByRole('header', { name: 'Send recap' })).toBeTruthy();
     expect(mockPreviewRecap).toHaveBeenCalledWith('n1');
     expect(await screen.findByText('owner@example.test')).toBeTruthy();
+  });
+});
+
+/**
+ * Picking the template a note is written up with, from More.
+ *
+ * ON 2026-12-19 THE FOUNDER MADE A TEMPLATE AND COULD NOT FIND IT HERE, while Settings →
+ * Meeting templates showed it. The list was read once and kept for as long as the note screen
+ * stayed alive -- `if (!templateOpen || templates.length > 0) return` -- and a phone's tabs keep
+ * a screen alive while you go to Settings and come back. So the picker showed the list from
+ * before the template existed, with nothing on screen to say so.
+ */
+describe('<NoteDetailScreen /> writing it up as another kind of meeting', () => {
+  const general = {
+    id: 'tpl-general',
+    key: 'general',
+    name: 'General meeting',
+    description: 'The everyday write-up.',
+    sections: [{ key: 'key_points', heading: 'Key points', guidance: 'g' }],
+    isBuiltIn: true,
+  };
+  const ownTemplate = {
+    id: 'tpl-mine',
+    key: null,
+    name: 'Investor update',
+    description: null,
+    sections: [{ key: 'asks', heading: 'Asks', guidance: 'g' }],
+    isBuiltIn: false,
+  };
+
+  /** A note that is finished and has a summary, which is what the menu entry needs. */
+  async function openPicker() {
+    await openMore();
+    // Found OUTSIDE act, for the reason written on pressRadio above: panels take turns now.
+    const entry = await screen.findByTestId('note-template');
+    await act(async () => {
+      fireEvent.press(entry);
+    });
+  }
+
+  test('THE BUG: it reads the list again every time the picker is opened', async () => {
+    mockGetNote.mockResolvedValue(note());
+    mockGetSummary.mockResolvedValue(summary);
+    mockListTemplates.mockResolvedValue([general]);
+    await act(async () => {
+      await render(<NoteDetailScreen />);
+    });
+
+    await openPicker();
+    expect(await screen.findByTestId('template-option-general')).toBeTruthy();
+    expect(mockListTemplates).toHaveBeenCalledTimes(1);
+
+    // Shut it, and meanwhile a template is made on another screen.
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    });
+    mockListTemplates.mockResolvedValue([general, ownTemplate]);
+
+    // Opening it again asks the database afresh, and the new one is there.
+    await openPicker();
+    expect(await screen.findByTestId('template-option-tpl-mine')).toBeTruthy();
+    expect(mockListTemplates).toHaveBeenCalledTimes(2);
+  });
+
+  test('your own template is the first thing in the list', async () => {
+    mockGetNote.mockResolvedValue(note());
+    mockGetSummary.mockResolvedValue(summary);
+    mockListTemplates.mockResolvedValue([general, ownTemplate]);
+    await act(async () => {
+      await render(<NoteDetailScreen />);
+    });
+
+    await openPicker();
+    const names = (await screen.findAllByRole('radio', { includeHiddenElements: true })).map((row) =>
+      String(row.props.accessibilityLabel).split('.')[0],
+    );
+    expect(names[0]).toBe('Investor update');
+    expect(screen.getByRole('header', { name: 'Your templates' })).toBeTruthy();
+  });
+
+  /**
+   * A read that fails leaves whatever was already there. Wiping the list to show "could not
+   * load" over a list the person was reading is worse than a list that is a moment old.
+   */
+  test('a failed re-read leaves the list that was already on screen', async () => {
+    mockGetNote.mockResolvedValue(note());
+    mockGetSummary.mockResolvedValue(summary);
+    mockListTemplates.mockResolvedValue([general, ownTemplate]);
+    await act(async () => {
+      await render(<NoteDetailScreen />);
+    });
+
+    await openPicker();
+    expect(await screen.findByTestId('template-option-tpl-mine')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    });
+    mockListTemplates.mockRejectedValue(new Error('the database said no'));
+
+    await openPicker();
+    expect(await screen.findByTestId('template-option-tpl-mine')).toBeTruthy();
+    expect(screen.queryByText('Gyan could not load your templates just now.')).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { TextField } from '@/components/ui/text-field';
 import { Colors, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
+import { usePanelTurn } from '@/hooks/use-panel-turn';
 
 type ConfirmDialogProps = {
   visible: boolean;
@@ -65,12 +66,10 @@ export function ConfirmDialog({
   const side = Platform.OS === 'web' && width >= WideBreakpoint;
 
   const [typed, setTyped] = useState('');
-  // `mounted` keeps the panel on screen while it slides away.
-  const [mounted, setMounted] = useState(visible);
+  const mounted = usePanelTurn(visible, reveal.duration);
   const [wasVisible, setWasVisible] = useState(visible);
   const progress = useSharedValue(0);
 
-  if (visible && !mounted) setMounted(true);
 
   // Start from empty every time it opens, so a word typed and then cancelled never counts.
   // Done here rather than in an effect, because it is state that follows a prop, and React
@@ -80,15 +79,12 @@ export function ConfirmDialog({
     if (visible) setTyped('');
   }
 
+  // `mounted` is owned by usePanelTurn, which also keeps this panel off screen until any panel
+  // still sliding away has gone. The animation only ever runs once it really is on screen.
   useEffect(() => {
-    if (visible) {
-      progress.set(withTiming(1, reveal));
-      return;
-    }
-    progress.set(withTiming(0, reveal));
-    const t = setTimeout(() => setMounted(false), reveal.duration);
-    return () => clearTimeout(t);
-  }, [visible, reveal, progress]);
+    if (!mounted) return;
+    progress.set(withTiming(visible ? 1 : 0, reveal));
+  }, [visible, mounted, reveal, progress]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !visible) return;

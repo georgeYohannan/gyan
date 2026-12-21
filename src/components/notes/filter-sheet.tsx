@@ -10,6 +10,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { STATUSES, type Status } from '@/components/ui/status-badge';
 import { Colors, MinTouchTarget, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
+import { usePanelTurn } from '@/hooks/use-panel-turn';
 import { DATE_PRESETS, PRESET_LABEL, type DatePreset } from '@/lib/dates';
 import { SOURCE_LABEL, type Source } from '@/lib/notes';
 import { ALL_SOURCES, type ViewState } from '@/lib/notes-search';
@@ -41,11 +42,10 @@ export function FilterSheet({ visible, view, onApply, onClose, onClear, now = ne
   const side = Platform.OS === 'web' && width >= WideBreakpoint;
 
   const [draft, setDraft] = useState(view);
-  const [mounted, setMounted] = useState(visible);
+  const mounted = usePanelTurn(visible, reveal.duration);
   const [wasOpen, setWasOpen] = useState(visible);
   const progress = useSharedValue(0);
 
-  if (visible && !mounted) setMounted(true);
 
   // Opening the sheet starts from whatever is on now. It is deliberately only on OPENING:
   // something changing underneath while the sheet is open -- the search words settling a third
@@ -56,15 +56,12 @@ export function FilterSheet({ visible, view, onApply, onClose, onClear, now = ne
     if (visible) setDraft(view);
   }
 
+  // `mounted` is owned by usePanelTurn, which also keeps this panel off screen until any panel
+  // still sliding away has gone. The animation only ever runs once it really is on screen.
   useEffect(() => {
-    if (visible) {
-      progress.set(withTiming(1, reveal));
-      return;
-    }
-    progress.set(withTiming(0, reveal));
-    const t = setTimeout(() => setMounted(false), reveal.duration);
-    return () => clearTimeout(t);
-  }, [visible, reveal, progress]);
+    if (!mounted) return;
+    progress.set(withTiming(visible ? 1 : 0, reveal));
+  }, [visible, mounted, reveal, progress]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !visible) return;

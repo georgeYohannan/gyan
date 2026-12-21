@@ -1285,3 +1285,212 @@ because it is a good trap.
   switch from now on, before building or deploying anything**, and compare `npx jest --listTests |
   wc -l` against 121. A duplicate that only ever duplicates is invisible; one that becomes a public
   page is not.
+
+## 2026-12-19 — A native package, imported at the top of a file, took down the whole note screen
+
+### What happened
+
+Both phones -- an iPhone and an Android -- could not open a **note**. Not export one: open one.
+The iPhone said `Cannot find native module 'ExpoPrint'`; Android said `Cannot read property
+'ErrorBoundary' of undefined`, which is Expo Router asking a screen that never loaded for its
+error handler, and reads like a completely different bug.
+
+One cause. `expo-print` and `expo-sharing` are **native**: their JavaScript is only a doorway to
+code that has to be **compiled into the installed app**, and asking for one that was not
+compiled in throws the moment it is **imported** -- before a single line of the file runs. The
+installed development builds were made on **12 December (Android)** and **14 December (iOS)**;
+both packages arrived on the **17th**, with the export feature. A native part cannot reach an
+installed app over the air from `npx expo start` or from `eas update`; only a new build carries
+it. So the phones had the new JavaScript and none of the machinery it asks for.
+
+`src/lib/download.ts` imported both at the top. The note screen reaches download.ts through
+`export-dialog.tsx`, so the throw travelled all the way up and took the screen with it.
+
+### The rule
+
+**In anything a screen can reach, a native package is required inside the function that uses it,
+not imported at the top of the file.** That keeps a missing part the size of the thing that
+needs it: the note opens, and only the export buttons say what is wrong -- and they say
+*"Install the newest version of Gyan"*, not *"try again in a moment"*, because nothing anybody
+can do in a moment compiles a native module.
+
+`expo-file-system` stays at the top of download.ts deliberately. It has been in every build
+since 16 November, and recording would be dead long before anybody reached this file.
+
+`require` and not `await import(...)`. Metro is happy with either; **Jest runs this project as
+CommonJS and hands `import(...)` to Node, which refuses it without `--experimental-vm-modules`**.
+The first version of this fix used `import(...)` and every export answered "this app is too old"
+in every test while working perfectly on a phone -- the same blindness, pointing the other way.
+
+### Why no test caught the original fault
+
+`__mocks__/expo-print.js` stands in for the real module automatically, so under Jest the import
+has always succeeded. **That mock was written because the real module throws on import** -- the
+exact fault -- and its own comment says so. It made the bug invisible everywhere.
+
+So the rule is also checked by **reading download.ts as text**. No test that runs the code can
+catch this coming back: the moment somebody writes `import * as Print from 'expo-print'` at the
+top again, the mock makes it work and every test still passes.
+
+One more thing the mock was hiding: `printToFileAsync` handed back a uri with **nothing at it**,
+so the move that renames `3f9c1a2b.pdf` to the name the person asked for could never have been
+tested -- it throws *File does not exist*. The stand-in now really writes a file into jest-expo's
+file system, and the rename is really checked.
+
+## 2026-12-19 (later) — Two panels at once, and a template hiding below the fold
+
+### The freeze: one panel closing while another opens
+
+Tapping anything in a note's **More** menu did nothing on the founder's iPhone and left the
+screen unresponsive. Every item in that menu does the same two things in one breath:
+
+```
+setMoreOpen(false);
+setTemplateOpen(true);
+```
+
+Every panel in Gyan is a React Native `Modal`, and on a phone that is a **real window belonging
+to the operating system**, not a box drawn on the page. Each panel also stays mounted for the
+length of its exit (0.32s) so it can slide away. So for a third of a second there were **two
+windows**, one going and one coming — and iOS will not put up the second while the first is
+still coming down. Nothing appeared and the half-gone window went on swallowing taps.
+
+Not one button: Written as, Draft a follow-up, Export, Share a link, Language, Translate and
+Send recap all do it, and so does the `...` on every row of Home.
+
+### The rule, and why it is not a wait
+
+`src/hooks/use-panel-turn.ts` owns the "stay on screen while sliding away" that all six panels
+had each written out for themselves, and adds one rule: **a panel being asked to open tells the
+one in the way to go NOW**, cutting its slide-away short, and goes up one short beat (50ms)
+later. Tapping a menu item therefore reads as it should — the menu is gone at once and the next
+panel arrives. The full 0.32s slide-away is still what you get when you close a panel back to
+the page, which is the only time anybody is watching it.
+
+Three things decided while writing it:
+
+- **Membership, not effect order.** A panel joins a module-level set when it mounts, and the
+  arriving panel asks that set who is in the way. Reading "is this panel still wanted?" from a
+  ref set during render means the answer is already right whichever order React happens to run
+  two siblings' effects in. An earlier version read a "closing" count and would have been wrong
+  if anybody reordered the JSX.
+- **Nothing happens on the web**, where a `Modal` is a `<div>`: nothing is presented, nothing
+  can clash, and the browser scripts should not pay a beat for a phone's problem.
+- **The beat is not a guess at a duration.** React unmounting a `Modal` is not the same moment
+  as iOS taking the window away; the dismissal finishes on a later turn of the run loop.
+
+**Panels opened from inside a panel still work.** Help is reached from a button inside a panel
+and the one underneath stays open. The rule is "nothing opens while something is LEAVING", not
+"only one panel ever", and there is a test for exactly that.
+
+### Why every test passed through it
+
+On the web a `Modal` is a `<div>`. Every browser script and all 3,114 unit tests were green
+while both phones were stuck — the same shape of blindness as the export crash earlier the same
+day, pointing at a different thing.
+
+**Jest runs this project as an iPhone**, which is the one thing that made a real test possible:
+`__tests__/panel-turn-test.tsx` counts how many panels are on screen at each step of a handover
+and insists on never two. Checked by putting the old behaviour back: three of its tests fail,
+and pass again with the fix.
+
+Ten tests in `note-screen-test.tsx` had to learn to wait for the panel a menu opens. A `findBy`
+nested **inside** `act()` never gets the chance, so the find moved out — written up on the
+`pressRadio` helper there.
+
+### The missing template: it was there, 700 pixels down
+
+The founder made a template, opened the picker on a note and reported it missing, while
+Settings → Meeting templates showed it. **Two faults, and it is not known which one they hit.**
+
+1. **The list was read once per screen.** `if (!templateOpen || templates.length > 0) return`
+   kept the first answer for as long as the note screen stayed alive — and a phone's tabs keep
+   a screen alive while you go to Settings and come back.
+2. **Your own templates came last.** The query orders built-in ones first, so a new template sat
+   under all six of Gyan's in a sheet that covers 88% of a phone and shows no sign of scrolling.
+
+The database was checked rather than blamed: the read rule allows an account its own templates,
+a new one is `is_active` by default, `sort_order` defaults to 100. Nothing was wrong down there.
+
+Now the list is re-read every time the picker opens — keeping what is on screen while it loads,
+so a failed read leaves a list a moment old rather than wiping it — and **your own templates
+come first**, under a **Your templates** heading, with **Gyan's templates** below. The headings
+appear only when there are two groups to tell apart; an account on its first day sees six
+templates and no headings.
+
+### What was run
+
+3,132 unit tests (18 new), 438 browser scripts, typecheck clean, and lint back to exactly the
+count it was at before this change.
+
+### What could not be checked
+
+**Neither fault was reproduced on a device.** EAS Simulator is a limited-access feature and is
+not enabled on this account (`simulator:availability` → `available: false`), and this Mac has
+neither Xcode nor Android Studio — only command line tools. So the iPhone half rests on reading
+what React Native's `Modal` does on iOS plus a Jest test of the invariant, not on a screen that
+was watched. Said here rather than left to be assumed.
+
+## 2026-12-21 — SDK 58.1 breaks the app after you log in, and nothing but the browser scripts says so
+
+### What happened
+
+The founder reported a **blank screen on web and on both phones**. Nothing in Gyan's own code
+had changed. At 10:19 that morning the dependencies had been upgraded in the working folder and
+never committed — the shape of `npx expo install --fix`:
+
+| | was | became |
+|---|---|---|
+| `expo` | 58.0.25 | 58.1.4 |
+| `expo-router` | 58.0.31 | 58.1.1 |
+| `react-native` | 0.88.1 | 0.88.2 |
+| `@expo/ui` | 58.0.28 | 58.2.0 |
+
+plus `expo-dev-client`, `expo-image`, `expo-splash-screen`, `expo-status-bar`,
+`expo-glass-effect`, `expo-web-browser`, `react-native-screens`, `react-native-worklets`,
+`jest-expo`.
+
+### The two halves of the blank screen
+
+**The phones were a fingerprint mismatch.** Several of those packages are native, and the builds
+installed on 19 December were compiled against the old ones. EAS's own hash of everything
+affecting the native side proves it:
+
+```
+build on the phone                     4b3ae83559119470be42388a9ce8fc7365c790e6
+project after the upgrade              87d40735f8e72bfe9a93729053989c91ef9fc66f
+project with the upgrade put back      4b3ae83559119470be42388a9ce8fc7365c790e6
+```
+
+So this half needed no fix at all: putting the versions back made the installed builds match
+again, with no new build.
+
+**The web half is a real fault in the upgrade.** After signing in, the app never reaches Home.
+The failure screenshot shows it on **Ask**, with Ask lit in the sidebar — which points at the
+tab navigation and so at `expo-router` 58.0.31 → 58.1.1, though that was not narrowed to a
+single package. Measured both ways on the same test:
+
+| | `a good login lands on Home` |
+|---|---|
+| old versions | passes in **7.2s** |
+| upgraded | **two 60-second timeouts** |
+
+Across the three specs run: **36 passed in 2.3 minutes** on the old versions; **21 of 36 failed,
+taking 41.9 minutes**, on the upgraded ones. Everything that failed was a screen you can only
+reach by logging in.
+
+### The trap worth keeping
+
+**Every gate a person would normally run was green on the broken version**: typecheck clean,
+3,132 unit tests pass, and `npx expo-doctor` reported 20 of 20 checks passed. None of them logs
+into the app. Only the browser scripts do, and they are the slow ones nobody runs after a
+routine dependency fix.
+
+So: **after any change to `package.json`, the browser scripts are the gate, not `npm run
+check`.** `expo-doctor` passing means the versions agree with each other, not that the app works.
+
+### What was done
+
+The upgrade was put back with `git stash` rather than deleted, so it can be picked up again —
+it is a real bug worth reporting to Expo, and narrowing it to one package is work still to do.
+Gyan stays on SDK 58.0.x until then.

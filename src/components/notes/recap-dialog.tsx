@@ -11,6 +11,7 @@ import { TickBox } from '@/components/ui/tick-box';
 import { languageName, sameLanguage } from '@/constants/languages';
 import { Colors, MinTouchTarget, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
+import { usePanelTurn } from '@/hooks/use-panel-turn';
 import {
   MESSAGES,
   peopleCount,
@@ -71,12 +72,9 @@ export function RecapDialog({ meetingId, visible, onClose, noteLanguage, onOpenS
   const [people, setPeople] = useState<Recipient[]>([]);
   const [ticked, setTicked] = useState<string[]>([]);
 
-  // `mounted` keeps the panel on screen while it slides away.
-  const [mounted, setMounted] = useState(visible);
+  const mounted = usePanelTurn(visible, reveal.duration);
   const progress = useSharedValue(0);
 
-  // Show the panel as soon as it is asked for (set during render, not in an effect).
-  if (visible && !mounted) setMounted(true);
 
   // And start from the waiting state each time it opens, the same way, so a list left over from
   // last time is never shown as if it were fresh.
@@ -87,15 +85,12 @@ export function RecapDialog({ meetingId, visible, onClose, noteLanguage, onOpenS
   }
   if (!visible && askedFor !== undefined) setAskedFor(undefined);
 
+  // `mounted` is owned by usePanelTurn, which also keeps this panel off screen until any panel
+  // still sliding away has gone. The animation only ever runs once it really is on screen.
   useEffect(() => {
-    if (visible) {
-      progress.set(withTiming(1, reveal));
-      return;
-    }
-    progress.set(withTiming(0, reveal));
-    const t = setTimeout(() => setMounted(false), reveal.duration);
-    return () => clearTimeout(t);
-  }, [visible, reveal, progress]);
+    if (!mounted) return;
+    progress.set(withTiming(visible ? 1 : 0, reveal));
+  }, [visible, mounted, reveal, progress]);
 
   // On the web, the Escape key closes the panel.
   useEffect(() => {

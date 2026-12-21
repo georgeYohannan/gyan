@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -10,6 +10,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { Colors, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import type { HelpEntry } from '@/content/help';
 import { useMotion } from '@/hooks/use-motion';
+import { usePanelTurn } from '@/hooks/use-panel-turn';
 
 type HelpPanelProps = { entry: HelpEntry; visible: boolean; onClose: () => void };
 
@@ -24,22 +25,16 @@ export function HelpPanel({ entry, visible, onClose }: HelpPanelProps) {
   const { reveal } = useMotion();
   const side = Platform.OS === 'web' && width >= WideBreakpoint;
 
-  // `mounted` keeps the panel on screen while it slides away.
-  const [mounted, setMounted] = useState(visible);
+  const mounted = usePanelTurn(visible, reveal.duration);
   const progress = useSharedValue(0);
 
-  // Show the panel as soon as it is asked for (set during render, not in an effect).
-  if (visible && !mounted) setMounted(true);
 
+  // `mounted` is owned by usePanelTurn, which also keeps this panel off screen until any panel
+  // still sliding away has gone. The animation only ever runs once it really is on screen.
   useEffect(() => {
-    if (visible) {
-      progress.set(withTiming(1, reveal));
-      return;
-    }
-    progress.set(withTiming(0, reveal));
-    const t = setTimeout(() => setMounted(false), reveal.duration);
-    return () => clearTimeout(t);
-  }, [visible, reveal, progress]);
+    if (!mounted) return;
+    progress.set(withTiming(visible ? 1 : 0, reveal));
+  }, [visible, mounted, reveal, progress]);
 
   // On the web, the Escape key closes the panel.
   useEffect(() => {
