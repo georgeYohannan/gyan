@@ -214,3 +214,4 @@
 - Prompt 22: the reminder sweep now says which part failed and why, instead of a bare "failed" nobody could debug.
 - Prompt 22: fixed the reminder sweep, which could not run at all — it promised `email text` and handed back Supabase's `varchar(255)`. The local stand-in had declared the column too kindly, so all 374 checks passed against a bug.
 - Prompt 22: the reminder checklist told the founder to set an hour the screen does not offer. Steps 25–27 now name the hour, zone and ownership rules, with a query that says which condition is failing.
+- Prompt 22: full browser run, 688 passed. Regenerated the help pictures; the Integrations one had still shown Microsoft's old address format.
