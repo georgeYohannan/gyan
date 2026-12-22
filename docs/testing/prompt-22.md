@@ -75,6 +75,13 @@ The redirect address must be **character for character** what you pasted into Sl
 If the two differ, Slack refuses with `bad_redirect_uri` and the screen just says it could not
 connect — see "If something goes wrong" at the bottom for how to read the real reason.
 
+**These six go into Supabase and nowhere else.** Run the command above as it is written. Do not
+put any of them in `.env.local`, and above all do not paste the redirect address next to
+`EXPO_PUBLIC_SUPABASE_URL` — that setting is the address the whole app talks to, so changing it
+stops logging in from working, and the login screen can only say "Something went wrong. Please
+try again." If that ever happens, open `.env.local` and check `EXPO_PUBLIC_SUPABASE_URL` appears
+**once** and ends in `.supabase.co` with nothing after it.
+
 ### 4. Push the database
 
 ```

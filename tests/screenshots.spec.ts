@@ -1623,7 +1623,10 @@ for (const w of WIDTHS) {
   });
 
   test(`the reminder settings at ${w.name} pixels`, async ({ page, context }) => {
-    await shootScreen({ page, context }, `reminders-${w.name}.png`, { width: w.width, height: w.short }, async (p) => {
+    // `full`, not `short`: the first version cut the page off below the hour pills, so the time
+    // zone row and the line promising a way out of every email were both missing from the one
+    // picture that is supposed to show what this screen offers.
+    await shootScreen({ page, context }, `reminders-${w.name}.png`, { width: w.width, height: w.full }, async (p) => {
       await goTo(p, 'settings');
       await byId(p, 'settings-row-reminders').click();
       await expect(byId(p, 'reminders-state')).toBeVisible();
