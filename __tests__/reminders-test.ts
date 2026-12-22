@@ -14,7 +14,12 @@
  *      got nothing have no idea anything happened.
  */
 import { render, subjectFor, dueLabel, HELD_BACK_LINE } from '../supabase/functions/reminders/email';
-import { runReminders, type AdminLike, type OutgoingEmail } from '../supabase/functions/reminders/pipeline';
+import {
+  SweepFailed,
+  runReminders,
+  type AdminLike,
+  type OutgoingEmail,
+} from '../supabase/functions/reminders/pipeline';
 import { readUnsubscribe, signUnsubscribe, unsubscribeUrlFor } from '../supabase/functions/reminders/token';
 import { base64Url, mac } from '../supabase/functions/_shared/signing';
 
@@ -43,7 +48,14 @@ function candidate(over: Record<string, unknown> = {}) {
   };
 }
 
-function fake(options: { people?: unknown[]; emailSummaries?: boolean; failFor?: string } = {}) {
+function fake(
+  options: {
+    people?: unknown[];
+    emailSummaries?: boolean;
+    failFor?: string;
+    dueError?: string;
+  } = {},
+) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const sent: OutgoingEmail[] = [];
 
@@ -51,6 +63,9 @@ function fake(options: { people?: unknown[]; emailSummaries?: boolean; failFor?:
     rpc(name: string, args: Record<string, unknown>) {
       calls.push({ name, args });
       if (name === 'reminders_due') {
+        if (options.dueError) {
+          return Promise.resolve({ data: null, error: { message: options.dueError } });
+        }
         return Promise.resolve({ data: options.people ?? [candidate()], error: null });
       }
       return Promise.resolve({ data: null, error: null });
@@ -276,5 +291,58 @@ describe('the unsubscribe token', () => {
     expect(link).not.toContain('//unsubscribe');
     const token = link.split('/unsubscribe/')[1];
     await expect(readUnsubscribe(token, SECRET)).resolves.toBe(PERSON);
+  });
+});
+
+
+/**
+ * THE SWEEP HAS TO SAY WHICH PART BROKE.
+ *
+ * These exist because of a real morning. The function answered `{"ok":false,"error":"failed"}`
+ * and logged the bare word "Error", so the founder was stuck and the only way forward was to
+ * read the code and guess. Every check below would have turned that morning into one sentence.
+ */
+describe('a sweep that fails says where it failed', () => {
+  test('the database refusing names the stage and quotes the complaint', async () => {
+    const { opts } = fake({
+      dueError: 'Could not find the function public.reminders_due in the schema cache',
+    });
+
+    await expect(runReminders(opts, 'due_soon', false)).rejects.toThrow(SweepFailed);
+    // The thing a person actually needs: which part, and what the database said about it.
+    await expect(runReminders(opts, 'due_soon', false)).rejects.toMatchObject({
+      stage: 'reading the list',
+      detail: 'Could not find the function public.reminders_due in the schema cache',
+    });
+  });
+
+  test('a failure while building somebody\'s email gives the stage but NOT the message', async () => {
+    // A to-do whose words would end up in the thrown message if anything quoted it.
+    const secret = 'Tell the board about the layoffs';
+    const { opts } = fake({ people: [candidate({ items: ITEMS })] });
+    const exploding = {
+      ...opts,
+      admin: {
+        ...opts.admin,
+        from() {
+          throw new Error(`could not read privacy while handling: ${secret}`);
+        },
+      } as AdminLike,
+    };
+
+    const failure = await runReminders(exploding, 'due_soon', false).catch((e) => e);
+    expect(failure).toBeInstanceOf(SweepFailed);
+    expect(failure.stage).toBe('writing an email');
+    // The error's NAME, never its message -- or a to-do rides out in a 500.
+    expect(failure.detail).toBe('Error');
+    expect(JSON.stringify(failure)).not.toContain('layoffs');
+    expect(failure.message).not.toContain('layoffs');
+  });
+
+  test('a run that works still reports no stage at all', async () => {
+    const { opts } = fake();
+    const outcome = await runReminders(opts, 'due_soon', false);
+    expect(outcome).not.toHaveProperty('stage');
+    expect(outcome.considered).toBe(1);
   });
 });

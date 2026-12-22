@@ -18,7 +18,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsFor, isOurOwnServer, pickKey } from '../_shared/guard.ts';
 import { makeMailer } from '../_shared/mailer.ts';
 import { SENDER, fromHeader } from '../_shared/sender.ts';
-import { runReminders } from './pipeline.ts';
+import { SweepFailed, runReminders } from './pipeline.ts';
 
 declare const Deno: {
   env: { get(name: string): string | undefined };
@@ -67,9 +67,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
     return reply({ ok: true, from: fromHeader(SENDER), ...outcome });
   } catch (e) {
-    // The KIND of problem only. Never an address, never a to-do, never the password.
-    console.error('reminder sweep failed', e instanceof Error ? e.name : 'error');
-    return reply({ ok: false, error: 'failed' }, 500);
+    // WHICH PART FAILED, not just that something did.
+    //
+    // This used to say `{"ok":false,"error":"failed"}` and log the bare word "Error", on the
+    // reasoning that a terse answer leaks nothing. It leaked nothing and it told nobody
+    // anything either: when the sweep refused to run on 22 December, the only way to find out
+    // why was to guess. Silence is not privacy.
+    //
+    // What goes back is still narrow. `stage` is one of two fixed words. `detail` is the
+    // database's own complaint, which names functions and columns and no customer's work, and
+    // it only ever reaches a caller holding the project's master key. Nothing here can be an
+    // address, a to-do or the mailbox password.
+    const stage = e instanceof SweepFailed ? e.stage : 'unknown';
+    const detail = e instanceof SweepFailed ? e.detail : e instanceof Error ? e.name : 'error';
+    console.error('reminder sweep failed while', stage, '--', detail);
+    return reply({ ok: false, error: 'failed', stage, reason: detail }, 500);
   } finally {
     // Always, or the connection to the mailbox is left open.
     await mailer.close().catch(() => undefined);

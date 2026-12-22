@@ -296,6 +296,22 @@ date to a different promise, which is worse than losing it. It is written down i
     > right now, in their own zone. Set your hour in Settings → Reminders to the hour it is now
     > where you are, and run it again.
 
+    > **`{"ok":false,"error":"failed"}`?** Something inside the sweep stopped it. The answer now
+    > also carries `stage` and `reason`, which say which part and why — read those out, they are
+    > the whole diagnosis:
+    >
+    > - `"stage":"reading the list"` — the database refused. `reason` is its own words.
+    >   `Could not find the function` means the database changes have not reached this project:
+    >   run `npx supabase db push --remote` (step 21) and try again.
+    > - `"stage":"writing an email"` — the list came back but one person's email could not be
+    >   built. `reason` is the kind of fault only; the function's logs in Supabase →
+    >   **Edge Functions → reminders → Logs** have the same line.
+    >
+    > If you ran this **before 22 December** you will have seen a bare `failed` with nothing
+    > else. That was a gap in gyan, not in your setup: the sweep knew why it had stopped and
+    > threw the reason away. Redeploy with `npx supabase functions deploy reminders` and run it
+    > again to see the real reason.
+
 28. Now send it for real, by adding `"confirm":true`:
 
     ```

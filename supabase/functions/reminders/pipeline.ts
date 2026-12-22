@@ -69,6 +69,31 @@ async function mayNameThem(admin: AdminLike, accountId: string, cache: Map<strin
   return allowed;
 }
 
+/**
+ * A failure that says WHICH PART failed, rather than only that something did.
+ *
+ * The first version threw a plain Error and the function above turned every one of them into
+ * `{"ok":false,"error":"failed"}`, logging `e.name` -- which for almost every JavaScript error
+ * is the bare word "Error". On 22 December that is exactly what happened: the sweep refused to
+ * run and neither the founder nor the logs could say why, so the only way forward was to guess.
+ * A job that runs on a timer with nobody watching is the LAST place to be stingy with the
+ * reason it stopped.
+ *
+ * `stage` is one of a short, fixed list, so it is safe to show anywhere. `detail` is quoted
+ * from the database and names functions, columns and types -- the shape of the schema, never a
+ * person's work. It is only ever returned to a caller who already proved it holds the project's
+ * master key, which is to say our own server or the founder.
+ */
+export class SweepFailed extends Error {
+  constructor(
+    public readonly stage: 'reading the list' | 'writing an email',
+    public readonly detail: string,
+  ) {
+    super(`${stage}: ${detail}`);
+    this.name = 'SweepFailed';
+  }
+}
+
 export async function runReminders(
   o: Options,
   kind: ReminderKind,
@@ -79,7 +104,7 @@ export async function runReminders(
     p_kind: kind,
     p_now: now.toISOString(),
   });
-  if (error) throw new Error(`reminders_due refused: ${error.message}`);
+  if (error) throw new SweepFailed('reading the list', error.message);
 
   const people = (Array.isArray(data) ? data : []) as Candidate[];
   const privacy = new Map<string, boolean>();
@@ -87,18 +112,26 @@ export async function runReminders(
   const today = now.toISOString().slice(0, 10);
 
   for (const person of people) {
-    const allowed = await mayNameThem(o.admin, person.account_id, privacy);
-    const email = render({
-      kind,
-      name: (person.display_name ?? '').trim(),
-      items: person.items ?? [],
-      openCount: person.open_count,
-      overdueCount: person.overdue_count,
-      appUrl: o.appUrl,
-      unsubscribeUrl: await unsubscribeUrlFor(o.appUrl, person.user_id, o.tokenSecret),
-      mayNameThem: allowed,
-      today,
-    });
+    // THE DETAIL IS THE ERROR'S NAME, NOT ITS MESSAGE, and the difference matters here. A
+    // message thrown while building somebody's email could carry a line of their to-do with it;
+    // a name cannot. The stage alone is enough to know where to look.
+    let email: ReturnType<typeof render>;
+    try {
+      const allowed = await mayNameThem(o.admin, person.account_id, privacy);
+      email = render({
+        kind,
+        name: (person.display_name ?? '').trim(),
+        items: person.items ?? [],
+        openCount: person.open_count,
+        overdueCount: person.overdue_count,
+        appUrl: o.appUrl,
+        unsubscribeUrl: await unsubscribeUrlFor(o.appUrl, person.user_id, o.tokenSecret),
+        mayNameThem: allowed,
+        today,
+      });
+    } catch (e) {
+      throw new SweepFailed('writing an email', e instanceof Error ? e.name : 'error');
+    }
 
     if (!confirm) continue;
 
