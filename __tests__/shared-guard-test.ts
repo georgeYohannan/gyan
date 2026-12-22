@@ -70,6 +70,68 @@ describe('is this our own server calling', () => {
     expect(await isOurOwnServer('', '')).toBe(false);
   });
 
+  /**
+   * SUPABASE HANDS A PROJECT TWO FULL-ACCESS KEYS AT ONCE, and either one is this project.
+   *
+   * Their page: "Supabase adds two new ones to your functions' environment ... alongside the
+   * legacy SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY", and "Both key types work
+   * simultaneously." `pickKey` returns whichever it finds first, which is the legacy one --
+   * so on 22 December the new `sb_secret_` key, copied from the dashboard where it is now the
+   * one on offer, was answered with `not_allowed` by the reminder sweep.
+   *
+   * Accepting both widens nothing: either key already opens the whole database.
+   */
+  describe('a project with both kinds of key', () => {
+    const legacy = 'pretend-legacy-service-role-value';
+    const current = 'pretend-current-secret-value';
+    const named = 'pretend-second-named-secret-value';
+
+    beforeEach(() => {
+      denoEnv.SUPABASE_SERVICE_ROLE_KEY = legacy;
+      denoEnv.SUPABASE_SECRET_KEYS = JSON.stringify({ default: current, billing: named });
+    });
+
+    test('the legacy key is ours', async () => {
+      expect(await isOurOwnServer(`Bearer ${legacy}`, legacy)).toBe(true);
+    });
+
+    test('THE NEW KEY IS OURS TOO, even though pickKey handed the function the legacy one', async () => {
+      expect(await isOurOwnServer(`Bearer ${current}`, legacy)).toBe(true);
+    });
+
+    test('a second named secret key is ours as well', async () => {
+      expect(await isOurOwnServer(`Bearer ${named}`, legacy)).toBe(true);
+    });
+
+    test('and nothing else is, however close it looks', async () => {
+      expect(await isOurOwnServer(`Bearer ${current}x`, legacy)).toBe(false);
+      // Written so it does NOT look like a real key, for the reason given at the top of this
+      // describe: a realistic shape here stops every commit that touches this file. The
+      // scanner caught this very line, which is the system working.
+      expect(await isOurOwnServer('Bearer somebody-elses-project-secret', legacy)).toBe(false);
+      expect(await isOurOwnServer('Bearer ', legacy)).toBe(false);
+    });
+
+    test('the publishable key is NOT a way in, which is the one that would matter', async () => {
+      // This one is printed in the app bundle. If it ever opened this door, every phone
+      // carrying gyan would be carrying a key to the whole database.
+      denoEnv.SUPABASE_PUBLISHABLE_KEYS = JSON.stringify({ default: 'the-value-inside-every-phone' });
+      expect(await isOurOwnServer('Bearer the-value-inside-every-phone', legacy)).toBe(false);
+    });
+
+    test('an unreadable key list does not take the legacy key down with it', async () => {
+      denoEnv.SUPABASE_SECRET_KEYS = 'not json at all';
+      expect(await isOurOwnServer(`Bearer ${legacy}`, legacy)).toBe(true);
+      expect(await isOurOwnServer(`Bearer ${current}`, legacy)).toBe(false);
+    });
+
+    test('an empty value in the list cannot be used as a blank key', async () => {
+      denoEnv.SUPABASE_SECRET_KEYS = JSON.stringify({ default: '', other: null });
+      expect(await isOurOwnServer('Bearer ', legacy)).toBe(false);
+      expect(await isOurOwnServer('', legacy)).toBe(false);
+    });
+  });
+
   test('a near miss takes the same time as a wild miss', async () => {
     // Proving constant time properly needs statistics this test cannot do honestly. What it
     // CAN prove is the thing that makes it constant: both sides are hashed to the same

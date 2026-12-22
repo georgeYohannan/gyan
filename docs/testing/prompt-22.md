@@ -158,7 +158,7 @@ select net.http_post(
   url := 'https://<your-project>.supabase.co/functions/v1/reminders',
   headers := jsonb_build_object(
     'Content-Type', 'application/json',
-    'Authorization', 'Bearer <your service_role key>'),
+    'Authorization', 'Bearer <your secret key>'),
   body := jsonb_build_object('kind', 'due_soon', 'confirm', true)
 );
 ```
@@ -265,11 +265,25 @@ date to a different promise, which is worse than losing it. It is written down i
     This is the only setting in this round that is not the account owner's.
 25. Turn **Remind me about to-dos due soon** on. Pick an hour and your time zone.
 26. Go to the hub and give a to-do a date **in the past**, so it is overdue.
-27. Now make the sweep run. First as a **dry run**, which sends nothing:
+27. Now make the sweep run. First as a **dry run**, which sends nothing.
+
+    **Which key:** Supabase dashboard → **Settings → API Keys**. Your project has **two** keys
+    that both open everything, and gyan accepts **either**:
+
+    - the **secret key**, starting `sb_secret_` — the one the dashboard shows you now;
+    - the **legacy `service_role` key**, a long string starting `eyJ`, further down the same
+      page. Supabase is retiring these in early 2027.
+
+    Use whichever you can see. It is the master key either way — never put it in the app, in a
+    file you commit, or in a message to anybody.
+
+    > **`{"error":"not_allowed"}`?** That is the key being wrong, not the sweep. Check you
+    > copied a key from **API Keys** and not the project URL or the publishable key, and that
+    > nothing was cut off the end.
 
     ```
     curl -s -X POST \
-      -H "Authorization: Bearer <your service_role key>" \
+      -H "Authorization: Bearer <your secret key>" \
       -H "Content-Type: application/json" \
       -d '{"kind":"due_soon"}' \
       https://<your-project>.supabase.co/functions/v1/reminders
@@ -286,7 +300,7 @@ date to a different promise, which is worse than losing it. It is written down i
 
     ```
     curl -s -X POST \
-      -H "Authorization: Bearer <your service_role key>" \
+      -H "Authorization: Bearer <your secret key>" \
       -H "Content-Type: application/json" \
       -d '{"kind":"due_soon","confirm":true}' \
       https://<your-project>.supabase.co/functions/v1/reminders
