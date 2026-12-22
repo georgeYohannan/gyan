@@ -264,7 +264,20 @@ date to a different promise, which is worse than losing it. It is written down i
 24. Read the line at the top: *"These are yours. Nobody else on your workspace is affected."*
     This is the only setting in this round that is not the account owner's.
 25. Turn **Remind me about to-dos due soon** on. Pick an hour and your time zone.
+
+    **For testing, these two have to agree with the clock.** A reminder goes out only in the
+    hour you picked, read in the zone you picked, so for the rest of the day the sweep in step
+    27 correctly finds nobody. Pick the zone in which it is **right now** 6 am, 8 am, midday or
+    5 pm, and set the hour to match. Step 27 has a query that tells you which zone that is. In
+    normal use this never comes up, because the sweep runs every hour on a timer and catches
+    everybody's hour as it comes round.
+
 26. Go to the hub and give a to-do a date **in the past**, so it is overdue.
+
+    **It also has to be yours.** A reminder only ever covers a to-do with **you** as its owner,
+    or one **nobody has claimed** on a note **you** made. An item owned by somebody else is
+    their reminder, not yours. If you are not sure, set yourself as the owner in the hub while
+    you are setting the date.
 27. Now make the sweep run. First as a **dry run**, which sends nothing.
 
     **Which key:** Supabase dashboard → **Settings → API Keys**. Your project has **two** keys
@@ -292,9 +305,81 @@ date to a different promise, which is worse than losing it. It is written down i
     **What you should see:** something like `{"ok":true,"kind":"due_soon","considered":1,
     "sent":0,"failed":0,"dryRun":true}`. It looked, and it sent nothing.
 
-    > **`considered` is 0?** The sweep only emails people whose chosen hour is the hour it is
-    > right now, in their own zone. Set your hour in Settings → Reminders to the hour it is now
-    > where you are, and run it again.
+    > **`considered` is 0?** The sweep looked and found nobody due. It is not an error, and
+    > nothing was sent.
+    >
+    > Almost always this is the hour. **A reminder goes out only in the hour you picked, read in
+    > the zone you picked** — so for 23 hours of the day the sweep correctly does nothing. gyan
+    > offers four hours: 6 am, 8 am, midday and 5 pm.
+    >
+    > An earlier version of this checklist said "set your hour to the hour it is now", which you
+    > cannot do — those four are the only choices. Instead, in Settings → Reminders pick the
+    > **zone** in which it is currently one of those four hours, and set the hour to match. The
+    > zone only decides which hour of your day email lands in, so changing it for a test costs
+    > nothing. Run this in Supabase → **SQL Editor** to see which pairing is live:
+    >
+    > ```sql
+    > select z.label as "zone to pick",
+    >        extract(hour from (now() at time zone z.id))::int as "hour there now"
+    > from (values
+    >   ('UTC','UTC'),('Los Angeles','America/Los_Angeles'),('Denver','America/Denver'),
+    >   ('Chicago','America/Chicago'),('New York','America/New_York'),('London','Europe/London'),
+    >   ('Berlin','Europe/Berlin'),('Dubai','Asia/Dubai'),('India','Asia/Kolkata'),
+    >   ('Singapore','Asia/Singapore'),('Sydney','Australia/Sydney')
+    > ) as z(label, id)
+    > where extract(hour from (now() at time zone z.id))::int in (6, 8, 12, 17)
+    > order by 2;
+    > ```
+    >
+    > If that returns nothing, no zone is at one of the four hours this minute. Wait and try
+    > again — there is always one within the hour.
+
+    **If it is still 0 after fixing the hour**, something else about the setup does not match.
+    This query names which of the five conditions fails, for everybody with reminders on:
+
+    ```sql
+    select
+      u.email,
+      pr.reminder_due_soon                                   as "switch on?",
+      pr.reminder_hour                                       as "hour picked",
+      pr.reminder_zone                                       as "zone picked",
+      extract(hour from (now() at time zone coalesce(
+        (select pr.reminder_zone where exists (
+           select 1 from pg_catalog.pg_timezone_names tz where tz.name = pr.reminder_zone)),
+        'UTC')))::int                                        as "hour there now",
+      (select count(*) from public.account_members am where am.user_id = pr.id)
+                                                             as "workspaces",
+      (select count(*)
+         from public.account_members mine
+         join public.meetings m on m.account_id = mine.account_id
+         join public.action_items a on a.meeting_id = m.id
+        where mine.user_id = pr.id and not a.done
+          and (a.owner_user_id = pr.id
+               or (a.owner_user_id is null and m.created_by = pr.id)))
+                                                             as "open to-dos that are theirs",
+      (select count(*)
+         from public.account_members mine
+         join public.meetings m on m.account_id = mine.account_id
+         join public.action_items a on a.meeting_id = m.id
+        where mine.user_id = pr.id and not a.done
+          and (a.owner_user_id = pr.id
+               or (a.owner_user_id is null and m.created_by = pr.id))
+          and a.due_date is not null
+          and a.due_date <= (now() at time zone 'UTC')::date
+                            + (select r.due_soon_days from public.reminder_rules r limit 1))
+                                                             as "...and due soon enough"
+    from public.profiles pr
+    join auth.users u on u.id = pr.id
+    where pr.reminder_due_soon or pr.reminder_weekly
+    order by u.email;
+    ```
+
+    Read it left to right. **No rows at all** means the switch in step 25 did not save.
+    **"hour picked" different from "hour there now"** is the common one, above.
+    **"open to-dos that are theirs" is 0** means the to-do is not yours: a reminder only covers
+    a to-do with you as its owner, or one nobody has claimed on a note you made — set yourself
+    as the owner in the hub. **"...and due soon enough" is 0** means it has no date, or a date
+    further off than the `due_soon_days` setting.
 
     > **`{"ok":false,"error":"failed"}`?** Something inside the sweep stopped it. The answer now
     > also carries `stage` and `reason`, which say which part and why — read those out, they are
