@@ -979,11 +979,23 @@ begin
   cap := coalesce(rules.max_items_per_email, 20);
 
   return query
+  -- ONE ROW PER PERSON, NOT ONE PER MEMBERSHIP, and that is a fix rather than a tidy-up. The
+  -- first version joined `account_members` here, so somebody who is on two accounts appeared
+  -- twice -- which made a later subquery return two rows and threw the WHOLE SWEEP for
+  -- everybody, not just for them. A live database check found it; nothing in Jest could have,
+  -- because it needs a real person on two real accounts.
+  --
+  -- One email per person is also the right answer on its own terms: a reminder is about THEIR
+  -- work, and somebody on two accounts has one inbox. The to-dos below are gathered across
+  -- every account they are on, exactly as the hub gathers them.
   with people as (
     select
       pr.id, u.email, pr.display_name,
       coalesce(nullif(btrim(coalesce(pr.preferred_language, '')), ''), 'en') as language,
-      am.account_id,
+      -- Their main account, picked the same way `get_channel_settings` picks one: owner first.
+      -- It is only used to write the email down against something.
+      (select am.account_id from public.account_members am
+       where am.user_id = pr.id order by (am.role = 'owner') desc limit 1) as account_id,
       -- Their local clock. An unknown zone falls back to UTC rather than throwing, because one
       -- bad row must not stop everybody else's reminders going out.
       (p_now at time zone coalesce(
@@ -993,9 +1005,9 @@ begin
       pr.reminder_hour
     from public.profiles pr
     join auth.users u on u.id = pr.id
-    join public.account_members am on am.user_id = pr.id
     where u.email is not null
       and case p_kind when 'due_soon' then pr.reminder_due_soon else pr.reminder_weekly end
+      and exists (select 1 from public.account_members am where am.user_id = pr.id)
   ),
   ready as (
     select * from people p
@@ -1008,21 +1020,26 @@ begin
   -- THE OWNER FALLBACK, and it is the whole reason an un-owned to-do is not forgotten: an item
   -- with nobody picked belongs to whoever made the note. Chosen on 2026-12-21 over "remind
   -- nobody", because the items nobody claimed are exactly the ones that get forgotten.
+  --
+  -- `local_now` travels WITH the row rather than being looked up again below. That is what
+  -- stops the two-rows-from-a-subquery fault coming back by another route.
   theirs as (
-    select r.id as user_id, a.id as item_id, a.text, a.due_date, m.id as meeting_id, m.title,
+    select r.id as user_id, r.local_now, a.id as item_id, a.text, a.due_date,
+           m.id as meeting_id, m.title,
            a.due_date < r.local_now::date as overdue
     from ready r
-    join public.meetings m on m.account_id = r.account_id
+    join public.account_members mine on mine.user_id = r.id
+    join public.meetings m on m.account_id = mine.account_id
     join public.action_items a on a.meeting_id = m.id
     where not a.done
       and (a.owner_user_id = r.id or (a.owner_user_id is null and m.created_by = r.id))
   ),
   wanted as (
-    select t.* from theirs t
+    select distinct on (t.user_id, t.item_id) t.*
+    from theirs t
     where p_kind = 'weekly'
        or (t.due_date is not null
-           and t.due_date <= (select r.local_now::date from ready r where r.id = t.user_id)
-                             + coalesce(rules.due_soon_days, 2))
+           and t.due_date <= t.local_now::date + coalesce(rules.due_soon_days, 2))
   ),
   ranked as (
     select w.*, row_number() over (

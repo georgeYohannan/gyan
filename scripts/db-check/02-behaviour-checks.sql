@@ -4208,3 +4208,292 @@ begin
 end $$;
 
 reset role;
+
+\echo '--- 39. channels and reminders: who may connect, and who gets told (prompt 22) ---'
+-- ======================================================================
+-- Two halves. The first is the ordinary row-rules question: B must not be able to read, change
+-- or disconnect A's channel, and must never see the encrypted webhook at all.
+--
+-- The second is `reminders_due`, which is the most complicated piece of SQL in this round and
+-- the one nothing else exercises. It decides WHO gets an email and WHICH to-dos go in it, and
+-- it decides it in SQL on purpose -- a server function filtering a larger answer is the shape
+-- that accidentally emails somebody about an account they left. Every branch is worth a check:
+-- the hour, the zone, the quiet hours, the weekday for the digest, and the owner fallback.
+set role postgres;
+
+do $$
+declare
+  a_account uuid;
+  owner_person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  mate uuid := 'cccccccc-0000-4000-8000-000000000003';
+  note uuid := gen_random_uuid();
+  found record;
+begin
+  select id into a_account from public.accounts where owner_id = owner_person;
+
+  -- A connected Slack channel. The "cipher" is just a string here: this check is about who may
+  -- reach it, not about the encryption, which has its own tests in Jest.
+  perform public.save_channel_connection(
+    a_account, owner_person, 'slack', '#general', 'pretend-ciphertext', 'pretend-iv');
+
+  select * into found from private.channel_webhook(a_account, 'slack');
+  if found.cipher = 'pretend-ciphertext' and found.auto_post = false then
+    raise notice 'PASS: a channel is stored, and automatic posting starts OFF';
+  else
+    raise notice 'FAIL: the stored channel came back wrong';
+  end if;
+
+  -- Reconnecting must NOT quietly carry automatic posting over. Somebody who disconnects and
+  -- connects again is making a fresh choice, and the choice that posts a meeting summary into a
+  -- room full of people starts at no.
+  update public.integrations set settings = settings || '{"auto_post": true}'::jsonb
+  where account_id = a_account and kind = 'slack';
+  perform public.save_channel_connection(
+    a_account, owner_person, 'slack', '#general', 'pretend-ciphertext-2', 'pretend-iv-2');
+  select * into found from private.channel_webhook(a_account, 'slack');
+  if found.auto_post = false then
+    raise notice 'PASS: reconnecting does not turn automatic posting back on';
+  else
+    raise notice 'FAIL: reconnecting carried automatic posting over';
+  end if;
+
+  -- A member of the account is not the owner, so the server door refuses them too.
+  begin
+    perform public.save_channel_connection(
+      a_account, mate, 'teams', 'Sales', 'c', 'i');
+    raise notice 'FAIL: a member connected a channel';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: only the owner can connect a channel, even through the server door';
+  end;
+
+  -- A kind nobody has heard of is refused rather than quietly stored.
+  begin
+    perform public.save_channel_connection(a_account, owner_person, 'discord', '#x', 'c', 'i');
+    raise notice 'FAIL: a made-up channel kind was stored';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a channel kind that is not slack or teams is refused';
+  end;
+
+  -- THE REMINDER HALF GETS ITS OWN PERSON AND ITS OWN ACCOUNT, on purpose.
+  --
+  -- The first version of these checks reused A's account and counted the to-dos it found, which
+  -- made them depend on whatever the previous thirty-eight sections happened to leave lying
+  -- there -- and they duly reported "3 items" where the section had made 2. A check that reads
+  -- somebody else's leftovers is a check that fails for a reason nobody can act on.
+  --
+  -- D signs up here, which fires the trigger that builds their profile, their account and their
+  -- owner row, so this is a real account and not a hand-built imitation of one.
+  insert into auth.users (id, email)
+  values ('dddddddd-0000-4000-8000-000000000004', 'd@example.com')
+  on conflict (id) do nothing;
+end $$;
+
+do $$
+declare
+  d_person uuid := 'dddddddd-0000-4000-8000-000000000004';
+  d_account uuid;
+  note uuid := gen_random_uuid();
+begin
+  select id into d_account from public.accounts where owner_id = d_person;
+
+  -- One note with two to-dos: one pointed at D, and one nobody has claimed, which D reaches
+  -- only because they made the note.
+  insert into public.meetings (id, account_id, created_by, title, source, status, counted_at)
+  values (note, d_account, d_person, 'A call with promises', 'upload', 'ready', now());
+  insert into public.action_items (meeting_id, text, owner_user_id, due_date, start_ms)
+  values (note, 'Send the contract', d_person, (now() at time zone 'utc')::date, 1000);
+  insert into public.action_items (meeting_id, text, owner_user_id, due_date, start_ms)
+  values (note, 'Nobody claimed this one', null, (now() at time zone 'utc')::date, 2000);
+end $$;
+
+-- As B, who is on a different account.
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+do $$
+declare rows_seen int;
+begin
+  select count(*) into rows_seen
+  from public.get_channel_settings() g where g.connected;
+  if rows_seen = 0 then
+    raise notice 'PASS: B sees no connected channel, because A''s is not theirs';
+  else
+    raise notice 'FAIL: B can see somebody else''s channel';
+  end if;
+
+  begin
+    perform public.disconnect_channel('slack');
+    raise notice 'FAIL: B disconnected a channel';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: B cannot disconnect a channel they do not have';
+  end;
+
+  -- THE ONE THAT MATTERS MOST: the cipher is granted to service_role alone, so the app's own
+  -- role cannot call the function at all, let alone read what it returns.
+  begin
+    perform private.channel_webhook(
+      (select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001'),
+      'slack');
+    raise notice 'FAIL: a signed-in person reached the encrypted webhook';
+  exception when others then
+    raise notice 'PASS: nobody signed in can reach the encrypted webhook at all';
+  end;
+end $$;
+
+reset role;
+reset request.jwt.claim.sub;
+
+-- Now the reminder sweep's own arithmetic, run as the server.
+set role postgres;
+
+do $$
+declare
+  -- D and D's account alone, so nothing earlier in this file can change the answers.
+  d_person uuid := 'dddddddd-0000-4000-8000-000000000004';
+  -- A Monday at 08:00 UTC, so the weekday and the hour are both known quantities.
+  monday timestamptz := '2027-01-04 08:00:00+00';
+  found record;
+  seen int;
+begin
+  -- Nobody has asked for anything yet, so nobody is emailed. This is the default and it is the
+  -- most important single row in this section: gyan does not start emailing people because a
+  -- feature shipped.
+  select count(*) into seen from public.reminders_due('due_soon', monday);
+  if seen = 0 then
+    raise notice 'PASS: with reminders off for everybody, nobody is emailed';
+  else
+    raise notice 'FAIL: % people were emailed with every switch off', seen;
+  end if;
+
+  update public.profiles
+  set reminder_due_soon = true, reminder_hour = 8, reminder_zone = 'UTC'
+  where id = d_person;
+
+  select * into found from public.reminders_due('due_soon', monday)
+  where user_id = d_person;
+  if found.user_id = d_person and jsonb_array_length(found.items) = 2 then
+    raise notice 'PASS: the teammate is emailed about their own to-do AND the unclaimed one';
+  else
+    raise notice 'FAIL: got % items for %', coalesce(jsonb_array_length(found.items), -1), found.user_id;
+  end if;
+
+  -- THE OWNER FALLBACK, named out loud. The second to-do has nobody picked, and it reaches this
+  -- person because they MADE the note. Chosen on 2026-12-21 over reminding nobody, because the
+  -- items nobody claimed are exactly the ones that get forgotten.
+  if found.items @> '[{"text": "Nobody claimed this one"}]'::jsonb then
+    raise notice 'PASS: a to-do nobody claimed reaches whoever made the note';
+  else
+    raise notice 'FAIL: the unclaimed to-do reached nobody';
+  end if;
+
+  -- THE WRONG HOUR. The sweep runs every hour and emails only the people whose own hour it is.
+  select count(*) into seen from public.reminders_due('due_soon', monday + interval '3 hours') where user_id = d_person;
+  if seen = 0 then
+    raise notice 'PASS: nobody is emailed at an hour they did not pick';
+  else
+    raise notice 'FAIL: somebody was emailed three hours early';
+  end if;
+
+  -- THE ZONE. Same person, same chosen hour, a different zone: 08:00 in New York is 13:00 UTC.
+  update public.profiles set reminder_zone = 'America/New_York' where id = d_person;
+  select count(*) into seen from public.reminders_due('due_soon', monday) where user_id = d_person;
+  if seen = 0 then
+    raise notice 'PASS: 8 am UTC is not 8 am in New York, and the sweep knows it';
+  else
+    raise notice 'FAIL: the zone was ignored';
+  end if;
+  select count(*) into seen from public.reminders_due('due_soon', '2027-01-04 13:00:00+00') where user_id = d_person;
+  if seen = 1 then
+    raise notice 'PASS: and at 1 pm UTC it IS 8 am in New York, so they are emailed';
+  else
+    raise notice 'FAIL: the New York hour never came round';
+  end if;
+
+  -- A ZONE THAT DOES NOT EXIST falls back to UTC rather than throwing. One bad row must not
+  -- stop everybody else's reminders going out.
+  update public.profiles set reminder_zone = 'Mars/Olympus_Mons' where id = d_person;
+  select count(*) into seen from public.reminders_due('due_soon', monday) where user_id = d_person;
+  if seen = 1 then
+    raise notice 'PASS: a zone nobody has heard of falls back to UTC instead of throwing';
+  else
+    raise notice 'FAIL: a bad zone broke the sweep for everybody';
+  end if;
+  update public.profiles set reminder_zone = 'UTC' where id = d_person;
+
+  -- QUIET HOURS. An hour outside them means no email, rather than one at a different hour than
+  -- they chose: a reminder that arrives at an hour you did not pick is one you stop trusting.
+  update public.profiles set reminder_hour = 3 where id = d_person;
+  select count(*) into seen from public.reminders_due('due_soon', '2027-01-04 03:00:00+00') where user_id = d_person;
+  if seen = 0 then
+    raise notice 'PASS: an hour inside the quiet window sends nothing at all';
+  else
+    raise notice 'FAIL: somebody was emailed at three in the morning';
+  end if;
+  update public.profiles set reminder_hour = 8 where id = d_person;
+
+  -- THE WEEKLY DIGEST only goes out on the day the rules name, and nothing else changes.
+  update public.profiles set reminder_due_soon = false, reminder_weekly = true where id = d_person;
+  select count(*) into seen from public.reminders_due('weekly', monday) where user_id = d_person;
+  if seen = 1 then
+    raise notice 'PASS: the weekly digest goes out on the day the rules name';
+  else
+    raise notice 'FAIL: the Monday digest did not go out';
+  end if;
+  select count(*) into seen from public.reminders_due('weekly', monday + interval '1 day') where user_id = d_person;
+  if seen = 0 then
+    raise notice 'PASS: and not on a Tuesday';
+  else
+    raise notice 'FAIL: the digest went out on the wrong day';
+  end if;
+
+  -- A DONE TO-DO IS NOT A REMINDER. Nobody is emailed to be told they have nothing to do.
+  update public.action_items set done = true
+  where meeting_id in (select id from public.meetings where title = 'A call with promises');
+  select count(*) into seen from public.reminders_due('weekly', monday) where user_id = d_person;
+  if seen = 0 then
+    raise notice 'PASS: with everything ticked off, nobody is emailed at all';
+  else
+    raise notice 'FAIL: somebody was emailed about work that is finished';
+  end if;
+
+  -- SOMEBODY ON TWO ACCOUNTS GETS ONE EMAIL, NOT TWO -- AND DOES NOT BREAK IT FOR EVERYBODY.
+  --
+  -- This is the check that found a real fault. The first version of `reminders_due` joined
+  -- `account_members` when it worked out WHO to email, so a person on two accounts appeared
+  -- twice, which made a later subquery return two rows and threw the whole sweep -- for every
+  -- person in Gyan, not just for them. Nothing in Jest could have found it: it needs a real
+  -- person really on two real accounts.
+  insert into public.account_members (account_id, user_id, role)
+  values ((select id from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001'),
+          d_person, 'member')
+  on conflict do nothing;
+
+  update public.profiles set reminder_due_soon = true, reminder_weekly = false where id = d_person;
+  update public.action_items set done = false
+  where meeting_id in (select id from public.meetings where title = 'A call with promises');
+
+  select count(*) into seen from public.reminders_due('due_soon', monday) where user_id = d_person;
+  if seen = 1 then
+    raise notice 'PASS: somebody on two accounts gets ONE email, and the sweep still runs';
+  else
+    raise notice 'FAIL: a person on two accounts produced % rows', seen;
+  end if;
+
+  -- And everybody else's reminders still go out, which is the half that was really at risk.
+  select count(*) into seen from public.reminders_due('due_soon', monday);
+  if seen >= 1 then
+    raise notice 'PASS: and the sweep answers for everybody rather than throwing';
+  else
+    raise notice 'FAIL: the sweep returned nothing at all';
+  end if;
+
+  -- A made-up kind is refused rather than quietly meaning one of the two.
+  begin
+    perform public.reminders_due('whenever', monday);
+    raise notice 'FAIL: a made-up reminder kind was accepted';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: a reminder kind that is not due_soon or weekly is refused';
+  end;
+end $$;
+
+reset role;
