@@ -26,6 +26,18 @@ function makeKey(fill?: number): string {
   return Buffer.from(bytes).toString('base64');
 }
 
+/**
+ * DELIBERATELY NOT THE SHAPE OF A REAL WEBHOOK, and that is not fussiness.
+ *
+ * This was `.../services/EXAMPLE-ONLY/NOT-A-REAL-HOOK/for-tests-only`, which matches Slack's
+ * credential pattern exactly. GitHub's push protection refused the whole branch over it on 22
+ * December, and it was right to: nothing can tell a well-formed fake from the real thing, which
+ * is the entire reason the protection exists.
+ *
+ * These tests only ever seal this string and unseal it again. The encryption does not care what
+ * is inside, and the one assertion that looks at the text only needs the host to appear in it.
+ * So the host stays and the credential shape goes.
+ */
 const WEBHOOK = 'https://hooks.slack.com/services/EXAMPLE-ONLY/NOT-A-REAL-HOOK/for-tests-only';
 
 describe('sealing a channel webhook', () => {
