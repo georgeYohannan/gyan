@@ -16,7 +16,14 @@ grant usage on schema extensions to anon, authenticated, service_role;
 create schema if not exists auth;
 create table auth.users (
   id uuid primary key default gen_random_uuid(),
-  email text unique,
+  -- varchar(255), NOT text, because that is what Supabase really declares -- and the difference
+  -- is not cosmetic. A function that promises `returns table (email text)` and hands back this
+  -- column is refused by Postgres with "structure of query does not match function result
+  -- type". With `text` here, every such function passed this check and then failed on the real
+  -- project, which is exactly what happened to `reminders_due` on 22 December: 374 checks green
+  -- and the sweep dead. A stand-in that is kinder than the real thing is worse than no
+  -- stand-in, because it manufactures confidence.
+  email varchar(255) unique,
   encrypted_password text,
   email_confirmed_at timestamptz,
   raw_user_meta_data jsonb default '{}'::jsonb,

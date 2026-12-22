@@ -303,6 +303,12 @@ date to a different promise, which is worse than losing it. It is written down i
     > - `"stage":"reading the list"` — the database refused. `reason` is its own words.
     >   `Could not find the function` means the database changes have not reached this project:
     >   run `npx supabase db push --remote` (step 21) and try again.
+    >
+    >   **`structure of query does not match function result type`** was a real bug in gyan,
+    >   found on 22 December and fixed. The sweep could not run at all, for anybody. If you see
+    >   it, you are missing the fix: run `npx supabase db push --remote` to pick up
+    >   `20261222100000_reminders_email_type.sql`, then run the sweep again. Nothing of yours
+    >   was wrong and nothing was lost — no reminder had been sent, because none could be.
     > - `"stage":"writing an email"` — the list came back but one person's email could not be
     >   built. `reason` is the kind of fault only; the function's logs in Supabase →
     >   **Edge Functions → reminders → Logs** have the same line.

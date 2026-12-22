@@ -2140,3 +2140,49 @@ describe('a phone recording can be transcribed', () => {
     }
   });
 });
+
+/**
+ * THE STAND-IN MUST NOT BE KINDER THAN THE REAL DATABASE.
+ *
+ * On 22 December the reminder sweep could not run at all: `reminders_due` promised
+ * `returns table (email text)` and handed back auth.users.email, which Supabase declares as
+ * varchar(255). Postgres refuses that outright. All 374 live database checks passed anyway,
+ * because the stand-in auth.users declared the column as `text`.
+ *
+ * A test double that is more forgiving than the thing it stands for does not merely fail to
+ * catch a bug -- it certifies the bug as fixed. These two checks keep the column honest.
+ */
+describe('the Supabase stand-ins match the real thing where it bites', () => {
+  const standIns = fs.readFileSync(
+    path.join(__dirname, '..', 'scripts', 'db-check', '01-supabase-stand-ins.sql'),
+    'utf8',
+  );
+
+  test('auth.users.email is varchar(255), as Supabase really declares it', () => {
+    const table = standIns.slice(
+      standIns.indexOf('create table auth.users'),
+      standIns.indexOf(');', standIns.indexOf('create table auth.users')),
+    );
+    // Column definitions only -- the comment above the column quotes `(email text)` as the
+    // thing that broke, and matching prose instead of SQL is how a guard starts crying wolf.
+    const columns = table
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('--'));
+    expect(columns).toContain('email varchar(255) unique,');
+    // The exact shape that hid the fault. `text` here makes every reminder check meaningless.
+    expect(columns.some((line) => /^email\s+text\b/.test(line))).toBe(false);
+  });
+
+  test('reminders_due casts that column rather than promising it is already text', () => {
+    const fix = fs.readFileSync(
+      path.join(dir, '20261222100000_reminders_email_type.sql'),
+      'utf8',
+    );
+    expect(fix).toMatch(/create or replace function public\.reminders_due/);
+    expect(fix).toMatch(/u\.email::text/);
+    // The declared column stays `text`; it is the SELECT that converts. Changing the promise
+    // instead would push varchar(255) out to every caller.
+    expect(fix).toMatch(/email text/);
+  });
+});
