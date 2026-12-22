@@ -14,6 +14,7 @@ import { ShareDialog } from '@/components/notes/share-dialog';
 import { MindMapTab } from '@/components/notes/mind-map-tab';
 
 import { LanguagePicker } from '@/components/notes/language-picker';
+import { ChannelDialog } from '@/components/notes/channel-dialog';
 import { RecapDialog } from '@/components/notes/recap-dialog';
 import { SummaryTab } from '@/components/notes/summary-tab';
 import { TranslationBar } from '@/components/notes/translation-bar';
@@ -190,6 +191,7 @@ export default function NoteDetailScreen() {
   const [savingItemId, setSavingItemId] = useState<string>();
   const [itemError, setItemError] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [channelOpen, setChannelOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [followUpOpen, setFollowUpOpen] = useState(false);
   const [templates, setTemplates] = useState<SummaryTemplate[]>([]);
@@ -849,6 +851,19 @@ export default function NoteDetailScreen() {
       },
     },
     {
+      testID: 'note-post-channel',
+      title: 'Post to a channel',
+      summary: canSendRecap
+        ? 'Put the summary into your Slack or Microsoft Teams channel.'
+        : 'There is nothing to post until this note is finished and has a summary.',
+      accessibilityLabel: 'Post this note to a Slack or Microsoft Teams channel',
+      enabled: canSendRecap,
+      onPress: () => {
+        setMoreOpen(false);
+        setChannelOpen(true);
+      },
+    },
+    {
       testID: 'note-send-recap',
       title: 'Send a recap by email',
       summary: canSendRecap
@@ -1223,6 +1238,14 @@ export default function NoteDetailScreen() {
             onCurrentLine={handleCurrentLine}
           />
         </View>
+      ) : null}
+
+      {id ? (
+        <ChannelDialog
+          visible={channelOpen}
+          meetingId={id}
+          onClose={() => setChannelOpen(false)}
+        />
       ) : null}
 
       {id ? (

@@ -1494,3 +1494,122 @@ check`.** `expo-doctor` passing means the versions agree with each other, not th
 The upgrade was put back with `git stash` rather than deleted, so it can be picked up again —
 it is a real bug worth reporting to Expo, and narrowing it to one package is work still to do.
 Gyan stays on SDK 58.0.x until then.
+
+## 2026-12-21 — Sleek, the design tool, is paid for until December 2027
+
+Sleek ([sleek.design](https://sleek.design)) drew the four screen pictures in `docs/design/sleek/`
+on 2026-11-18. Nothing written down said whether the account behind them was still paid for, so
+here it is.
+
+The account is on the **Pro plan, billed yearly**, bought on 2026-12-15. One project lives in it:
+**Gyan**, id `tWmySNLIkTd` — the same id already named in `docs/design/sleek/README.md`. Credit use
+is 323 of 43,000 for the period, so the allowance is nowhere near spent.
+
+**Access ends on 2027-12-14, and the plan is set to cancel at that date.** It will not renew on its
+own. Everything works normally until then. If Sleek is still wanted after that, somebody has to turn
+renewal back on in the Sleek billing settings before 2027-12-14.
+
+### How this was checked
+
+A read-only call to `GET /api/v1/projects`, using the `SLEEK_API_KEY` in `.env.local`, answered
+`200` with the Gyan project. A free or capped account answers `403 FORBIDDEN` or `out_of_credits`
+instead, so a plain `200` is what confirms the plan is live. The rest — plan name, billing period,
+credit count, end date — was read off the Sleek dashboard, because the API has no billing endpoint
+to ask.
+
+The key stays in `.env.local`, which is never committed. Sleek is a **build-time tool only**: no
+app code calls it, and no key of Sleek's ever reaches a user's phone.
+
+## 2026-12-21 — Slack and Teams, the action item hub, reminders (prompt 22)
+
+**The webhook is encrypted, and the key is not in the database.** Every other vendor credential
+gyan holds is a server secret, and the calendar went further and keeps no token at all — it hands
+the refresh token to the bot service and forgets it in one function call, so there is nothing to
+leak and nothing to encrypt. A Slack webhook breaks that pattern: it is a bearer credential that
+has to come back out of storage every time a note is posted, and there is no third party to hand
+it to. So it is stored as AES-256-GCM ciphertext in `integrations.settings`, with the key in
+Supabase's function secrets. **What that buys is exactly one thing and it is worth having: a dump
+of the `integrations` table yields base64 and nothing else** — a backup on a laptop, a snapshot
+restored into the wrong project, an admin reading rows in the dashboard. It does NOT protect
+against somebody who can run gyan's own functions, because they can ask the crypto to decrypt.
+Supabase Vault was considered and turned down because its key would live in the same project,
+which is the thing this is defending against. The first migration asked for this in a comment on
+day one: *"Slack, Teams, and email settings. Any token kept here must be encrypted."*
+
+**Microsoft retired the simple route, so Slack and Teams connect differently.** Slack has an
+install flow: one button, a channel picker on Slack's own screen, done. Teams does not, because
+Office 365 Connectors — the "Incoming Webhook" every tutorial describes — were disabled between
+18 and 22 May 2026 and, in Microsoft's words, "will no longer function". The replacement is a
+Workflows webhook the customer makes themselves and pastes in. The alternative was an Azure app
+registration, an Azure Bot, a Teams app package and a tenant admin's consent, plus Teams Store
+submission — weeks of work and a review, for the same message in the same channel under a
+different avatar. **The screen says why Teams is harder rather than leaving somebody to wonder.**
+
+**An action item's owner is a real person, and the spoken name stays.** `owner_name` is what
+somebody said in the meeting ("Priya"); `owner_user_id` is the person gyan will actually email.
+They sit side by side rather than one replacing the other, which is the speaker-names rule
+applied to to-dos: the transcript is never rewritten, the real name is drawn over it. **An item
+nobody has been picked for is reminded to whoever made the note** — the founder chose that on
+2026-12-21 over reminding nobody, on the grounds that the items nobody claimed are exactly the
+ones that get forgotten. An owner must be on the account, enforced in SQL rather than on screen:
+without it, anybody could point a to-do at any user id in gyan and make it email a stranger about
+a meeting they were never in.
+
+**A re-summarize keeps hand edits, and loses the ones whose words changed.** `finish_summary`
+deletes every action item and re-inserts the AI's answer, which until today only cost you the
+ticks. It now snapshots every row a person touched and puts it back on rows whose `text` matches
+**exactly**. Matching on the words is the honest limit and it is said out loud in the help: an
+action item has no stable identity across two readings of a transcript, and the AI may word the
+same promise differently under a sales-call template. **Matching more loosely — on a prefix, or
+on similarity — would quietly attach somebody's due date to a different promise, which is worse
+than losing it.** Two live database checks fail if the snapshot is reverted.
+
+**Reminders are off by default and are each person's own.** Everything else in this round is
+per-workspace and owner-only, because posting into a channel is a thing the workspace does. A
+reminder lands in one inbox, so it lives on `profiles` beside the language and the template — the
+prompt-21 shape. Off to begin with, like the meeting bot and automatic recaps: gyan does not
+start emailing somebody because a feature shipped.
+
+**The unsubscribe token never expires, and that is argued for rather than overlooked.** Every
+other signed thing in gyan expires in ten minutes, because every other one grants something. This
+one grants nothing: the function behind it takes one argument, can only ever turn reminders OFF
+and never on, and can read nothing at all. A leaked token could cost somebody their reminders and
+nothing else. Weighed against an unsubscribe link that stops working in an email somebody kept —
+which is what makes people press the spam button instead, costing every other gyan email its
+chance of arriving — that is the right trade. It is written in `reminders/token.ts` so nobody
+"fixes" it later.
+
+**The hub is a screen, not a sixth place in the navigation.** The bar along the bottom has five
+places and both files that draw it are built around that count; a sixth label at 390 pixels is
+four characters each. It is reached from a card at the top of Home — which is where the "Needs
+you" pill has been pointing since prompt 13 without having anywhere to point to. **The card draws
+nothing at all when there is nothing to do**, because an empty card saying "0 things to do" takes
+the space the notes go in to announce that a feature exists.
+
+### What Sleek drew and what was refused
+
+The three runs went into the existing **Gyan** project (`tWmySNLIkTd`), which already held the
+navy-and-glass style direction from 18 November, so no style direction and no `referenceId` was
+sent — a reference carries a full style guide of its own and would have overwritten the look.
+Layout, hierarchy and empty-state wording are Sleek's. Colours, radii and typefaces are
+`src/constants/theme.ts`, because CLAUDE.md names those values and the app has one token module.
+
+Four things Sleek asked for were turned down:
+
+1. **The hub's five pills as a row that scrolls sideways.** It looks right in a drawing and
+   breaks `expectNoSideScroll`, which every browser script checks. The row wraps instead. The
+   same missing line broke the note page's tabs on 2026-11-19 and the mind map's on 2026-12-10,
+   both times invisible until there was one item too many.
+2. **Cancel as a full-size button under Post.** Two buttons side by side say the two answers are
+   equally likely, and they are not — the correction three other screens got on 2026-12-15. It
+   is a quiet link.
+3. **Vendor logos** on the Integrations panels, drawn as Iconify icons. gyan ships no icon
+   package, and adding `react-native-svg` would be a new native dependency and therefore a new
+   phone build — which is precisely the 2026-12-19 crash. The names carry it.
+4. **The privacy line under a full preview.** Sleek put "your workspace keeps what was said out
+   of posts" beneath a preview still showing the overview and every action item, which is a
+   sentence contradicting the thing directly above it. The preview itself now shrinks.
+
+One thing Sleek's Integrations drawing contains that is NOT in the real app: a "Meeting platforms"
+list of five Connect buttons. That is the November mockup's own invention; only the new section
+was taken from it.

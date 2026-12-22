@@ -41,6 +41,7 @@ export type SettingsPage =
   | 'team'
   | 'integrations'
   | 'recaps'
+  | 'reminders'
   | 'security'
   | 'data';
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
 import { FilterBar } from '@/components/notes/filter-bar';
+import { ToDoCard } from '@/components/notes/to-do-card';
 import { FilterSheet } from '@/components/notes/filter-sheet';
 import { NoteList } from '@/components/notes/note-list';
 import { SearchField } from '@/components/notes/search-field';
@@ -342,6 +343,11 @@ export default function HomeScreen() {
       <UnfinishedRecordings accountId={usage?.accountId} />
 
       <UsageLine usage={usage} />
+
+      {/* Every to-do from every note, which is the one thing on Home that is not a note. It
+          draws nothing at all when there is nothing to do, and gains a warning line only when
+          something is overdue -- see src/components/notes/to-do-card.tsx for why. */}
+      <ToDoCard />
 
       {/* Hidden only when this person genuinely has no notes at all. Searching nothing, and
           filtering a list that does not exist, would just crowd the one thing worth doing. */}

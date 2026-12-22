@@ -69,8 +69,61 @@ async function sameSecret(given: string, real: string): Promise<boolean> {
  * for, and the claim_* function still checks in SQL that that person is on the note's
  * account. The decision stays in the database.
  */
+/**
+ * EVERY key that means "this is the project's own full-access credential".
+ *
+ * Supabase hands a project TWO of these at once, not one. Their own page says it plainly:
+ * "Supabase adds two new ones to your functions' environment, SUPABASE_PUBLISHABLE_KEYS and
+ * SUPABASE_SECRET_KEYS, alongside the legacy SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY."
+ * Both are live together -- "Both key types work simultaneously" -- and the legacy pair is
+ * deprecated only in early 2027.
+ *
+ * `pickKey` returns the FIRST of those it finds, which is the legacy one. So a function was
+ * comparing against the legacy key while the dashboard now puts the new `sb_secret_...` one in
+ * front of you, and sending the new key -- the project's master credential, as privileged as it
+ * gets -- was answered with `not_allowed`. That happened for real on 22 December.
+ *
+ * ACCEPTING BOTH WIDENS NOTHING. Anybody holding either key already has unrestricted access to
+ * the database; which of the two they hold is an accident of when the project was made. The
+ * alternative -- accepting only one and refusing the other -- is not a smaller door, it is the
+ * same door with a trick lock. It would also break every internal call on the day the legacy
+ * keys are switched off, by which time nobody would connect the two events.
+ */
+function everySecretKey(): string[] {
+  const keys: string[] = [];
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (legacy) keys.push(legacy);
+  try {
+    const named = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}') as Record<string, unknown>;
+    // Every NAMED secret key, not just `default`. They are all secret keys of this project, and
+    // a deployment that uses a second one for its own reasons is still this project's server.
+    for (const value of Object.values(named)) {
+      if (typeof value === 'string' && value !== '') keys.push(value);
+    }
+  } catch {
+    /* No JSON list on this project. The legacy key above is the whole answer. */
+  }
+  return keys;
+}
+
+/**
+ * True when this call came from one of our OWN server functions, not from a person.
+ *
+ * The only thing holding the project's secret key is our own server code, so a request
+ * carrying it is ours. The recap function uses this to buy a translation for somebody it is
+ * emailing, including on the automatic send where there is no login to read.
+ *
+ * It does NOT widen what may happen. Such a call still has to name the person it is acting
+ * for, and the claim_* function still checks in SQL that that person is on the note's
+ * account. The decision stays in the database.
+ */
 export async function isOurOwnServer(authHeader: string, secretKey: string): Promise<boolean> {
-  return await sameSecret(authHeader.replace(/^Bearer\s+/i, '').trim(), secretKey);
+  const given = authHeader.replace(/^Bearer\s+/i, '').trim();
+  // The caller's own key first, then the project's others. Every one is checked -- no early
+  // exit -- so the time taken says nothing about WHICH key was the near miss.
+  const candidates = [secretKey, ...everySecretKey()];
+  const results = await Promise.all(candidates.map((candidate) => sameSecret(given, candidate)));
+  return results.some(Boolean);
 }
 
 // ---------------------------------------------------------------------------

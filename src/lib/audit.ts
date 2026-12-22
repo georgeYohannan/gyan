@@ -36,7 +36,21 @@ export type AuditAction =
   // so there is no actor and `sentenceFor` says so rather than inventing one.
   | 'share_create'
   | 'share_view'
-  | 'share_revoke';
+  | 'share_revoke'
+  // Slack and Teams, and editing a to-do (prompt 22). Same three places as always: this union,
+  // `sentenceFor` below, and the check constraint in
+  // supabase/migrations/20261221100000_channels_and_action_items.sql.
+  //
+  // `channel_post` is the one worth having. A post goes into a room full of people, including
+  // people with no Gyan account, and an automatic one happens with nobody pressing anything --
+  // so "did a summary of that meeting leave this workspace, and did somebody choose it" is
+  // exactly the question this record exists to answer.
+  | 'channel_connect'
+  | 'channel_disconnect'
+  | 'channel_post'
+  | 'action_item_change'
+  // Nobody is signed in for this one: it is the link at the bottom of a reminder email.
+  | 'reminder_unsubscribe';
 
 export type AuditEntry = {
   id: number;
@@ -101,9 +115,45 @@ export function sentenceFor(entry: AuditEntry): string {
       return 'Somebody opened a share link';
     case 'share_revoke':
       return `${who} turned off a share link`;
+    case 'channel_connect':
+      // WHICH service, never which channel. A private channel's name is close enough to a
+      // contact detail, and the record holds none.
+      return `${who} connected ${channelName(entry.detail)}`;
+    case 'channel_disconnect':
+      return `${who} disconnected ${channelName(entry.detail)}`;
+    case 'channel_post': {
+      // An automatic post has nobody behind it, so it does not say "You" -- the actor on the row
+      // is the account owner, and saying they posted it would be untrue in the one case somebody
+      // reading this record is most likely to be checking.
+      const start = entry.detail.auto
+        ? `A note was posted to ${channelName(entry.detail)} automatically`
+        : `${who} posted a note to ${channelName(entry.detail)}`;
+      return entry.detail.held_back ? `${start}, without the summary` : start;
+    }
+    case 'action_item_change':
+      return `${who} changed ${actionItemChange(entry.detail)} on a to-do`;
+    case 'reminder_unsubscribe':
+      return `${who} turned reminders off from an email`;
     default:
       return `${who} did something`;
   }
+}
+
+/** "Slack" or "Microsoft Teams", and never the channel. */
+function channelName(detail: Record<string, unknown>): string {
+  if (detail.service === 'slack') return 'Slack';
+  if (detail.service === 'teams') return 'Microsoft Teams';
+  return 'a channel';
+}
+
+/** Which half of a to-do moved, without ever saying what the to-do says. */
+function actionItemChange(detail: Record<string, unknown>): string {
+  const owner = detail.owner_set === true || detail.owner_cleared === true;
+  const due = detail.due_set === true || detail.due_cleared === true;
+  if (owner && due) return 'who it is for and when it is due';
+  if (owner) return 'who it is for';
+  if (due) return 'when it is due';
+  return 'something';
 }
 
 function settingName(detail: Record<string, unknown>): string {
@@ -118,6 +168,8 @@ function settingName(detail: Record<string, unknown>): string {
       return 'when Gyan joins meetings by itself';
     case 'sharing_allowed':
       return 'whether notes may be shared by link';
+    case 'auto_post':
+      return 'whether notes post to a channel by themselves';
     default:
       return 'a setting';
   }

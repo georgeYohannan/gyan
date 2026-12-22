@@ -84,6 +84,13 @@ export default defineConfig({
     // because that is the one way there is no doubt they reached the bundler: Metro writes
     // every EXPO_PUBLIC_ value into the bundle as it builds, from its own environment.
     command:
+      // Metro holds every module it has bundled in memory, and this suite keeps one server up
+      // for the whole run. Around the 430th test it reaches the (public) screens, which are
+      // bundled lazily and so are built for the first time twenty-five minutes in -- and on
+      // Node's default heap that build is what tips it over. The server dies, and every test
+      // after it fails on a refused connection rather than on anything it was testing. Raising
+      // the heap costs nothing: it is a ceiling, not an allocation.
+      `NODE_OPTIONS=--max-old-space-size=8192 ` +
       `EXPO_NO_DOTENV=1 ` +
       `EXPO_PUBLIC_SUPABASE_URL=https://fake.supabase.co ` +
       `EXPO_PUBLIC_SUPABASE_KEY=fake-key-for-the-browser-scripts ` +
@@ -95,7 +102,10 @@ export default defineConfig({
     // normal build with known settings. Set GYAN_E2E_PORT to run while a dev server is up.
     reuseExistingServer: false,
     timeout: 180_000,
+    // Normal bundling chatter is hidden, but anything the server says on its way out is not.
+    // When it died mid-run both streams were thrown away, so a run that ended in two hundred
+    // refused connections said nothing at all about why -- the reason had been discarded.
     stdout: 'ignore',
-    stderr: 'ignore',
+    stderr: 'pipe',
   },
 });

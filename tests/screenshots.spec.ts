@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 
 import {
   ASK_MESSAGES,
+  CHANNELS_SLACK,
   CHAT_MESSAGES,
   DELETE_CHECK,
   FAKE_CALENDAR,
@@ -20,7 +21,7 @@ import {
   signIn,
   type FakeData,
 } from './fixtures/fake-api';
-import { goTo } from './fixtures/nav';
+import { byId, goTo } from './fixtures/nav';
 
 const IMAGES = 'docs/help/images';
 // Each picture gets a tall enough window to show the whole thing, with no empty space below.
@@ -1599,5 +1600,72 @@ for (const w of [
     await expect(page.getByText('shipping the sign up screen on Friday')).toBeVisible();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${IMAGES}/follow-up-email-${w.name}.png`, fullPage: true });
+  });
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Prompt 22: posting into a channel, the action item hub, and reminders.
+//
+// Fake data only, as everywhere here: the channel is "#general" on a made-up workspace, the
+// to-dos come from two made-up meetings, and no picture can reach Slack or Microsoft because
+// Gyan's own server function is the only thing that talks to either and it is intercepted.
+// ---------------------------------------------------------------------------------------------
+for (const w of WIDTHS) {
+  test(`the action item hub at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen({ page, context }, `action-items-${w.name}.png`, { width: w.width, height: w.full }, async (p) => {
+      await goTo(p, 'home');
+      await byId(p, 'home-to-do-card').click();
+      // Waited for THE THING THE PICTURE IS OF, not for a timeout: a screenshot of a skeleton
+      // teaches people that a loading screen is what the feature looks like.
+      await expect(byId(p, 'hub-item-h1-open')).toBeVisible();
+    });
+  });
+
+  test(`the reminder settings at ${w.name} pixels`, async ({ page, context }) => {
+    // `full`, not `short`: the first version cut the page off below the hour pills, so the time
+    // zone row and the line promising a way out of every email were both missing from the one
+    // picture that is supposed to show what this screen offers.
+    await shootScreen({ page, context }, `reminders-${w.name}.png`, { width: w.width, height: w.full }, async (p) => {
+      await goTo(p, 'settings');
+      await byId(p, 'settings-row-reminders').click();
+      await expect(byId(p, 'reminders-state')).toBeVisible();
+    });
+  });
+
+  test(`posting a note into a channel at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `channel-post-${w.name}.png`,
+      { width: w.width, height: w.full },
+      async (p) => {
+        await openNote(p);
+        await byId(p, 'note-more').click();
+        await byId(p, 'note-post-channel').click();
+        await expect(byId(p, 'channel-preview')).toBeVisible();
+      },
+      { data: { channels: CHANNELS_SLACK } },
+    );
+  });
+
+  test(`Slack and Teams on the Integrations page at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen(
+      { page, context },
+      `integrations-channels-${w.name}.png`,
+      { width: w.width, height: w.full },
+      async (p) => {
+        await goTo(p, 'settings');
+        await byId(p, 'settings-row-integrations').click();
+        await expect(byId(p, 'channel-slack')).toBeVisible();
+        // SCROLLED TO, not just waited for. Playwright calls an element visible when it has a
+        // box, which it does far below the fold -- and this page is long, so the first version
+        // of this picture showed the heading and none of the thing it names. `fullPage` does
+        // not help: the app scrolls inside a fixed container, so there is no taller page to
+        // capture.
+        await byId(p, 'channel-slack').scrollIntoViewIfNeeded();
+        await p.waitForTimeout(300);
+      },
+      { data: { channels: CHANNELS_SLACK } },
+    );
   });
 }

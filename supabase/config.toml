@@ -1,8 +1,8 @@
 # Settings for the Supabase command line tool.
 #
-# THIS FILE EXISTS FOR FOUR FUNCTIONS, and they are the only four. Every other server function
-# in Gyan is opened with a Supabase token -- either a person's login, or the project's own secret
-# key when one of our functions calls another. These three cannot be:
+# THIS FILE EXISTS FOR SIX FUNCTIONS, and they are the only six. Every other server function in
+# Gyan is opened with a Supabase token -- either a person's login, or the project's own secret key
+# when one of our functions calls another. These six cannot be:
 #
 #   `bot-webhook`      -- the meeting-bot service holds no Supabase token, so its status events
 #                         have to reach a door that does not ask for one. Its SIGNATURE is its
@@ -13,6 +13,19 @@
 #                         connects a calendar. A redirect is an ordinary navigation and carries no
 #                         Supabase token at all. Its identity is the SIGNED `state` it hands back,
 #                         an HMAC over the person's id and account with CALENDAR_STATE_SECRET.
+#   `channels-oauth`   -- the address SLACK sends the BROWSER back to after somebody connects a
+#                         channel (prompt 22). Same shape as calendar-oauth and the same reason: a
+#                         redirect carries no Supabase token. Its identity is the SIGNED `state`,
+#                         an HMAC over the person's id and account with CHANNEL_STATE_SECRET.
+#                         Without it a crafted redirect could attach a STRANGER'S channel to your
+#                         account, and your meeting summaries would post into a room you have
+#                         never seen.
+#   `unsubscribe`      -- the link at the bottom of a reminder email (prompt 22). It is read in an
+#                         inbox, on a phone, in a different browser, months later, so there is no
+#                         login to ask for. Its identity is a signed token, and it is the smallest
+#                         function in Gyan on purpose: it can only ever turn reminders OFF, never
+#                         on, takes no other argument, and can read nothing. That is why its token
+#                         is allowed to never expire, which is argued out in reminders/token.ts.
 #   `share-view`       -- the page behind a share link (prompt 20). The whole point of a share
 #                         link is that the person opening it has no Gyan login, so there is no
 #                         token to ask for. Its identity is the 64 random hex characters in the
@@ -21,7 +34,7 @@
 #                         so what it may answer with is decided by `public.read_share_link`, which
 #                         is granted to `service_role` alone and is never asked what to include.
 #
-# In all four, anything that fails the check is answered 401 (or redirected, or told the link does
+# In all six, anything that fails the check is answered 401 (or redirected, or told the link does
 # not work) and does nothing at all.
 #
 # EVERY FUNCTION IS LISTED, including the ones whose setting is the default. That is deliberate: a
@@ -87,11 +100,19 @@ verify_jwt = true
 [functions.calendar]
 verify_jwt = true
 
-# The four exceptions, and the only four. Deploy each with --no-verify-jwt:
+[functions.channels]
+verify_jwt = true
+
+[functions.reminders]
+verify_jwt = true
+
+# The six exceptions, and the only six. Deploy each with --no-verify-jwt:
 #     supabase functions deploy bot-webhook --no-verify-jwt
 #     supabase functions deploy calendar-oauth --no-verify-jwt
 #     supabase functions deploy calendar-webhook --no-verify-jwt
 #     supabase functions deploy share-view --no-verify-jwt
+#     supabase functions deploy channels-oauth --no-verify-jwt
+#     supabase functions deploy unsubscribe --no-verify-jwt
 [functions.bot-webhook]
 verify_jwt = false
 
@@ -102,4 +123,10 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.share-view]
+verify_jwt = false
+
+[functions.channels-oauth]
+verify_jwt = false
+
+[functions.unsubscribe]
 verify_jwt = false

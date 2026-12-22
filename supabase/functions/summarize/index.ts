@@ -249,18 +249,28 @@ Deno.serve(async (req) => {
     // The embed function cuts the note into passages and turns each into numbers, which is what
     // makes it findable by meaning (prompt 16). It answers at once and works in the background.
     //
-    // allSettled, not two awaits: chained, a mail server being slow would mean the note was
-    // never indexed, and an embedding problem would mean nobody got their recap. Each is
-    // written down and swallowed by runSummary's own guard either way, because a note that is
-    // already Ready must never be undone by something that happens after it.
+    // The channels function does the same for a Slack or Teams channel (prompt 22), and the
+    // same way round: IT decides whether anything is posted, not this file. `claim_channel_post`
+    // refuses an automatic post unless the account owner has turned `auto_post` on for that
+    // channel, and that check lives in SQL rather than here -- a guard in a TypeScript file is a
+    // habit, a guard in SQL is a rule. Both kinds are asked for; neither is told to go ahead.
+    //
+    // allSettled, not four awaits: chained, a mail server being slow would mean the note was
+    // never indexed, an embedding problem would mean nobody got their recap, and a channel that
+    // has been deleted at the far end would stop both. Each is written down and swallowed by
+    // runSummary's own guard either way, because a note that is already Ready must never be
+    // undone by something that happens after it.
     onReady: async () => {
-      const results = await Promise.allSettled([
-        Promise.resolve(admin.functions.invoke('recap', { body: { meeting_id: meetingId, auto: true } })),
-        Promise.resolve(admin.functions.invoke('embed', { body: { meeting_id: meetingId } })),
-      ]);
+      const steps: { what: string; run: Promise<unknown> }[] = [
+        { what: 'recap', run: Promise.resolve(admin.functions.invoke('recap', { body: { meeting_id: meetingId, auto: true } })) },
+        { what: 'indexing', run: Promise.resolve(admin.functions.invoke('embed', { body: { meeting_id: meetingId } })) },
+        { what: 'slack post', run: Promise.resolve(admin.functions.invoke('channels', { body: { action: 'auto-post', meeting_id: meetingId, kind: 'slack' } })) },
+        { what: 'teams post', run: Promise.resolve(admin.functions.invoke('channels', { body: { action: 'auto-post', meeting_id: meetingId, kind: 'teams' } })) },
+      ];
+      const results = await Promise.allSettled(steps.map((step) => step.run));
       for (const [i, result] of results.entries()) {
         if (result.status === 'rejected') {
-          console.error(i === 0 ? 'recap failed for' : 'indexing failed for', meetingId);
+          console.error(`${steps[i].what} failed for`, meetingId);
         }
       }
     },

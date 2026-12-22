@@ -127,6 +127,24 @@ export type FakeData = {
   /** The words inside a pasted-text note, as the private bucket would hand them back. */
   textWords: string;
 
+  // --- prompt 22: channels, the action item hub and reminders ---
+  /** What `get_channel_settings` answers: one row per kind, connected or not. */
+  channels: Row[];
+  /** True when this person owns the account, which is who may connect or disconnect one. */
+  channelsIsOwner: boolean;
+  /** Make connecting, saving or posting fail, with the server's own sentence. */
+  channelError?: string;
+  /** What a preview comes back with. Set `heldBack` to see the privacy version. */
+  channelPreview: Row;
+  /** Every to-do across every note, for the hub. */
+  hubItems: Row[];
+  /** The three numbers on the card at the top of Home. */
+  hubCounts: Row;
+  /** This person's own reminder settings. */
+  reminders: Row;
+  /** What the no-login unsubscribe door answers. */
+  unsubscribeOk: boolean;
+
   // --- prompt 20: the player, highlights and share links ---
   /** The highlights already on the open note. */
   highlights: Row[];
@@ -1043,6 +1061,99 @@ export function silentWav(seconds: number): Buffer {
   return Buffer.concat([header, Buffer.alloc(samples, 128)]);
 }
 
+// ---------------------------------------------------------------------------
+// Prompt 22: Slack and Teams, the action item hub, reminders.
+//
+// THERE IS NO FAKE SLACK SERVER AND NO FAKE MICROSOFT SERVER, and there does not need to be.
+// Gyan's own server is the only thing that ever talks to either, so what these scripts drive is
+// Gyan's server function -- faked here like every other one. Nothing in a browser script can
+// reach hooks.slack.com or logic.azure.com, which is the honest reason no real channel can be
+// posted to by accident.
+// ---------------------------------------------------------------------------
+
+/** Neither connected. The state a new account is in. */
+export const CHANNELS_NONE: Row[] = [
+  { is_owner: true, kind: 'slack', connected: false, posting_to: null, auto_post: false, connected_at: null },
+  { is_owner: true, kind: 'teams', connected: false, posting_to: null, auto_post: false, connected_at: null },
+];
+
+/** Slack connected to #general, Teams not. */
+export const CHANNELS_SLACK: Row[] = [
+  { is_owner: true, kind: 'slack', connected: true, posting_to: '#general', auto_post: false, connected_at: '2026-12-20T10:00:00Z' },
+  { is_owner: true, kind: 'teams', connected: false, posting_to: null, auto_post: false, connected_at: null },
+];
+
+/** Both connected, so the post sheet has a real choice to offer. */
+export const CHANNELS_BOTH: Row[] = [
+  { is_owner: true, kind: 'slack', connected: true, posting_to: '#general', auto_post: false, connected_at: '2026-12-20T10:00:00Z' },
+  { is_owner: true, kind: 'teams', connected: true, posting_to: 'Sales channel', auto_post: false, connected_at: '2026-12-20T10:00:00Z' },
+];
+
+/** What a preview comes back with when the workspace allows summaries in posts. */
+export const CHANNEL_PREVIEW: Row = {
+  title: 'Weekly team check-in',
+  when: 'Sun 15 Nov',
+  howLong: '48 min',
+  overview:
+    'The team went through the new sign up screen. It is still slow on phones, so another round of testing was agreed before it ships.',
+  actionItems: [
+    { text: 'Send the test plan', owner: 'Priya Shah', due: 'Friday' },
+    { text: 'Check sign up on an old phone' },
+  ],
+  noteUrl: 'https://gyan.expo.app/note/11111111-1111-4111-8111-111111111111',
+  heldBack: false,
+};
+
+/** The same note with the privacy setting on: a title, a date and a link, and nothing said. */
+export const CHANNEL_PREVIEW_HELD: Row = {
+  title: 'Weekly team check-in',
+  when: 'Sun 15 Nov',
+  howLong: '48 min',
+  noteUrl: 'https://gyan.expo.app/note/11111111-1111-4111-8111-111111111111',
+  heldBack: true,
+};
+
+/**
+ * To-dos from three different notes, which is the whole point of the hub.
+ *
+ * One overdue, one due later, one with nobody picked and no date, one already done -- so every
+ * pill has something to show and every row state is drawn at least once.
+ */
+export const HUB_ITEMS: Row[] = [
+  {
+    id: 'h1', meeting_id: NOTE_ID, note_title: 'Weekly team check-in',
+    item_text: 'Send the test plan', owner_user_id: FAKE_USER.id, owner_display_name: 'Sam Carter',
+    owner_name: 'Priya', due_date: '2026-12-18', due_text: 'Friday', start_ms: 65000,
+    done: false, edited: true, total: 4,
+  },
+  {
+    id: 'h2', meeting_id: TEXT_NOTE_ID, note_title: 'Customer call: Northwind',
+    item_text: 'Confirm the data clause', owner_user_id: FAKE_USER.id, owner_display_name: 'Sam Carter',
+    owner_name: null, due_date: '2027-01-08', due_text: null, start_ms: 4200,
+    done: false, edited: false, total: 4,
+  },
+  {
+    id: 'h3', meeting_id: NOTE_ID, note_title: 'Weekly team check-in',
+    item_text: 'Ask finance about the annual terms', owner_user_id: null, owner_display_name: null,
+    owner_name: null, due_date: null, due_text: null, start_ms: 9000,
+    done: false, edited: false, total: 4,
+  },
+  {
+    id: 'h4', meeting_id: TEXT_NOTE_ID, note_title: 'Customer call: Northwind',
+    item_text: 'Book the review call', owner_user_id: FAKE_USER.id, owner_display_name: 'Sam Carter',
+    owner_name: 'Sam', due_date: '2026-12-10', due_text: 'next week', start_ms: 12000,
+    done: true, edited: false, total: 4,
+  },
+];
+
+/** Both reminders off, which is how every account starts. */
+export const REMINDERS_OFF: Row = {
+  reminder_due_soon: false,
+  reminder_weekly: false,
+  reminder_hour: 8,
+  reminder_zone: 'UTC',
+};
+
 export const DEFAULTS: FakeData = {
   notes: [noteRow()],
   segments: SEGMENTS,
@@ -1080,6 +1191,13 @@ export const DEFAULTS: FakeData = {
   textWords: TEXT_NOTE_WORDS,
   highlights: [],
   shareLinks: [],
+  channels: CHANNELS_NONE,
+  channelsIsOwner: true,
+  channelPreview: CHANNEL_PREVIEW,
+  hubItems: HUB_ITEMS,
+  hubCounts: { open_count: 3, overdue_count: 1, mine_count: 2 },
+  reminders: REMINDERS_OFF,
+  unsubscribeOk: true,
   sharingAllowed: true,
   sharingIsOwner: true,
   canSignAudio: true,
@@ -1259,6 +1377,11 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
   };
   data.highlights = [...data.highlights];
   data.shareLinks = [...data.shareLinks];
+  // The same named-step copy, for the same reason: `channels` and `hubItems` are both written
+  // to by handlers below (connecting one, ticking one off), and a shared array leaks the change
+  // into the next script in the file.
+  data.channels = data.channels.map((row) => ({ ...row }));
+  data.hubItems = data.hubItems.map((row) => ({ ...row }));
   const recorder: Recorder = {
     functionCalls: [],
     updates: [],
@@ -1416,6 +1539,99 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     // app sends its words and its filters and gets passages back, exactly as it would.
     // OPENING A SHARE LINK (prompt 20). The only function in Gyan answered without a login, so
     // this is also the only one these scripts call with the session cleared.
+    // POSTING INTO A CHANNEL (prompt 22). The real function is what talks to Slack and to
+    // Microsoft, so faking it here is what makes it IMPOSSIBLE for a browser script to reach a
+    // real channel -- there is no code path from a test to hooks.slack.com at all.
+    if (name === 'channels') {
+      const asked = (body ?? {}) as { action?: string; kind?: string; address?: string; label?: string };
+
+      if (asked.action === 'start') {
+        if (data.channelError) {
+          return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: data.channelError }) });
+        }
+        // A real Slack address, so `isSlackSignIn` in the app really has to pass it.
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, url: 'https://slack.com/oauth/v2/authorize?client_id=1&state=x' }),
+        });
+      }
+
+      if (asked.action === 'teams-save') {
+        const address = asked.address ?? '';
+        // THE SAME CHECK THE SERVER MAKES, because the message somebody sees when they paste the
+        // wrong thing is the point of the test. Two hosts, narrow on purpose: Microsoft moved
+        // these off `.logic.azure.com` on 30 November 2025, and some tenants were never moved,
+        // so both are live. Keeping this fake in step with the real check matters -- when it
+        // listed only the old host, these scripts passed while a real paste was refused.
+        let host = '';
+        try {
+          host = new URL(address).hostname.toLowerCase();
+        } catch {
+          host = '';
+        }
+        const suffixes = ['.logic.azure.com', '.environment.api.powerplatform.com'];
+        const good =
+          address.startsWith('https://') &&
+          suffixes.some((suffix) => host.endsWith(suffix) && host.length > suffix.length);
+        if (!good) {
+          return route.fulfill({
+            status: 400,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              message: host
+                ? `gyan expected an address on powerplatform.com or logic.azure.com and got one on ${host}. Open the workflow in Teams, go to the step called "When a Teams webhook request is received", and copy the whole address shown there.`
+                : 'That is not a web address at all. Copy the whole thing, starting with https://.',
+            }),
+          });
+        }
+        const row = data.channels.find((c) => c.kind === 'teams');
+        if (row) {
+          row.connected = true;
+          row.posting_to = (asked.label ?? '').trim() || 'your Teams channel';
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+      }
+
+      if (asked.action === 'preview') {
+        if (data.channelError) {
+          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: data.channelError }) });
+        }
+        const where = data.channels.find((c) => c.kind === asked.kind)?.posting_to ?? '';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, post: data.channelPreview, postingTo: where }),
+        });
+      }
+
+      if (asked.action === 'post') {
+        if (data.channelError) {
+          return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ message: data.channelError }) });
+        }
+        const where = data.channels.find((c) => c.kind === asked.kind)?.posting_to ?? '';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, postingTo: where, heldBack: data.channelPreview.heldBack === true }),
+        });
+      }
+
+      return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'bad_request' }) });
+    }
+
+    // THE WAY OUT OF A REMINDER EMAIL. Like `share-view`, this is a door with no login, so the
+    // script that drives it clears the session first.
+    if (name === 'unsubscribe') {
+      return route.fulfill({
+        status: data.unsubscribeOk ? 200 : 400,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          data.unsubscribeOk ? { ok: true, name: 'Sam Carter' } : { ok: false, error: 'bad_token' },
+        ),
+      });
+    }
+
     if (name === 'share-view') {
       const asked = body as { token?: string } | undefined;
       if (data.shareView) return json(route, data.shareView, 200);
@@ -1943,6 +2159,15 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         body = undefined;
       }
       recorder.updates.push({ table, body });
+      // A write to `profiles` is REMEMBERED, not just counted. Reminder settings are written
+      // this way (a column grant, not a function), and a script that turns one on and then
+      // reopens the page has to find it still on -- which a 204 that changes nothing would not
+      // show. The same trap as the fixtures that used to leak between scripts, upside down.
+      if (table === 'profiles' && body && typeof body === 'object') {
+        for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+          if (key.startsWith('reminder_')) data.reminders[key] = value;
+        }
+      }
       return route.fulfill({ status: 204, body: '' });
     }
 
@@ -2296,6 +2521,105 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         return json(route, wantsOne ? row : [row]);
       }
 
+      // ----- prompt 22: the action item hub -----
+      if (fn === 'list_action_items') {
+        recorder.searches.push({ name: fn, body });
+        const asked = (body ?? {}) as { p_scope?: string; p_owner?: string | null; p_unassigned?: boolean };
+        const today = new Date().toISOString().slice(0, 10);
+        // Narrow the SAME WAY the SQL does, but only as far as the screen can tell apart. The
+        // real filtering is proved against a throwaway Postgres in scripts/db-check; copying it
+        // here would be a second implementation free to disagree with the first.
+        let rows = data.hubItems.filter((item) => {
+          const done = item.done === true;
+          const due = item.due_date as string | null;
+          switch (asked.p_scope ?? 'open') {
+            case 'done': return done;
+            case 'mine': return !done && item.owner_user_id === FAKE_USER.id;
+            case 'overdue': return !done && !!due && due < today;
+            case 'soon': return !done && !!due;
+            default: return !done;
+          }
+        });
+        if (asked.p_owner) rows = rows.filter((i) => i.owner_user_id === asked.p_owner);
+        if (asked.p_unassigned) rows = rows.filter((i) => i.owner_user_id === null);
+        // THE PAGE SIZE IS HONOURED, because without it a test for "Show more" passes while the
+        // screen asks for everything at once -- which is the exact fault prompt 12 fixed on
+        // Home, and a fake that ignores a limit is how it comes back unnoticed.
+        const paged = (body ?? {}) as { p_limit?: number; p_offset?: number };
+        const from = Math.max(paged.p_offset ?? 0, 0);
+        const take = Math.min(Math.max(paged.p_limit ?? 30, 1), 30);
+        const total = rows.length;
+        return json(
+          route,
+          rows.slice(from, from + take).map((row) => ({ ...row, total })),
+        );
+      }
+
+      if (fn === 'count_action_items') {
+        return json(route, wantsOne ? data.hubCounts : [data.hubCounts]);
+      }
+
+      if (fn === 'tick_action_item') {
+        recorder.updates.push({ table: fn, body });
+        const asked = (body ?? {}) as { p_id?: string; p_done?: boolean };
+        const row = data.hubItems.find((i) => i.id === asked.p_id);
+        if (row) row.done = asked.p_done === true;
+        return json(route, asked.p_done === true);
+      }
+
+      if (fn === 'set_action_item') {
+        recorder.updates.push({ table: fn, body });
+        if (data.channelError) return json(route, { message: data.channelError, code: 'P0001' }, 400);
+        const asked = (body ?? {}) as {
+          p_id?: string; p_owner_user_id?: string | null; p_due_date?: string | null;
+          p_clear_owner?: boolean; p_clear_due?: boolean;
+        };
+        const row = data.hubItems.find((i) => i.id === asked.p_id);
+        if (row) {
+          if (asked.p_clear_owner) {
+            row.owner_user_id = null;
+            row.owner_display_name = null;
+          } else if (asked.p_owner_user_id) {
+            row.owner_user_id = asked.p_owner_user_id;
+            row.owner_display_name = 'Sam Carter';
+          }
+          if (asked.p_clear_due) row.due_date = null;
+          else if (asked.p_due_date) row.due_date = asked.p_due_date;
+          row.edited = true;
+        }
+        return json(route, null);
+      }
+
+      // ----- prompt 22: Slack and Teams -----
+      if (fn === 'get_channel_settings') {
+        return json(
+          route,
+          data.channels.map((row) => ({ ...row, is_owner: data.channelsIsOwner })),
+        );
+      }
+
+      if (fn === 'set_channel_auto_post') {
+        recorder.updates.push({ table: fn, body });
+        if (!data.channelsIsOwner) return json(route, { message: 'not_owner', code: 'P0001' }, 400);
+        const asked = (body ?? {}) as { p_kind?: string; p_on?: boolean };
+        const row = data.channels.find((c) => c.kind === asked.p_kind);
+        if (row) row.auto_post = asked.p_on === true;
+        return json(route, asked.p_on === true);
+      }
+
+      if (fn === 'disconnect_channel') {
+        recorder.updates.push({ table: fn, body });
+        if (!data.channelsIsOwner) return json(route, { message: 'not_owner', code: 'P0001' }, 400);
+        const asked = (body ?? {}) as { p_kind?: string };
+        const row = data.channels.find((c) => c.kind === asked.p_kind);
+        if (row) {
+          row.connected = false;
+          row.posting_to = null;
+          row.auto_post = false;
+        }
+        return json(route, null);
+      }
+
       if (fn === 'list_team') {
         return json(route, wantsOne ? data.team : [data.team]);
       }
@@ -2510,6 +2834,10 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
               preferred_language: data.preferredLanguage,
               display_name: data.displayName,
               default_template_id: data.defaultTemplateId,
+              // Prompt 22. Reminders are the one setting in that round that is per PERSON, so
+              // they live on this row beside the language and the template, and are read and
+              // written by a direct table call rather than a function.
+              ...data.reminders,
             },
           ];
         case 'translations': {
