@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PostToAChannel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@100;200;300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100;200;300;400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://code.iconify.design/iconify-icon/3.0.0/iconify-icon.min.js"></script>
+    <style type="text/tailwindcss">
+      @theme inline {
+        --color-background: var(--background);
+        --color-foreground: var(--foreground);
+        --color-primary: var(--primary);
+        --color-primary-foreground: var(--primary-foreground);
+        --color-secondary: var(--secondary);
+        --color-secondary-foreground: var(--secondary-foreground);
+        --color-muted: var(--muted);
+        --color-muted-foreground: var(--muted-foreground);
+        --color-accent: var(--accent);
+        --color-accent-foreground: var(--accent-foreground);
+        --color-destructive: var(--destructive);
+        --color-destructive-foreground: var(--destructive-foreground);
+        --color-card: var(--card);
+        --color-card-foreground: var(--card-foreground);
+        --color-popover: var(--popover);
+        --color-popover-foreground: var(--popover-foreground);
+        --color-border: var(--border);
+        --color-input: var(--input);
+        --color-ring: var(--ring);
+        --color-chart-1: var(--chart-1);
+        --color-chart-2: var(--chart-2);
+        --color-chart-3: var(--chart-3);
+        --color-chart-4: var(--chart-4);
+        --color-chart-5: var(--chart-5);
+
+        --font-sans: var(--font-sans);
+        --font-heading: var(--font-heading, var(--font-sans));
+        --font-serif: var(--font-serif);
+        --font-mono: var(--font-mono);
+      }
+
+      @theme {
+        --radius-xs: calc(var(--radius) - 8px);
+        --radius-sm: calc(var(--radius) - 4px);
+        --radius-md: calc(var(--radius) - 2px);
+        --radius-lg: var(--radius);
+        --radius-xl: calc(var(--radius) + 4px);
+        --radius-2xl: calc(var(--radius) + 8px);
+        --radius-3xl: calc(var(--radius) + 16px);
+        --radius-4xl: calc(var(--radius) + 24px);
+      }
+
+      * {
+        corner-shape: var(--shape, round);
+      }
+
+      .rounded-full,
+      .rounded-none,
+      .rounded-t-full,
+      .rounded-t-none,
+      .rounded-r-full,
+      .rounded-r-none,
+      .rounded-b-full,
+      .rounded-b-none,
+      .rounded-l-full,
+      .rounded-l-none,
+      .rounded-s-full,
+      .rounded-s-none,
+      .rounded-e-full,
+      .rounded-e-none,
+      .rounded-tl-full,
+      .rounded-tl-none,
+      .rounded-tr-full,
+      .rounded-tr-none,
+      .rounded-bl-full,
+      .rounded-bl-none,
+      .rounded-br-full,
+      .rounded-br-none,
+      .rounded-ss-full,
+      .rounded-ss-none,
+      .rounded-se-full,
+      .rounded-se-none,
+      .rounded-es-full,
+      .rounded-es-none,
+      .rounded-ee-full,
+      .rounded-ee-none {
+        corner-shape: round;
+      }
+
+      @utility rounded-* {
+        border-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-t-* {
+        border-top-left-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+        border-top-right-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-r-* {
+        border-top-right-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+        border-bottom-right-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-b-* {
+        border-bottom-right-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+        border-bottom-left-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-l-* {
+        border-top-left-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+        border-bottom-left-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-tl-* {
+        border-top-left-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-tr-* {
+        border-top-right-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-bl-* {
+        border-bottom-left-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-br-* {
+        border-bottom-right-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-s-* {
+        border-start-start-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+        border-end-start-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-e-* {
+        border-start-end-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+        border-end-end-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-ss-* {
+        border-start-start-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-se-* {
+        border-start-end-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-es-* {
+        border-end-start-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+      @utility rounded-ee-* {
+        border-end-end-radius: calc(
+          --value(--radius-*, [length], [percentage]) * var(--shape-multiplier, 1)
+        );
+      }
+
+      @layer base {
+        * {
+          --color-background: var(--background);
+          --color-foreground: var(--foreground);
+          --color-primary: var(--primary);
+          --color-primary-foreground: var(--primary-foreground);
+          --color-secondary: var(--secondary);
+          --color-secondary-foreground: var(--secondary-foreground);
+          --color-muted: var(--muted);
+          --color-muted-foreground: var(--muted-foreground);
+          --color-accent: var(--accent);
+          --color-accent-foreground: var(--accent-foreground);
+          --color-destructive: var(--destructive);
+          --color-destructive-foreground: var(--destructive-foreground);
+          --color-card: var(--card);
+          --color-card-foreground: var(--card-foreground);
+          --color-popover: var(--popover);
+          --color-popover-foreground: var(--popover-foreground);
+          --color-border: var(--border);
+          --color-input: var(--input);
+          --color-ring: var(--ring);
+          --color-chart-1: var(--chart-1);
+          --color-chart-2: var(--chart-2);
+          --color-chart-3: var(--chart-3);
+          --color-chart-4: var(--chart-4);
+          --color-chart-5: var(--chart-5);
+          --radius-xs: calc(var(--radius) - 8px);
+          --radius-sm: calc(var(--radius) - 4px);
+          --radius-md: calc(var(--radius) - 2px);
+          --radius-lg: var(--radius);
+          --radius-xl: calc(var(--radius) + 4px);
+          --radius-2xl: calc(var(--radius) + 8px);
+          --radius-3xl: calc(var(--radius) + 16px);
+          --radius-4xl: calc(var(--radius) + 24px);
+          --font-body: var(--font-sans);
+          @apply border-border outline-ring/50;
+        }
+        body {
+          @apply bg-background text-foreground font-sans;
+        }
+      }
+
+      :root {
+        --shape: squircle;
+        --shape-multiplier: 1;
+
+        --background: #0b1220;
+        --foreground: #e2e8f0;
+        --primary: #0066ff;
+        --primary-foreground: #ffffff;
+        --secondary: #232a36;
+        --secondary-foreground: #e2e8f0;
+        --muted: #161f31;
+        --muted-foreground: #94a3b8;
+        --accent: #c2410c;
+        --accent-foreground: #ffffff;
+        --destructive: #fca5a5;
+        --destructive-foreground: #0b1220;
+        --card: #0f172a;
+        --card-foreground: #e2e8f0;
+        --popover: #0f172a;
+        --popover-foreground: #e2e8f0;
+        --border: #313748;
+        --input: #1d2537;
+        --ring: #0066ff;
+        --chart-1: #0066ff;
+        --chart-2: #99cbff;
+        --chart-3: #c2410c;
+        --chart-4: #86efac;
+        --chart-5: #94a3b8;
+
+        --font-sans: "IBM Plex Sans", sans-serif;
+        --font-heading: "Schibsted Grotesk", sans-serif;
+        --font-serif: "Playfair Display", serif;
+        --font-mono: "JetBrains Mono", monospace;
+
+        --radius: 1rem;
+      }
+
+      @supports (corner-shape: squircle) {
+        :root {
+          --shape-multiplier: 2.5;
+        }
+      }
+
+      /* Prevent layout shift for icons without explicit dimensions */
+      iconify-icon:not([width]):not([height]) {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+      }
+
+      /* Hide scrollbars */
+      *,
+      *::before,
+      *::after {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      *::-webkit-scrollbar {
+        display: none;
+      }
+    </style>
+    <style>
+      /*! tailwindcss v4.1.18 | MIT License | https://tailwindcss.com */
+      body {
+        background: #0b1220;
+      }
+      .panel {
+        background: rgba(15, 23, 42, 1);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 16px;
+      }
+      .glass-strong {
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 16px;
+      }
+      .field {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 52px;
+        padding: 0 16px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 16px;
+        color: #94a3b8;
+      }
+      .field:focus-within {
+        border-color: #0066ff;
+        box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.18);
+      }
+      .field input {
+        flex: 1;
+        min-width: 0;
+        background: transparent;
+        outline: none;
+        color: #e2e8f0;
+        font-size: 16px;
+      }
+      .field input::placeholder {
+        color: #94a3b8;
+      }
+      .btn-glass {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 20px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e2e8f0;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e2e8f0;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.06);
+        color: #94a3b8;
+        font-size: 15px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .pill.is-on {
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+      }
+      .seg {
+        display: flex;
+        padding: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+      .seg-item {
+        flex: 1;
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+        color: #94a3b8;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .seg-item.is-on {
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+      }
+      .note-tabs {
+        display: flex;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .note-tab {
+        position: relative;
+        flex: 1;
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #94a3b8;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .note-tab.is-on {
+        color: #ffffff;
+      }
+      .note-tab.is-on::after {
+        content: "";
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: -1px;
+        height: 2px;
+        border-radius: 2px;
+        background: #0066ff;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .badge-ready {
+        background: rgba(134, 239, 172, 0.12);
+        color: #86efac;
+      }
+      .badge-work {
+        background: rgba(0, 102, 255, 0.16);
+        color: #99cbff;
+      }
+      .badge-wait {
+        background: rgba(255, 255, 255, 0.08);
+        color: #e2e8f0;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+      .badge-failed {
+        background: rgba(252, 165, 165, 0.12);
+        color: #fca5a5;
+      }
+      .dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        margin-right: 6px;
+        background: #c2410c;
+      }
+      .row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        min-height: 76px;
+        padding: 12px 24px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .edge {
+        position: absolute;
+        left: 6px;
+        top: 14px;
+        bottom: 14px;
+        width: 3px;
+        border-radius: 2px;
+      }
+      .edge-attn {
+        background: #c2410c;
+      }
+      .edge-work {
+        background: #0066ff;
+      }
+      .speaker-name {
+        font-size: 13px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #94a3b8;
+        font-weight: 500;
+      }
+      .script-line {
+        padding: 16px 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .script-line:first-child {
+        border-top: 0;
+      }
+      .script-line.is-match {
+        margin: 0 -12px;
+        padding: 16px 12px;
+        border-radius: 12px;
+        background: rgba(0, 102, 255, 0.1);
+        border-top-color: transparent;
+      }
+      .script-text {
+        margin-top: 6px;
+        font-size: 16px;
+        line-height: 26px;
+        color: #e2e8f0;
+      }
+      .ts {
+        margin-left: 8px;
+        font-size: 13px;
+        color: #94a3b8;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .hit {
+        background: rgba(0, 102, 255, 0.36);
+        color: #ffffff;
+        border-radius: 4px;
+        padding: 0 2px;
+      }
+      .cite {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 24px;
+        margin: 0 2px;
+        padding: 0 6px;
+        vertical-align: 2px;
+        border-radius: 999px;
+        background: rgba(153, 203, 255, 0.12);
+        border: 1px solid rgba(153, 203, 255, 0.3);
+        color: #99cbff;
+        font-size: 13px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .check-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        min-height: 56px;
+        padding: 10px 0;
+        cursor: pointer;
+      }
+      .check {
+        appearance: none;
+        flex-shrink: 0;
+        width: 22px;
+        height: 22px;
+        margin-top: 2px;
+        border-radius: 6px;
+        border: 1.5px solid rgba(255, 255, 255, 0.4);
+        background: transparent;
+        display: grid;
+        place-items: center;
+      }
+      .check:checked {
+        background: #0066ff;
+        border-color: #0066ff;
+      }
+      .check:checked::after {
+        content: "";
+        width: 6px;
+        height: 11px;
+        border: solid #ffffff;
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg) translate(-1px, -1px);
+      }
+      .ai-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #94a3b8;
+        font-size: 13px;
+      }
+      .link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: #99cbff;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 52px;
+        padding: 0 24px;
+        border-radius: 999px;
+        background: #0066ff;
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 600;
+        box-shadow: 0 0 28px rgba(0, 102, 255, 0.4);
+      }
+      .tab-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 40;
+        height: 84px;
+        display: flex;
+        align-items: flex-start;
+        background: #0b1220;
+        border-top: 1px solid rgba(255, 255, 255, 0.14);
+        padding-bottom: 12px;
+      }
+      .tab-item {
+        position: relative;
+        flex: 1;
+        min-height: 56px;
+        padding-top: 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 4px;
+        color: #94a3b8;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .tab-item.is-active {
+        color: #ffffff;
+      }
+      .tab-item.is-active::before {
+        content: "";
+        position: absolute;
+        top: -1px;
+        left: 50%;
+        width: 28px;
+        margin-left: -14px;
+        height: 2px;
+        border-radius: 2px;
+        background: #0066ff;
+      }
+      .tab-new-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 52px;
+        height: 52px;
+        margin-top: -22px;
+        border-radius: 999px;
+        background: #0066ff;
+        color: #ffffff;
+        box-shadow: 0 0 28px rgba(0, 102, 255, 0.45);
+      }
+      .tab-new {
+        color: #e2e8f0;
+      }
+    </style>
+  </head>
+  <body>
+    <div>
+      <div class="relative min-h-screen bg-background text-foreground font-sans">
+        <div class="fixed inset-0 bg-[#0B1220]/75"></div>
+        <section
+          class="fixed inset-x-0 bottom-0 z-50 max-h-[92%] overflow-y-auto rounded-t-[16px] border border-white/14 bg-[#0F172A] px-6 pb-8 pt-3 sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:w-[420px] sm:rounded-none sm:border-l"
+        >
+          <div class="mx-auto h-1 w-10 rounded-full bg-white/25 sm:hidden"></div>
+          <div class="mt-4 flex items-center justify-between gap-4">
+            <h2 class="font-heading font-bold text-[22px] leading-7 tracking-[-0.01em] text-white">
+              Post to a channel
+            </h2>
+            <button class="icon-btn" aria-label="Close">
+              <iconify-icon icon="solar:close-circle-linear" width="20" height="20"></iconify-icon>
+            </button>
+          </div>
+          <p class="mt-6 px-1 pb-2 text-sm font-medium text-muted-foreground">Where</p>
+          <div class="space-y-2">
+            <button
+              class="flex min-h-[64px] w-full items-center gap-4 rounded-[16px] border border-white/14 bg-white/10 px-5 py-3 text-left"
+            >
+              <iconify-icon
+                icon="solar:hashtag-linear"
+                width="22"
+                height="22"
+                class="shrink-0 text-foreground"
+              ></iconify-icon
+              ><span class="min-w-0 flex-1"
+                ><span class="block text-base text-white">Slack — #general</span
+                ><span class="block text-sm text-muted-foreground">Connected channel</span></span
+              ><iconify-icon
+                icon="solar:check-circle-linear"
+                width="22"
+                height="22"
+                class="shrink-0 text-[#99CBFF]"
+              ></iconify-icon></button
+            ><button
+              class="flex min-h-[64px] w-full items-center gap-4 rounded-[16px] border border-white/14 bg-white/[0.06] px-5 py-3 text-left"
+            >
+              <iconify-icon
+                icon="solar:users-group-rounded-linear"
+                width="22"
+                height="22"
+                class="shrink-0 text-foreground"
+              ></iconify-icon
+              ><span class="min-w-0 flex-1"
+                ><span class="block text-base text-white">Microsoft Teams — Sales channel</span
+                ><span class="block text-sm text-muted-foreground">Connected channel</span></span
+              ><span class="size-5 shrink-0 rounded-full border border-white/40"></span>
+            </button>
+          </div>
+          <div class="mt-6 rounded-[16px] border border-white/14 bg-white/[0.04] p-5">
+            <p class="text-[13px] font-medium tracking-[0.04em] text-muted-foreground">
+              This is what will be posted
+            </p>
+            <div class="mt-4 border-t border-white/10 pt-4">
+              <h3 class="font-heading font-bold text-[18px] leading-6 text-white">
+                Weekly team call
+              </h3>
+              <p class="mt-1 text-sm text-muted-foreground tabular-nums">Mon 5 Jan · 48 min</p>
+              <p class="mt-3 text-sm leading-6 text-foreground">
+                The team agreed to hold the Acme pricing until legal clears the annual terms, and to
+                review the hiring rubric before Thursday.
+              </p>
+              <p class="mt-4 text-[13px] font-medium tracking-[0.04em] text-muted-foreground">
+                Action items
+              </p>
+              <ul class="mt-2 space-y-2 text-sm leading-6 text-foreground">
+                <li class="flex gap-3">
+                  <span class="mt-2.5 size-1.5 shrink-0 rounded-full bg-[#94A3B8]"></span
+                  ><span
+                    >Send the pricing deck to Acme
+                    <span class="text-muted-foreground">— Sam Carter</span></span
+                  >
+                </li>
+                <li class="flex gap-3">
+                  <span class="mt-2.5 size-1.5 shrink-0 rounded-full bg-[#94A3B8]"></span
+                  ><span
+                    >Confirm the data clause with Northwind legal
+                    <span class="text-muted-foreground">— Priya Vaidya</span></span
+                  >
+                </li>
+                <li class="flex gap-3">
+                  <span class="mt-2.5 size-1.5 shrink-0 rounded-full bg-[#94A3B8]"></span
+                  ><span
+                    >Share the hiring rubric with the panel
+                    <span class="text-muted-foreground">— Dev Arora</span></span
+                  >
+                </li>
+              </ul>
+              <a class="link mt-4 gap-1"
+                >Open in gyan<iconify-icon
+                  icon="solar:arrow-right-up-linear"
+                  width="16"
+                  height="16"
+                ></iconify-icon
+              ></a>
+            </div>
+          </div>
+          <p class="mt-4 flex gap-2 text-sm leading-5 text-muted-foreground">
+            <iconify-icon
+              icon="solar:info-circle-linear"
+              width="18"
+              height="18"
+              class="mt-px shrink-0"
+            ></iconify-icon
+            ><span>Your workspace keeps what was said out of posts.</span>
+          </p>
+          <div class="mt-6 flex flex-col gap-3">
+            <button class="btn-primary w-full">Post to #general</button
+            ><button class="btn-glass w-full">Cancel</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </body>
+</html>
