@@ -65,9 +65,15 @@ function securitySummary(security?: SecuritySettings, twoFactor?: TwoFactor): st
  */
 function reminderSummary(settings: ReminderSettings | undefined): string {
   if (!settings) return 'Emails about your to-dos';
-  if (!settings.dueSoon && !settings.weekly) return 'Off';
-  if (settings.dueSoon && settings.weekly) return 'Due soon, and weekly';
-  return settings.dueSoon ? 'When something is due' : 'Once a week';
+  // A PHRASE, NEVER THE BARE WORD "Off", and that is two things at once. Every other row on
+  // this screen is a phrase, so a single word reads as an unfinished sentence. And the Settings
+  // list stays MOUNTED behind whatever page you open from it -- React Navigation keeps the
+  // previous screen alive -- so a row saying "Off" was being counted by a test about the three
+  // switches on the Recaps page, which say On and Off in words. It found three Offs where there
+  // are two switches set to off, and was right to.
+  if (!settings.dueSoon && !settings.weekly) return 'Nothing is sent to you';
+  if (settings.dueSoon && settings.weekly) return 'Due soon, and a weekly summary';
+  return settings.dueSoon ? 'When something is due' : 'A summary once a week';
 }
 
 export default function SettingsScreen() {
