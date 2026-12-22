@@ -20,7 +20,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { pickKey } from '../_shared/guard.ts';
-import { SlackOAuthError, exchangeSlackCode, readState } from '../_shared/channels/oauth.ts';
+import { DEFAULT_RETURN, SlackOAuthError, exchangeSlackCode, readState, safeReturnPath } from '../_shared/channels/oauth.ts';
 import { isSlackWebhook } from '../_shared/channels/index.ts';
 import { storeConnection } from '../channels/pipeline.ts';
 
@@ -37,10 +37,13 @@ Deno.serve(async (req) => {
   const appUrl = Deno.env.get('GYAN_APP_URL') ?? '';
   const sendTo = (path: string, outcome: string): Response => {
     const base = appUrl.replace(/\/+$/, '');
-    const sep = path.includes('?') ? '&' : '?';
+    // ONLY a path of gyan's own, checked here rather than trusted from the state. The rule and
+    // the two faults it stops are written out beside safeReturnPath.
+    const safe = safeReturnPath(path);
+    const sep = safe.includes('?') ? '&' : '?';
     return new Response(null, {
       status: 302,
-      headers: { Location: `${base}${path}${sep}channel=${encodeURIComponent(outcome)}` },
+      headers: { Location: `${base}${safe}${sep}channel=${encodeURIComponent(outcome)}` },
     });
   };
 
@@ -68,7 +71,7 @@ Deno.serve(async (req) => {
     // No detail, on purpose. Saying WHY a signature failed helps somebody work out how to forge
     // one, and there is nothing here a real caller would need to be told.
     console.error('channels-oauth rejected an install');
-    return sendTo('/settings/integrations', 'rejected');
+    return sendTo(DEFAULT_RETURN, 'rejected');
   }
 
   // They pressed Cancel on Slack's screen. Not an error, and not worth a word about what Slack

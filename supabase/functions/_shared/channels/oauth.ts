@@ -118,6 +118,28 @@ export function redirectUriProblem(value: string): string | null {
   return null;
 }
 
+/** The only page a finished install is allowed to land on, when what it was given is not a path. */
+export const DEFAULT_RETURN = '/settings/integrations';
+
+/**
+ * Where to send the browser once Slack is done -- a path of gyan's own, and nothing else.
+ *
+ * channels-oauth joins this to GYAN_APP_URL. Two things it must therefore never accept:
+ *
+ *  - A WHOLE ADDRESS. `https://gyan.expo.app` + `https://gyan.expo.app/settings/integrations`
+ *    is `https://gyan.expo.apphttps://...`, a host that does not exist. That was the live fault
+ *    on 22 December, and the cruel part was the timing: the install had already SUCCEEDED, so
+ *    the channel really was connected and the only thing anybody saw was a browser error.
+ *  - A PROTOCOL-RELATIVE ADDRESS. `//evil.test/x` joined to a base is a link to somebody else's
+ *    site -- an open redirect, reached by pressing Allow, which is exactly when a person has
+ *    been taught to expect to be sent somewhere.
+ *
+ * One leading slash, not two, and nothing after it that is not allowed in a path.
+ */
+export function safeReturnPath(path: string): string {
+  return /^\/(?!\/)[A-Za-z0-9\-._~!$&'()*+,;=:@%/]*$/.test(path) ? path : DEFAULT_RETURN;
+}
+
 export function slackAuthorizeUrl(o: {
   clientId: string;
   redirectUri: string;

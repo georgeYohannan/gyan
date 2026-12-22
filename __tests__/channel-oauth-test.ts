@@ -17,8 +17,10 @@ import {
   SlackOAuthError,
   STATE_SECONDS,
   exchangeSlackCode,
+  DEFAULT_RETURN,
   readState,
   redirectUriProblem,
+  safeReturnPath,
   signState,
   slackAuthorizeUrl,
   slackErrorCode,
@@ -298,5 +300,70 @@ describe('a redirect address that is not an address', () => {
     // Character for character. A "helpful" repair here would send Slack a DIFFERENT address
     // from the one its own settings were given, and fail for a reason nobody could see.
     expect(url.searchParams.get('redirect_uri')).toBe(GOOD);
+  });
+});
+
+/**
+ * WHERE THE BROWSER LANDS AFTER PRESSING ALLOW.
+ *
+ * The live fault on 22 December: `channels/index.ts` signed a WHOLE ADDRESS into the state, and
+ * `channels-oauth` puts GYAN_APP_URL in front of whatever comes back out. So the site's address
+ * went in twice -- `https://gyan.expo.apphttps://gyan.expo.app/settings/integrations` -- and
+ * Chrome said it could not find a host called `gyan.expo.apphttps`.
+ *
+ * The cruel part was the timing. The install had already SUCCEEDED by then: the channel was
+ * connected, the webhook was encrypted and stored, and the only thing the person saw was a
+ * browser error. Pressing Allow again just did it all over.
+ *
+ * So this describes the join itself, not either half of it. Both halves were defensible alone.
+ */
+describe('the way back from Slack', () => {
+  // What channels-oauth does, in one line, so the two ends are tested TOGETHER.
+  const land = (appUrl: string, returnTo: string, outcome: string): string => {
+    const base = appUrl.replace(/\/+$/, '');
+    const safe = safeReturnPath(returnTo);
+    const sep = safe.includes('?') ? '&' : '?';
+    return `${base}${safe}${sep}channel=${encodeURIComponent(outcome)}`;
+  };
+
+  const APP = 'https://gyan.expo.app';
+
+  test('a finished install lands on a real page of gyan', () => {
+    const landed = land(APP, DEFAULT_RETURN, 'connected');
+    expect(landed).toBe('https://gyan.expo.app/settings/integrations?channel=connected');
+    // The thing Chrome actually choked on, asserted as the host rather than as a substring.
+    expect(new URL(landed).hostname).toBe('gyan.expo.app');
+  });
+
+  test('THE SITE ADDRESS CANNOT GET IN TWICE, even if a whole address is signed in', () => {
+    const landed = land(APP, `${APP}/settings/integrations`, 'connected');
+    expect(landed).not.toContain('apphttps');
+    expect(new URL(landed).hostname).toBe('gyan.expo.app');
+    expect(new URL(landed).pathname).toBe('/settings/integrations');
+  });
+
+  test('and it cannot be turned into a way out of gyan', () => {
+    for (const hostile of [
+      '//evil.test/steal',
+      'https://evil.test/steal',
+      'http://evil.test',
+      '/\\evil.test',
+      'settings/integrations',
+      '',
+    ]) {
+      const landed = land(APP, hostile, 'connected');
+      expect(new URL(landed).hostname).toBe('gyan.expo.app');
+    }
+  });
+
+  test('a trailing slash on the site address does not double up', () => {
+    expect(land('https://gyan.expo.app/', DEFAULT_RETURN, 'cancelled')).toBe(
+      'https://gyan.expo.app/settings/integrations?channel=cancelled',
+    );
+  });
+
+  test('an outcome with a space in it is carried safely', () => {
+    const landed = land(APP, DEFAULT_RETURN, 'not connected');
+    expect(new URL(landed).searchParams.get('channel')).toBe('not connected');
   });
 });

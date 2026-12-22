@@ -131,7 +131,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       // `returnTo` is where the browser lands afterwards. It is SIGNED INTO the state rather
       // than carried as its own parameter, so nobody can bend the end of the journey.
-      const returnTo = `${appUrl.replace(/\/+$/, '')}/settings/integrations`;
+      // A PATH, never a whole address -- the same shape the calendar signs (`ALLOWED_RETURNS` in
+      // calendar/index.ts). Two reasons, and the second one is why this is written down.
+      //
+      // 1. channels-oauth puts GYAN_APP_URL in front of whatever comes back out of the state. A
+      //    whole address here meant the site's address twice over --
+      //    `https://gyan.expo.apphttps://gyan.expo.app/settings/integrations` -- so pressing
+      //    Allow on Slack's screen landed on a browser error about a host that does not exist,
+      //    AFTER the install had already gone through. That was the live fault on 22 December.
+      // 2. A path cannot leave gyan. The address it is joined to comes from a server secret, so
+      //    even if the state could be forged, the furthest anybody could send somebody is
+      //    another page of gyan's own.
+      const returnTo = '/settings/integrations';
       const state = await signState(
         { userId, accountId: membership.account_id, returnTo },
         stateSecret,
