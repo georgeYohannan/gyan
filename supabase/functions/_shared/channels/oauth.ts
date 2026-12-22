@@ -90,6 +90,34 @@ export async function readState(
   return { userId: c.u, accountId: c.a, returnTo: c.r };
 }
 
+/**
+ * Is CHANNEL_REDIRECT_URI a real address?
+ *
+ * This exists because of a real afternoon. The secret had been set to
+ * `https://https://<project>.supabase.co/functions/v1/channels-oauth` -- the scheme typed twice,
+ * from a checklist whose template already carried one. Gyan handed that to Slack without looking
+ * at it, so the only sign anything was wrong was SLACK'S error page, in Slack's words, naming a
+ * parameter the person setting it up has no reason to have heard of.
+ *
+ * It is NOT normalised, and that is deliberate. The address Gyan sends must be character for
+ * character the one in the Slack app's settings; quietly repairing it here would send a DIFFERENT
+ * address from the one Slack was shown, and the install would fail anyway -- with the repair
+ * hiding the mistake instead of naming it. A refusal somebody can act on beats a guess.
+ */
+export function redirectUriProblem(value: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return `it is not a web address (${value})`;
+  }
+  if (parsed.protocol !== 'https:') return `it does not start with https:// (${value})`;
+  // The doubled scheme lands here: `new URL('https://https://host/x')` parses, with "https" as
+  // the host name. A host with no dot in it cannot be a Supabase project.
+  if (!parsed.hostname.includes('.')) return `the address after https:// is not a host (${value})`;
+  return null;
+}
+
 export function slackAuthorizeUrl(o: {
   clientId: string;
   redirectUri: string;

@@ -18,6 +18,7 @@ import {
   STATE_SECONDS,
   exchangeSlackCode,
   readState,
+  redirectUriProblem,
   signState,
   slackAuthorizeUrl,
   slackErrorCode,
@@ -253,5 +254,49 @@ describe('what reaches a Supabase log', () => {
 
     expect(failure.message).toBe('some_new_slack_wording');
     expect(failure.code).toBe('unknown');
+  });
+});
+
+/**
+ * THE ADDRESS SLACK IS SENT BACK TO, checked before anybody leaves gyan.
+ *
+ * On 22 December the live setting read `https://https://<project>.supabase.co/...` -- the scheme
+ * typed twice, because the checklist's template already carried one and the address pasted over
+ * it carried another. Gyan passed it through untouched, so the first and only sign of trouble
+ * was Slack's own error page, talking about a `redirect_uri` that did not match.
+ */
+describe('a redirect address that is not an address', () => {
+  const GOOD = 'https://ofnspnobzesxmyqjxzad.supabase.co/functions/v1/channels-oauth';
+
+  test('the real address is accepted', () => {
+    expect(redirectUriProblem(GOOD)).toBeNull();
+  });
+
+  test('THE DOUBLED SCHEME IS CAUGHT, and the message quotes what is actually set', () => {
+    const problem = redirectUriProblem(`https://${GOOD}`);
+    expect(problem).not.toBeNull();
+    // Naming the fault is not enough on its own: somebody has to see WHICH value is wrong,
+    // because the setting cannot be read back out of Supabase once it is set.
+    expect(problem).toContain('https://https://');
+  });
+
+  test('every other way of getting it wrong is refused too', () => {
+    for (const bad of [
+      '',
+      'not-an-address',
+      'ofnspnobzesxmyqjxzad.supabase.co/functions/v1/channels-oauth', // no scheme
+      'http://ofnspnobzesxmyqjxzad.supabase.co/functions/v1/channels-oauth', // not https
+      'https://localhost/functions/v1/channels-oauth', // a host with no dot
+      'https://https://anything',
+    ]) {
+      expect(redirectUriProblem(bad)).not.toBeNull();
+    }
+  });
+
+  test('a good address still builds the authorize URL unchanged', () => {
+    const url = new URL(slackAuthorizeUrl({ clientId: 'C1', redirectUri: GOOD, state: 's' }));
+    // Character for character. A "helpful" repair here would send Slack a DIFFERENT address
+    // from the one its own settings were given, and fail for a reason nobody could see.
+    expect(url.searchParams.get('redirect_uri')).toBe(GOOD);
   });
 });

@@ -64,6 +64,16 @@ export const CHANNEL_MESSAGES = {
     'Slack or deleted the workflow in Teams. Connect it again.',
   tooBig: 'That summary is too long to post. Open the note in gyan instead.',
   failed: 'gyan could not post to that channel just now. Try again in a minute.',
+  /**
+   * Said to the account owner, who is the only person who can reach this, and who is the person
+   * who would have to go and fix it. It names the setting and quotes what is in it, because
+   * "something is misconfigured" sends somebody hunting through six secrets.
+   */
+  badRedirect: (problem: string) =>
+    'gyan cannot start the Slack connection, because the CHANNEL_REDIRECT_URI setting on the ' +
+    `server is not right: ${problem}. It has to be exactly the same address as the Redirect URL ` +
+    'in the Slack app, and it should look like ' +
+    'https://your-project.supabase.co/functions/v1/channels-oauth — with https:// only once.',
 } as const;
 
 /**

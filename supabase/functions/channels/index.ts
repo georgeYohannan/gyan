@@ -32,7 +32,7 @@ import {
   isTeamsWebhook,
   whyNotATeamsWebhook,
 } from '../_shared/channels/index.ts';
-import { signState, slackAuthorizeUrl } from '../_shared/channels/oauth.ts';
+import { redirectUriProblem, signState, slackAuthorizeUrl } from '../_shared/channels/oauth.ts';
 import { runPost, runPreview, storeConnection, type Options } from './pipeline.ts';
 
 declare const Deno: {
@@ -120,6 +120,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       if (membership.role !== 'owner') {
         return reply({ ok: false, message: CHANNEL_MESSAGES.notOwner }, 403);
+      }
+      // Checked HERE, before anybody leaves gyan. Sent as it is, a malformed address makes Slack
+      // show its own error page about a `redirect_uri` -- a word nobody setting this up has met.
+      // The address is not a secret: it travels in the browser's address bar a moment later, and
+      // naming it is the whole point, because somebody has to go and correct it.
+      const problem = redirectUriProblem(redirectUri);
+      if (problem) {
+        return reply({ ok: false, message: CHANNEL_MESSAGES.badRedirect(problem) }, 500);
       }
       // `returnTo` is where the browser lands afterwards. It is SIGNED INTO the state rather
       // than carried as its own parameter, so nobody can bend the end of the journey.

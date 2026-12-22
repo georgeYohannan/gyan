@@ -32,12 +32,18 @@ You need a Slack workspace you can install an app into. A free personal one is f
 4. In the left menu open **OAuth & Permissions**. Under **Redirect URLs** press **Add New
    Redirect URL** and paste:
 
+   Do not type it. Run this in the gyan folder and copy what it prints:
+
    ```
-   https://<your-project>.supabase.co/functions/v1/channels-oauth
+   echo "$(grep -m1 '^EXPO_PUBLIC_SUPABASE_URL=' .env.local | cut -d= -f2-)/functions/v1/channels-oauth"
    ```
 
-   Replace `<your-project>` with your Supabase project's name — it is the same address you can
-   see in `EXPO_PUBLIC_SUPABASE_URL` in `.env.local`. Press **Save URLs**.
+   It prints one line that looks like
+   `https://abcdefgh.supabase.co/functions/v1/channels-oauth`. **Check it starts with `https://`
+   exactly once.** Press **Save URLs**.
+
+   Keep that line. Step 3 needs the same one, character for character, and the whole connection
+   turns on the two being identical.
 5. In the left menu open **Basic Information** → **App Credentials**. You need two values from
    here: **Client ID** and **Client Secret** (press Show).
 
@@ -68,8 +74,15 @@ npx supabase secrets set \
   CHANNEL_SECRET_KEY=... \
   CHANNEL_STATE_SECRET=... \
   REMINDER_TOKEN_SECRET=... \
-  CHANNEL_REDIRECT_URI=https://<your-project>.supabase.co/functions/v1/channels-oauth
+  CHANNEL_REDIRECT_URI=<the line you kept from step 1.4>
 ```
+
+**`CHANNEL_REDIRECT_URI` is the line you copied in step 1.4, whole and unchanged.** Paste it
+after the `=` and nothing else — do not type `https://` in front of it, because it already has
+one. If it ends up with two, Slack shows *"Something went wrong when authorizing gyan"* and names
+a `redirect_uri` that did not match. gyan now catches this before sending you to Slack and says
+which setting is wrong, but it cannot fix it for you: the address has to match the Slack app's
+Redirect URL exactly, so repairing it quietly would just fail somewhere you could not see.
 
 The redirect address must be **character for character** what you pasted into Slack in step 1.4.
 If the two differ, Slack refuses with `bad_redirect_uri` and the screen just says it could not
@@ -325,6 +338,7 @@ waiting without naming any of them.
 |---|---|
 | **Connect Slack does nothing, or says it could not start** | A secret from part A step 3 is missing. Run `npx supabase secrets list` and check all six are there. |
 | **Slack sends you back and gyan says the sign-in did not look right** | `CHANNEL_STATE_SECRET` was changed between starting and finishing, or `channels-oauth` was deployed **without** `--no-verify-jwt`. |
+| **Slack says "Something went wrong when authorizing gyan" and names a `redirect_uri`** | `CHANNEL_REDIRECT_URI` is wrong. Read the **Passed URI** in Slack's own error box — that is exactly what gyan sent. If it begins `https://https://`, the scheme is in there twice: set the secret again to the line from step 1.4, whole and unchanged. |
 | **Slack sends you back and gyan says it could not finish** | The redirect address in the Slack app and `CHANNEL_REDIRECT_URI` are not identical. Supabase dashboard → Edge Functions → `channels-oauth` → Logs will show the real reason, one of `bad_redirect_uri`, `invalid_client_id` or `bad_client_secret`. |
 | **"That channel is not connected"** on a note | The connection is on the **account**, not on you. If a teammate connected it and you are looking at a different account, that is why. |
 | **The post goes, but nothing appears in Slack** | The webhook was deleted at the Slack end. Disconnect and connect again. gyan should say *"That channel no longer accepts posts from gyan"* rather than "try again" — tell me if it says the wrong one. |

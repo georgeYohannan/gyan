@@ -265,7 +265,16 @@ describe('an address has to belong to the service it claims', () => {
   });
 
   test('every refusal is a plain sentence, never a vendor code', () => {
-    for (const message of Object.values(CHANNEL_MESSAGES)) {
+    // Some refusals are written as functions, because they quote the thing that is wrong back
+    // at the reader. They are held to the SAME rule as the fixed ones rather than skipped --
+    // a sentence somebody reads is a sentence somebody reads, however it was built.
+    const sentences = Object.values(CHANNEL_MESSAGES).map((m) =>
+      typeof m === 'function' ? m('it does not start with https:// (http://example.test)') : m,
+    );
+    expect(sentences).toHaveLength(Object.keys(CHANNEL_MESSAGES).length);
+
+    for (const message of sentences) {
+      expect(typeof message).toBe('string');
       // "gyan" is the brand and is lower case on purpose, everywhere in the app.
       expect(message).toMatch(/^([A-Z]|gyan |Only |That )/);
       expect(message).not.toMatch(/invalid_payload|channel_not_found|[0-9]{3} error/);
