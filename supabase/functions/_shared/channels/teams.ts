@@ -28,13 +28,38 @@
 import { HELD_BACK_LINE, fit, itemNote, type ChannelPost } from './provider.ts';
 
 /**
- * Where a Workflows webhook lives. Azure Logic Apps, which is what a Teams workflow runs on,
- * issues trigger URLs on `*.logic.azure.com`.
+ * Where a Workflows webhook lives. There are TWO answers, and shipping only the first one was a
+ * real fault: on 22 December the founder pasted a working address from their own tenant and Gyan
+ * refused it.
  *
- * THE LEADING DOT IS LOAD-BEARING. Without it this matches `evillogic.azure.com`. With it, the
- * only things that match are real subdomains of `logic.azure.com`.
+ * `.logic.azure.com` is where Azure Logic Apps issued these, and every article about Teams
+ * workflows still shows one. Microsoft moved them. Their troubleshooting page says: "Starting on
+ * November 30, 2025, Power Automate flows with HTTP triggers or Teams Webhook triggers that have
+ * `logic.azure.com` in the URL move to a new URL", and "Starting on November 30, 2025, the old
+ * URLs stop working and flows don't trigger." So Gyan shipped a check that accepted ONLY
+ * addresses Microsoft had switched off a year earlier.
+ *
+ * `.environment.api.powerplatform.com` is where they live now, as in
+ * `default<tenant>.<unit>.environment.api.powerplatform.com`. MICROSOFT DOES NOT DOCUMENT THIS
+ * HOST. Their page says only that the new address is "displayed in the trigger card of your
+ * flow's designer" and never writes one out. It is here on the evidence of a real address from a
+ * real tenant, backed by community reports, and that is worth knowing if it ever needs changing
+ * again -- there is no page to check it against.
+ *
+ * BOTH ARE ACCEPTED, and the old one is not refused as dead, because the same Microsoft page
+ * says "If your environment is Self Host MultiTenant (MTA), you're not affected." Those tenants
+ * keep a working `logic.azure.com` address, and refusing it would break them to tidy up.
+ *
+ * THE LEADING DOT IS LOAD-BEARING on both. Without it, `.logic.azure.com` matches
+ * `evillogic.azure.com`. With it, only real subdomains match -- and a host merely CONTAINING one
+ * of these, like `environment.api.powerplatform.com.attacker.test`, fails, because the test is
+ * how the host ENDS.
+ *
+ * Only the host is checked, never the path. Microsoft changed the path again on 2 June 2026
+ * ("/direct/cu/20/workflows/... instead of /direct/workflows/..."), so a path rule would be one
+ * more thing to be broken by a change Gyan does not control.
  */
-const TEAMS_HOST_SUFFIX = '.logic.azure.com';
+const TEAMS_HOST_SUFFIXES = ['.logic.azure.com', '.environment.api.powerplatform.com'] as const;
 
 /**
  * Is this a Teams Workflows address?
@@ -49,7 +74,9 @@ export function isTeamsWebhook(url: string): boolean {
     const asked = new URL(url);
     if (asked.protocol !== 'https:') return false;
     const host = asked.hostname.toLowerCase();
-    return host.endsWith(TEAMS_HOST_SUFFIX) && host.length > TEAMS_HOST_SUFFIX.length;
+    return TEAMS_HOST_SUFFIXES.some(
+      (suffix) => host.endsWith(suffix) && host.length > suffix.length,
+    );
   } catch {
     return false;
   }
@@ -66,7 +93,11 @@ export function whyNotATeamsWebhook(url: string): string {
   if (!url.trim().toLowerCase().startsWith('https://')) {
     return 'That address does not start with https://. Copy the whole thing from Teams.';
   }
-  return `gyan expected an address on logic.azure.com and got one on ${host}. Copy the address from the workflow you made in Teams, not from anywhere else.`;
+  return (
+    `gyan expected an address on powerplatform.com or logic.azure.com and got one on ${host}. ` +
+    'Open the workflow in Teams, go to the step called "When a Teams webhook request is ' +
+    'received", and copy the whole address shown there.'
+  );
 }
 
 type Element = Record<string, unknown>;

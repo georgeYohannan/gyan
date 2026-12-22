@@ -54,7 +54,8 @@ export const CHANNEL_MESSAGES = {
   autoPostOff: 'Automatic posting is switched off for this channel.',
   badAddress:
     'That does not look like a Microsoft Teams webhook address. It should start with https:// and ' +
-    'be on logic.azure.com. Copy it again from the workflow you made in Teams.',
+    'be on powerplatform.com, or on logic.azure.com if your workflow is an older one. Copy it ' +
+    'again from the workflow you made in Teams.',
   badSlackAddress: 'That webhook address is not one of Slack’s.',
   refused:
     'The channel refused the message. It may have been deleted, or the connection may have been ' +

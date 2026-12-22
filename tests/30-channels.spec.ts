@@ -162,14 +162,37 @@ test('a Teams address that is not a Teams address says what arrived and what was
   await expect(problem).toBeVisible();
   // Both halves: without "and what arrived", somebody who pasted the wrong thing cannot tell
   // WHICH wrong thing they pasted.
-  await expect(problem).toContainText('logic.azure.com');
+  await expect(problem).toContainText('powerplatform.com');
   await expect(problem).toContainText('example.com');
 
   // And the box still holds what they pasted, so they can look at it.
   await expect(byId(page, 'channel-teams-address')).toHaveValue('https://example.com/some/webhook');
 });
 
+/**
+ * THE ADDRESS A REAL TENANT HANDS OUT TODAY, pasted the way a person pastes it.
+ *
+ * This is here because the first version of the Teams check accepted only `logic.azure.com`,
+ * which Microsoft switched off on 30 November 2025 -- so the whole Teams half shipped unable to
+ * accept any address anybody could actually get. The scripts passed, because the fake was
+ * narrow in exactly the same way the real check was.
+ */
 test('a real Teams address saves, and the page then says where it posts', async ({ page }) => {
+  await installFakes(page, { channels: CHANNELS_NONE });
+  await signIn(page);
+  await openSettingsPage(page, 'integrations');
+
+  await byId(page, 'channel-teams-address').fill(
+    'https://default16cdf98711824839b0898a5e392a1f.d5.environment.api.powerplatform.com' +
+      '/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=xyz',
+  );
+  await byId(page, 'channel-teams-label').fill('Sales channel');
+  await byId(page, 'channel-teams-save').click();
+
+  await expect(byId(page, 'channel-teams-where')).toContainText('Sales channel');
+});
+
+test('an older Logic Apps address still saves, for a tenant Microsoft never moved', async ({ page }) => {
   await installFakes(page, { channels: CHANNELS_NONE });
   await signIn(page);
   await openSettingsPage(page, 'integrations');
@@ -177,10 +200,10 @@ test('a real Teams address saves, and the page then says where it posts', async 
   await byId(page, 'channel-teams-address').fill(
     'https://prod-12.westus.logic.azure.com/workflows/abc/triggers/manual/paths/invoke?sig=xyz',
   );
-  await byId(page, 'channel-teams-label').fill('Sales channel');
+  await byId(page, 'channel-teams-label').fill('Older channel');
   await byId(page, 'channel-teams-save').click();
 
-  await expect(byId(page, 'channel-teams-where')).toContainText('Sales channel');
+  await expect(byId(page, 'channel-teams-where')).toContainText('Older channel');
 });
 
 test('automatic posting is off, can be turned on, and says what it does', async ({ page }) => {

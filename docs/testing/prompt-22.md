@@ -133,6 +133,12 @@ Only if you want to test Teams as well as Slack. You need a Microsoft 365 accoun
 the "Incoming Webhook" every tutorial describes — between 18 and 22 May 2026. If you find an
 older set of instructions, they will not work.
 
+**The address will be a long one on `powerplatform.com`**, looking roughly like
+`https://default<a-long-string>.d5.environment.api.powerplatform.com/powerautomate/...`. Older
+tutorials show one on `logic.azure.com` instead; Microsoft moved these on 30 November 2025, and
+gyan accepts either, because some tenants were never moved. Copy the whole thing, including
+everything after the `?`.
+
 ### 7. Turn your own reminders on
 
 In gyan: **Settings → Reminders**, and turn on **Remind me about to-dos due soon**. They start
@@ -201,8 +207,8 @@ note.
     — and press **Save**.
 
     **What you should see:** a refusal naming both what was expected and what arrived: *"gyan
-    expected an address on logic.azure.com and got one on example.com."* The box keeps what you
-    pasted, so you can look at it.
+    expected an address on powerplatform.com or logic.azure.com and got one on example.com."*
+    The box keeps what you pasted, so you can look at it.
 
 12. Now paste the real address from part A step 6, give it a name like **Sales channel**, and
     press **Save**.
@@ -342,7 +348,7 @@ waiting without naming any of them.
 | **Slack sends you back and gyan says it could not finish** | The redirect address in the Slack app and `CHANNEL_REDIRECT_URI` are not identical. Supabase dashboard → Edge Functions → `channels-oauth` → Logs will show the real reason, one of `bad_redirect_uri`, `invalid_client_id` or `bad_client_secret`. |
 | **"That channel is not connected"** on a note | The connection is on the **account**, not on you. If a teammate connected it and you are looking at a different account, that is why. |
 | **The post goes, but nothing appears in Slack** | The webhook was deleted at the Slack end. Disconnect and connect again. gyan should say *"That channel no longer accepts posts from gyan"* rather than "try again" — tell me if it says the wrong one. |
-| **A Teams address is refused that you are sure is right** | gyan only accepts addresses on `logic.azure.com`. If Microsoft has started issuing them somewhere else, that is a real change and I need to know — the refusal names the host it got, so send me that line. |
+| **A Teams address is refused that you are sure is right** | gyan accepts addresses on `powerplatform.com` and on `logic.azure.com`, and nothing else. Microsoft does not document where these live, so if they move again there is no page to check against — the refusal names the host it got, so send me that line and I will widen it. |
 | **No card on Home** | Correct when nothing is open. An empty card saying "0 things to do" would take the space the notes go in. |
 | **`considered: 0` from the reminder sweep** | Your chosen hour is not the hour it is now in your zone. The sweep is meant to be run every hour. |
 | **The reminder email never arrives** | Check Supabase → Edge Functions → `reminders` → Logs. The mailbox caps at 1,000 a day, which you will not hit testing. |

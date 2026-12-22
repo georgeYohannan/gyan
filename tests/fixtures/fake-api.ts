@@ -1560,22 +1560,27 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       if (asked.action === 'teams-save') {
         const address = asked.address ?? '';
         // THE SAME CHECK THE SERVER MAKES, because the message somebody sees when they paste the
-        // wrong thing is the point of the test. Narrow on purpose: a host ending in
-        // `.logic.azure.com` and nothing else.
+        // wrong thing is the point of the test. Two hosts, narrow on purpose: Microsoft moved
+        // these off `.logic.azure.com` on 30 November 2025, and some tenants were never moved,
+        // so both are live. Keeping this fake in step with the real check matters -- when it
+        // listed only the old host, these scripts passed while a real paste was refused.
         let host = '';
         try {
           host = new URL(address).hostname.toLowerCase();
         } catch {
           host = '';
         }
-        const good = address.startsWith('https://') && host.endsWith('.logic.azure.com') && host.length > '.logic.azure.com'.length;
+        const suffixes = ['.logic.azure.com', '.environment.api.powerplatform.com'];
+        const good =
+          address.startsWith('https://') &&
+          suffixes.some((suffix) => host.endsWith(suffix) && host.length > suffix.length);
         if (!good) {
           return route.fulfill({
             status: 400,
             contentType: 'application/json',
             body: JSON.stringify({
               message: host
-                ? `gyan expected an address on logic.azure.com and got one on ${host}. Copy the address from the workflow you made in Teams, not from anywhere else.`
+                ? `gyan expected an address on powerplatform.com or logic.azure.com and got one on ${host}. Open the workflow in Teams, go to the step called "When a Teams webhook request is received", and copy the whole address shown there.`
                 : 'That is not a web address at all. Copy the whole thing, starting with https://.',
             }),
           });

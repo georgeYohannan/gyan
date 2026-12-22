@@ -230,15 +230,53 @@ describe('an address has to belong to the service it claims', () => {
     expect(isSlackWebhook(url)).toBe(false);
   });
 
-  test('a Teams Workflows address is accepted', () => {
+  /**
+   * THE ADDRESS MICROSOFT ACTUALLY ISSUES TODAY.
+   *
+   * Shipped, this check accepted only `logic.azure.com` -- which Microsoft's own troubleshooting
+   * page says stopped working on 30 November 2025, a year before this was written. So on
+   * 22 December a real address from a real tenant was refused, and the Teams half of this
+   * feature could not have worked for anybody.
+   *
+   * The shape below is a real one, with the tenant id changed. Microsoft documents this host
+   * NOWHERE -- their page says only that the address is "displayed in the trigger card" -- so
+   * this test is the record of what one actually looks like.
+   */
+  test('the Power Platform address Microsoft issues now is accepted', () => {
+    expect(
+      isTeamsWebhook(
+        'https://default16cdf98711824839b0898a5e392a1f.d5.environment.api.powerplatform.com' +
+          '/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x',
+      ),
+    ).toBe(true);
+  });
+
+  test('the older Logic Apps address is STILL accepted, because some tenants kept it', () => {
+    // "If your environment is Self Host MultiTenant (MTA), you're not affected" -- so these are
+    // live for somebody, and refusing them would break a working customer to tidy up.
     expect(isTeamsWebhook('https://prod-12.westus.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke?sig=x')).toBe(true);
+  });
+
+  test('the June 2026 path change does not matter, because only the host is checked', () => {
+    // Microsoft: "/direct/cu/20/workflows/... instead of /direct/workflows/...". A path rule
+    // would have been one more thing broken by a change gyan does not control.
+    expect(
+      isTeamsWebhook(
+        'https://x.d5.environment.api.powerplatform.com/powerautomate/automations/direct/cu/20/workflows/a/triggers/manual/paths/invoke',
+      ),
+    ).toBe(true);
   });
 
   test.each([
     ['a lookalike host', 'https://evillogic.azure.com/workflows/abc'],
     ['the bare suffix', 'https://logic.azure.com/workflows/abc'],
+    ['the bare new suffix', 'https://environment.api.powerplatform.com/workflows/abc'],
+    ['a lookalike of the new host', 'https://notenvironment.api.powerplatform.com/workflows/abc'],
+    // The one that matters most: a host that CONTAINS Microsoft's and belongs to somebody else.
+    ['somebody else wearing the name', 'https://environment.api.powerplatform.com.attacker.test/x'],
     ['a Slack address', 'https://hooks.slack.com/services/T0/B0/abc'],
     ['plain http', 'http://prod-12.westus.logic.azure.com/workflows/abc'],
+    ['plain http on the new host', 'http://x.environment.api.powerplatform.com/workflows/abc'],
   ])('%s is refused for Teams', (_why, url) => {
     expect(isTeamsWebhook(url)).toBe(false);
   });
@@ -247,7 +285,7 @@ describe('an address has to belong to the service it claims', () => {
     // Without the "and what arrived" half, somebody who pasted the wrong thing has no way to
     // tell which wrong thing they pasted.
     expect(whyNotATeamsWebhook('https://example.com/x')).toContain('example.com');
-    expect(whyNotATeamsWebhook('https://example.com/x')).toContain('logic.azure.com');
+    expect(whyNotATeamsWebhook('https://example.com/x')).toContain('powerplatform.com');
     expect(whyNotATeamsWebhook('not a url')).toContain('https://');
   });
 

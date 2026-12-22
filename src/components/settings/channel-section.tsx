@@ -243,7 +243,7 @@ function TeamsPanel({
 
           <TextField
             label="Paste the address from Teams"
-            placeholder="https://prod-00.westus.logic.azure.com/..."
+            placeholder="https://....environment.api.powerplatform.com/..."
             value={address}
             onChangeText={setAddress}
             autoCapitalize="none"

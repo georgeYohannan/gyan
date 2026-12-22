@@ -359,7 +359,38 @@ resulting address is "specific to a single user and a single channel". So:
 
 ## 10. Microsoft Power Automate (Teams Workflows) — the same post, into Teams
 
-**Checked on 2026-12-21**, by reading Microsoft's own pages. Built in prompt 22.
+**Checked on 2026-12-21, and corrected on 2026-12-22**, by reading Microsoft's own pages. Built
+in prompt 22.
+
+### Where the address lives, and the thing that was missed
+
+**Verified on 2026-12-22.** Microsoft's troubleshooting page says: *"Starting on November 30,
+2025, Power Automate flows with HTTP triggers or Teams Webhook triggers that have
+`logic.azure.com` in the URL move to a new URL"*, and *"Starting on November 30, 2025, the old
+URLs stop working and flows don't trigger."*
+
+**gyan shipped on 21 December accepting only `logic.azure.com`** — a host Microsoft had switched
+off thirteen months earlier. The first real address anybody pasted was refused. The retirement of
+Office 365 Connectors was checked carefully; **where the replacement's address lives was not**,
+because the Workflows page that was read describes making the connection and not the shape of
+what it hands back.
+
+**Could not find.** Microsoft does **not** document the new host anywhere I can find. Their page
+says only that the new address is *"displayed in the trigger card of your flow's designer"* and
+never writes one out. The host gyan now accepts,
+`<tenant>.<unit>.environment.api.powerplatform.com`, rests on **a real address from a real
+tenant**, corroborated by community reports — not on a Microsoft page. If it ever needs changing
+again there is no page to check it against, so the refusal message names the host it was given,
+and that message is how we would find out.
+
+**Both hosts are accepted**, and the old one is deliberately not refused as dead: the same
+Microsoft page says *"If your environment is Self Host MultiTenant (MTA), you're not affected"*,
+so a `logic.azure.com` address is still live for some tenants.
+
+**One more change already announced.** The same page says that from **2 June 2026** the callback
+URL carries a scale unit identifier (`/direct/cu/20/workflows/...` instead of
+`/direct/workflows/...`), and that *"the old URL will continue to work."* gyan checks **only the
+host and never the path**, so this costs nothing — which is the reason not to add a path rule.
 
 **Read this first, because the obvious answer no longer exists.** Every tutorial about posting
 to Teams describes an "Incoming Webhook" connector. Microsoft **retired those**: their developer
