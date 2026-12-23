@@ -102,7 +102,11 @@ test('picking your language saves it, and it is still there after a refresh', as
   // The menu says the new language at once, and the choice is sent to the profiles table.
   await openMore(page);
   await expect(page.getByRole('button', { name: 'Your language: Spanish' })).toBeVisible();
-  await page.getByTestId('note-more-backdrop').click();
+  // THE CORNER OF THE BACKDROP, NOT ITS MIDDLE. The backdrop covers the whole window, so its
+  // centre point -- where a plain click lands -- is underneath the sheet at phone width, where
+  // the sheet is anchored to the bottom and fills most of the screen. The top-left corner is
+  // bare at every width, and tapping bare dark space is what a person actually does.
+  await page.getByTestId('note-more-backdrop').click({ position: { x: 8, y: 8 } });
   const saved = recorder.updates.filter((u) => u.table === 'profiles');
   expect(saved).toHaveLength(1);
   expect(saved[0].body).toEqual({ preferred_language: 'es' });

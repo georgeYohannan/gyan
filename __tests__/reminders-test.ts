@@ -54,6 +54,12 @@ function fake(
     emailSummaries?: boolean;
     failFor?: string;
     dueError?: string;
+    /** The mailbox has nothing left today, from the Nth call onwards (1 = straight away). */
+    mailboxFullFrom?: number;
+    /** This person's hourly reminder allowance is used up. */
+    rateLimited?: string;
+    /** The counter itself cannot be reached -- a database hiccup, not a refusal. */
+    limitUnreachable?: boolean;
   } = {},
 ) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
@@ -67,6 +73,18 @@ function fake(
           return Promise.resolve({ data: null, error: { message: options.dueError } });
         }
         return Promise.resolve({ data: options.people ?? [candidate()], error: null });
+      }
+      if (name === 'check_mailbox_day_limit' && options.mailboxFullFrom !== undefined) {
+        const soFar = calls.filter((c) => c.name === 'check_mailbox_day_limit').length;
+        if (soFar >= options.mailboxFullFrom) {
+          return Promise.resolve({ data: null, error: { message: 'mailbox_full' } });
+        }
+      }
+      if (name === 'check_rate_limit' && options.rateLimited === args.p_user_id) {
+        return Promise.resolve({ data: null, error: { message: 'rate_limited' } });
+      }
+      if (name === 'check_rate_limit' && options.limitUnreachable) {
+        return Promise.resolve({ data: null, error: { message: 'could not connect' } });
       }
       return Promise.resolve({ data: null, error: null });
     },
@@ -344,5 +362,155 @@ describe('a sweep that fails says where it failed', () => {
     const outcome = await runReminders(opts, 'due_soon', false);
     expect(outcome).not.toHaveProperty('stage');
     expect(outcome.considered).toBe(1);
+  });
+});
+
+/**
+ * THE FOURTH PROMISE, added 2026-12-22 by the second security audit, and it is now the one that
+ * matters most: THE SWEEP MUST NOT SEND THE SAME REMINDER TWICE.
+ *
+ * The de-duplication itself lives in SQL, inside `reminders_due`, and is proved against a real
+ * Postgres by scripts/db-check/02-behaviour-checks.sql -- that is the right place for it, because
+ * whatever decides WHO gets an email has to be the same thing that decides who has already had
+ * one. What is checked here is the half this file owns: that the sweep tells the log WHICH
+ * reminder it sent, because without that word the SQL cannot tell a Monday digest from that
+ * Monday's due-soon email and each would block the other.
+ */
+describe('the sweep says which reminder it sent', () => {
+  test('a due-soon send is written down as due_soon', async () => {
+    const f = fake();
+    await runReminders(f.opts, 'due_soon', true);
+    const logged = f.calls.filter((c) => c.name === 'log_reminder_email');
+    expect(logged).toHaveLength(1);
+    expect(logged[0].args.p_kind).toBe('due_soon');
+    expect(logged[0].args.p_result).toBe('sent');
+  });
+
+  test('a weekly send is written down as weekly, so the two cannot block each other', async () => {
+    const f = fake();
+    await runReminders(f.opts, 'weekly', true);
+    expect(f.calls.filter((c) => c.name === 'log_reminder_email')[0].args.p_kind).toBe('weekly');
+  });
+
+  test('a send that did not work is written down with its kind too', async () => {
+    const f = fake({ failFor: 'sam@example.com' });
+    await runReminders(f.opts, 'due_soon', true);
+    const logged = f.calls.filter((c) => c.name === 'log_reminder_email');
+    expect(logged[0].args.p_result).toBe('failed');
+    // Without the kind here, a failed send would be invisible to the de-duplication -- which is
+    // the right answer (it should be retried) only if the word is there to look for.
+    expect(logged[0].args.p_kind).toBe('due_soon');
+  });
+});
+
+/**
+ * THE MAILBOX'S OWN CEILING. Hostinger allows this mailbox 1,000 emails a day, shared by recaps,
+ * invites, follow-ups and reminders, and until this round nothing counted towards it: the number
+ * sat in a comment in _shared/sender.ts saying out loud that it enforced nothing.
+ *
+ * Going past it costs no money. It costs deliverability, which is worse: a throttled mailbox
+ * stops delivering the emails Gyan cannot afford to lose -- a password reset, an invite -- and
+ * says nothing to anybody.
+ */
+describe('the sweep stops when the mailbox is full', () => {
+  test('it asks before every single send, not once per run', async () => {
+    const f = fake({ people: [candidate(), candidate({ user_id: MATE, email: 'dev@example.com' })] });
+    await runReminders(f.opts, 'due_soon', true);
+    expect(f.calls.filter((c) => c.name === 'check_mailbox_day_limit')).toHaveLength(2);
+    expect(f.sent).toHaveLength(2);
+  });
+
+  test('a full mailbox stops the run and says so', async () => {
+    const f = fake({
+      people: [candidate(), candidate({ user_id: MATE, email: 'dev@example.com' })],
+      mailboxFullFrom: 1,
+    });
+    const out = await runReminders(f.opts, 'due_soon', true);
+    expect(f.sent).toHaveLength(0);
+    expect(out.mailboxFull).toBe(true);
+    // NOBODY IS WRITTEN DOWN AS FAILED. A person skipped because the mailbox is full is still
+    // due their reminder, and the next sweep picks them up. A person recorded as 'failed' reads
+    // like a bad address for ever.
+    expect(f.calls.filter((c) => c.name === 'log_reminder_email')).toHaveLength(0);
+    expect(out.failed).toBe(0);
+  });
+
+  test('it stops rather than carrying on, so the rest are not burned through', async () => {
+    const f = fake({
+      people: [candidate(), candidate({ user_id: MATE, email: 'dev@example.com' })],
+      mailboxFullFrom: 2,
+    });
+    const out = await runReminders(f.opts, 'due_soon', true);
+    expect(out.sent).toBe(1);
+    expect(out.mailboxFull).toBe(true);
+    expect(f.sent.map((m) => m.to)).toEqual(['sam@example.com']);
+  });
+
+  test('a dry run asks the mailbox for nothing at all', async () => {
+    const f = fake();
+    const out = await runReminders(f.opts, 'due_soon', false);
+    expect(out.dryRun).toBe(true);
+    expect(f.calls.filter((c) => c.name === 'check_mailbox_day_limit')).toHaveLength(0);
+    expect(f.sent).toHaveLength(0);
+  });
+});
+
+/**
+ * THE LIMIT ROW NOBODY WAS READING. `security_settings` has carried a `reminder_send` row -- 20
+ * a person an hour, 200 an account -- since the day reminders were built, and this function had
+ * never once looked at it. It is a backstop behind the de-duplication rather than the main
+ * defence, which is why hitting it skips that person instead of throwing: a whole sweep must not
+ * stop because one person's counter is high.
+ */
+describe('the hourly allowance is read at last', () => {
+  test('it is counted for every person', async () => {
+    const f = fake();
+    await runReminders(f.opts, 'due_soon', true);
+    const limits = f.calls.filter((c) => c.name === 'check_rate_limit');
+    expect(limits).toHaveLength(1);
+    expect(limits[0].args.p_kind).toBe('reminder_send');
+    expect(limits[0].args.p_user_id).toBe(PERSON);
+  });
+
+  test('somebody over their allowance is skipped, and everybody else still gets theirs', async () => {
+    const f = fake({
+      people: [candidate(), candidate({ user_id: MATE, email: 'dev@example.com' })],
+      rateLimited: PERSON,
+    });
+    const out = await runReminders(f.opts, 'due_soon', true);
+    expect(out.skipped).toBe(1);
+    expect(out.sent).toBe(1);
+    expect(f.sent.map((m) => m.to)).toEqual(['dev@example.com']);
+    // Skipped is not failed: nothing is written down against them, so the next sweep tries again.
+    expect(f.calls.filter((c) => c.name === 'log_reminder_email')).toHaveLength(1);
+  });
+});
+
+/**
+ * AND WHICH WAY IT FAILS WHEN THE COUNTER ITSELF IS UNREACHABLE.
+ *
+ * This is a deliberate choice rather than an accident, and the first version of the code got it
+ * the other way round: it treated every error from the counter as a refusal, so a database
+ * hiccup silently dropped somebody's reminder and said nothing.
+ *
+ * It fails OPEN, like every other limit in Gyan (`underRateLimit` argues the case: availability
+ * beats an exact count). What makes that safe here is what is behind it -- the de-duplication in
+ * SQL, which is the real defence, and the mailbox's own daily ceiling, which deliberately fails
+ * CLOSED because there is nothing behind that one.
+ */
+describe('when the allowance cannot be checked at all', () => {
+  test('the reminder still goes, rather than being silently dropped', async () => {
+    const f = fake({ limitUnreachable: true });
+    const out = await runReminders(f.opts, 'due_soon', true);
+    expect(out.sent).toBe(1);
+    expect(out.skipped).toBe(0);
+    expect(f.sent).toHaveLength(1);
+  });
+
+  test('but a real refusal still skips that person', async () => {
+    const f = fake({ rateLimited: PERSON });
+    const out = await runReminders(f.opts, 'due_soon', true);
+    expect(out.skipped).toBe(1);
+    expect(out.sent).toBe(0);
   });
 });

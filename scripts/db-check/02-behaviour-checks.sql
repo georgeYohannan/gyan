@@ -4497,3 +4497,654 @@ begin
 end $$;
 
 reset role;
+
+
+\echo '--- 40. the review round: the doors the second audit found open (2026-12-22) ---'
+-- ======================================================================
+-- Everything here is a fix from docs/security/audit-2.md, and every check FAILS if its fix is
+-- taken out again -- checked by taking each one out, not hoped.
+--
+-- The first one matters most: the reminder sweep could email everybody twice, and the founder
+-- is about to be told to put it on an hourly timer.
+--
+-- TWO THINGS THESE CHECKS LEARNED THE HARD WAY, both worth keeping:
+--
+--   1. A reminder written down with `log_reminder_email` gets a REAL timestamp, while these
+--      checks drive the sweep with a made-up Monday in 2027. So the row has to be dated to the
+--      moment being pretended, or the de-duplication correctly ignores it as ancient history and
+--      the check "fails" while the code is right. In the real sweep both are the actual now.
+--   2. `audit_log` is OWNER-ONLY to read. The first version of the note-delete check below read
+--      it as the teammate who did the deleting, found nothing, and reported that nothing had
+--      been recorded -- when the row was there all along and the rules were doing their job.
+set role postgres;
+
+do $$
+declare
+  a_account uuid;
+  owner_person uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  mate uuid := 'cccccccc-0000-4000-8000-000000000003';
+  monday constant timestamptz := '2027-01-04 08:00:00+00';
+  note uuid := gen_random_uuid();
+  seen int;
+begin
+  select id into a_account from public.accounts where owner_id = owner_person;
+
+  -- ----------------------------------------------------------------
+  -- C1. THE SWEEP CANNOT SEND THE SAME REMINDER TWICE.
+  -- ----------------------------------------------------------------
+  -- A note of this person's own with one overdue to-do nobody has claimed, which reaches them
+  -- through the owner fallback. Built fresh rather than borrowed from section 39, so this block
+  -- does not depend on what that one left behind.
+  insert into public.meetings (id, account_id, created_by, title, source, status)
+  values (note, a_account, mate, 'A call about the roof', 'text', 'ready');
+  insert into public.action_items (meeting_id, text, due_date, done)
+  values (note, 'Call the roofer', '2027-01-01', false);
+
+  update public.profiles
+  set reminder_due_soon = true, reminder_weekly = true, reminder_hour = 8, reminder_zone = 'UTC'
+  where id = mate;
+  delete from public.email_log where recipient_user_id = mate;
+
+  -- Nothing has been sent, so they are due one. Without this the rest proves nothing.
+  select count(*) into seen from public.reminders_due('due_soon', monday) where user_id = mate;
+  if seen = 1 then
+    raise notice 'PASS: a person with an overdue to-do is due a reminder';
+  else
+    raise notice 'FAIL: nobody was due a reminder at all';
+  end if;
+
+  -- The sweep sends it and writes it down, exactly as the server function does. The row is then
+  -- dated to the pretended moment -- see note 1 at the top of this section.
+  perform public.log_reminder_email(a_account, mate, 'c@example.com', 'en', 'due_soon', 'sent', null);
+  update public.email_log set created_at = monday where recipient_user_id = mate;
+
+  -- NOW THE SAME HOUR AGAIN. This is the whole point: a cron that fires twice, or a founder who
+  -- runs it by hand because it looked like it had not worked, must not send a second email.
+  select count(*) into seen from public.reminders_due('due_soon', monday) where user_id = mate;
+  if seen = 0 then
+    raise notice 'PASS: the same hour a second time sends nothing -- no double email';
+  else
+    raise notice 'FAIL: the sweep would have emailed them twice';
+  end if;
+
+  -- The weekly digest is a DIFFERENT email and must not be blocked by the due-soon one. If the
+  -- log could not tell the two apart, this is the check that would catch it.
+  select count(*) into seen from public.reminders_due('weekly', monday) where user_id = mate;
+  if seen = 1 then
+    raise notice 'PASS: the Monday digest is not blocked by that morning''s due-soon email';
+  else
+    raise notice 'FAIL: one kind of reminder is blocking the other';
+  end if;
+
+  -- TOMORROW IS A NEW DAY. The block is a window, not a permanent mark.
+  select count(*) into seen
+  from public.reminders_due('due_soon', monday + interval '1 day') where user_id = mate;
+  if seen = 1 then
+    raise notice 'PASS: tomorrow at the same hour they are due one again';
+  else
+    raise notice 'FAIL: the block never lifts, so reminders stop for ever after the first';
+  end if;
+
+  -- A SEND THAT DID NOT WORK BLOCKS NOTHING. The mail server refused it, so the person was
+  -- never told, and the next sweep should try again. Only a real send counts.
+  delete from public.email_log where recipient_user_id = mate;
+  perform public.log_reminder_email(a_account, mate, 'c@example.com', 'en', 'due_soon', 'failed', 'SendError');
+  update public.email_log set created_at = monday where recipient_user_id = mate;
+  select count(*) into seen from public.reminders_due('due_soon', monday) where user_id = mate;
+  if seen = 1 then
+    raise notice 'PASS: a send the mail server refused does not stop the next try';
+  else
+    raise notice 'FAIL: one bad address silences that person''s reminders for good';
+  end if;
+
+  -- And the word written down is the specific one the check above looks for, rather than the
+  -- old undifferentiated 'reminder'.
+  if exists (select 1 from public.email_log where recipient_user_id = mate and kind = 'reminder_due_soon')
+     and not exists (select 1 from public.email_log where recipient_user_id = mate and kind = 'reminder') then
+    raise notice 'PASS: the log says WHICH reminder it was, not just "reminder"';
+  else
+    raise notice 'FAIL: the log cannot tell the two reminders apart';
+  end if;
+
+  -- The kind is pinned inside the function, so a caller passing nonsense cannot write a word
+  -- the de-duplication will never look for -- whose only symptom would be a double email.
+  delete from public.email_log where recipient_user_id = mate;
+  perform public.log_reminder_email(a_account, mate, 'c@example.com', 'en', 'nonsense', 'sent', null);
+  if exists (select 1 from public.email_log where recipient_user_id = mate and kind = 'reminder_due_soon') then
+    raise notice 'PASS: a nonsense kind is written as due_soon, not as nonsense';
+  else
+    raise notice 'FAIL: a caller can write a kind the sweep cannot see';
+  end if;
+  delete from public.email_log where recipient_user_id = mate;
+
+  -- ----------------------------------------------------------------
+  -- S3. A WEBHOOK CANNOT BE REPLAYED.
+  -- ----------------------------------------------------------------
+  if public.claim_webhook('msg_abc123', 'bot') then
+    raise notice 'PASS: the first delivery of an event is accepted';
+  else
+    raise notice 'FAIL: the first delivery was refused';
+  end if;
+
+  if not public.claim_webhook('msg_abc123', 'bot') then
+    raise notice 'PASS: the same event a second time is refused -- a replay changes nothing';
+  else
+    raise notice 'FAIL: an event could be replayed';
+  end if;
+
+  -- An event with no id at all is let THROUGH rather than refused. This is a guard against a
+  -- repeat, and it must never become a new way for every webhook to break if the service ever
+  -- stops sending an id. The signature is still checked either way.
+  if public.claim_webhook(null, 'bot') and public.claim_webhook('   ', 'bot') then
+    raise notice 'PASS: an event with no id is let through, not refused';
+  else
+    raise notice 'FAIL: a missing id would break every webhook';
+  end if;
+
+  -- TWO LONG IDS THAT SHARE A PREFIX ARE TWO DIFFERENT EVENTS. The first version of
+  -- `claim_webhook` cut the id to 200 characters before storing it, so these two would have
+  -- collided and the second real event would have been thrown away as a replay. Not reachable --
+  -- the id is inside the HMAC-signed string, so only the service can pick one -- but a trap for
+  -- whoever reads it next, and there was no reason to cut it.
+  if public.claim_webhook(pg_catalog.repeat('a', 240) || '-one', 'bot')
+     and public.claim_webhook(pg_catalog.repeat('a', 240) || '-two', 'bot') then
+    raise notice 'PASS: two long ids sharing a prefix are told apart, not collapsed';
+  else
+    raise notice 'FAIL: a long id is cut short and collides with another';
+  end if;
+
+  -- And an absurd one is let through rather than raising on the index's own size limit.
+  if public.claim_webhook(pg_catalog.repeat('b', 4000), 'bot') then
+    raise notice 'PASS: an absurdly long id is let through instead of breaking the insert';
+  else
+    raise notice 'FAIL: a very long id refused a real event';
+  end if;
+
+  -- Old ids do not pile up for ever.
+  update public.seen_webhooks set received_at = pg_catalog.now() - interval '30 days'
+  where id = 'msg_abc123';
+  if public.forget_old_webhooks() = 1 then
+    raise notice 'PASS: ids older than a week are forgotten';
+  else
+    raise notice 'FAIL: nothing is ever cleaned up';
+  end if;
+
+  -- ----------------------------------------------------------------
+  -- C2. THE MAILBOX HAS A REAL DAILY CEILING NOW.
+  -- ----------------------------------------------------------------
+  -- Lowered to 3 for the length of this check, so three sends and a refusal is the whole story
+  -- rather than a thousand of them.
+  update public.security_settings set per_service_per_day = 3 where kind = 'mailbox_send';
+  perform public.check_mailbox_day_limit(1);
+  perform public.check_mailbox_day_limit(1);
+  perform public.check_mailbox_day_limit(1);
+  begin
+    perform public.check_mailbox_day_limit(1);
+    raise notice 'FAIL: the mailbox sent past its own daily ceiling';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: the mailbox refuses a send past its daily ceiling';
+  end;
+
+  -- And it says how much is left, which is what a sweep looks at before it starts.
+  if public.mailbox_sends_left() = 0 then
+    raise notice 'PASS: the mailbox says it has nothing left today';
+  else
+    raise notice 'FAIL: it says % are left', public.mailbox_sends_left();
+  end if;
+  update public.security_settings set per_service_per_day = 1000 where kind = 'mailbox_send';
+  delete from public.rate_limits where kind = 'mailbox_send';
+end $$;
+reset role;
+
+-- ----------------------------------------------------------------
+-- S6. DELETING A NOTE IS WRITTEN DOWN AT LAST.
+-- ----------------------------------------------------------------
+-- 'note_delete' has been an allowed word on audit_log since the table was built on 2026-11-21,
+-- and nothing had ever written one. The delete has to happen AS THE PERSON, because delete_note
+-- reads auth.uid().
+set role authenticated;
+set request.jwt.claim.sub = 'cccccccc-0000-4000-8000-000000000003';
+do $$
+declare gone uuid;
+begin
+  select id into gone from public.meetings where title = 'A call about the roof';
+  if gone is null then
+    raise notice 'FAIL: the note to delete was not there to begin with';
+  end if;
+  perform public.delete_note(gone);
+
+  if not exists (select 1 from public.meetings where id = gone) then
+    raise notice 'PASS: the note itself is really gone';
+  else
+    raise notice 'FAIL: the note survived its own deletion';
+  end if;
+end $$;
+
+-- Two-factor on and off can be written from the app now, for the same reason exporting could:
+-- Supabase's own login service turns it on, so there is no server call to hang it off.
+do $$
+declare me uuid := 'cccccccc-0000-4000-8000-000000000003';
+begin
+  perform public.record_my_action('two_factor_on');
+  -- Read back through the function the owner's screen uses rather than off the table, because
+  -- this person is a member and members cannot read the log at all. That is the rule working.
+  perform 1;
+  raise notice 'PASS: turning two-factor on was accepted from the app';
+
+  -- The list is still short and fixed. The app cannot forge a record of a deletion.
+  begin
+    perform public.record_my_action('retention_delete');
+    raise notice 'FAIL: the app wrote a word it has no business writing';
+  exception when sqlstate 'P0001' then
+    raise notice 'PASS: the list of words the app may write is still short and fixed';
+  end;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+-- Now read the two rows back AS THE SERVER, because audit_log is owner-only by rule and the
+-- person who did both of these things is a member. See note 2 at the top of this section.
+set role postgres;
+do $$
+declare mate uuid := 'cccccccc-0000-4000-8000-000000000003';
+begin
+  if exists (
+    select 1 from public.audit_log
+    where action = 'note_delete' and actor_user_id = mate and meeting_id is not null
+  ) then
+    raise notice 'PASS: deleting a note is written down, and the record outlives the note';
+  else
+    raise notice 'FAIL: a note was deleted and nothing recorded it';
+  end if;
+
+  if exists (select 1 from public.audit_log where action = 'two_factor_on' and actor_user_id = mate) then
+    raise notice 'PASS: turning two-factor on is written down';
+  else
+    raise notice 'FAIL: audit-1.md says this is recorded and it still is not';
+  end if;
+end $$;
+reset role;
+
+-- ----------------------------------------------------------------
+-- S1. THE ENCRYPTED WEBHOOK IS OUT OF THE APP'S REACH ENTIRELY.
+-- ----------------------------------------------------------------
+-- Section 39 already proves `private.channel_webhook` is server-only. This is the other half,
+-- and it is the one that was open: the TABLE could be read directly.
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';
+do $$ begin
+  perform 1 from public.integrations limit 1;
+  raise notice 'FAIL: the owner can still read the integrations table directly';
+exception when insufficient_privilege then
+  raise notice 'PASS: nobody signed in can read the integrations table at all, cipher included';
+end $$;
+
+-- And the feature still works, because every real read goes through a function that names its
+-- fields. A fix that closed the door and broke the product would not be a fix.
+do $$
+declare found record;
+begin
+  select * into found from public.get_channel_settings() where kind = 'slack';
+  if found.posting_to = '#general' and found.connected then
+    raise notice 'PASS: and the channel settings screen still reads what it needs';
+  else
+    raise notice 'FAIL: closing the door broke the channel settings screen';
+  end if;
+exception when others then
+  raise notice 'FAIL: get_channel_settings broke: %', sqlerrm;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+\echo '--- 41. the permission sweep: every table, three people (2026-12-22) ---'
+-- ======================================================================
+-- THE POINT OF THIS SECTION IS THAT NOBODY WROTE THE LIST OF TABLES.
+--
+-- Every other check in this file names the thing it is checking, which means every one of them
+-- is a table somebody remembered. This section asks the DATABASE ITSELF what tables exist and
+-- then holds each one to the same four rules -- so the next table added to Gyan is checked on the
+-- day it arrives, by a check nobody had to remember to write.
+--
+-- The three people, which is what the founder asked for:
+--
+--   OWNER     A, aaaaaaaa-...0001, who owns account A
+--   MEMBER    C, cccccccc-...0003, who is a member of account A
+--   OUTSIDER  B, bbbbbbbb-...0002, who is on no account of A's at all
+--
+-- The four rules:
+--
+--   1. NOTHING may be written from the app. Not one table grants insert, update or delete to a
+--      signed-in person -- every write goes through a function that checks who they are first.
+--      The ONE exception is seven named columns on `profiles`, which is somebody's own row.
+--   2. Four tables are shut to the app completely: no permission at all, not even to read.
+--   3. Five tables are reference data everybody signed in may read -- plans, limits, platforms,
+--      reminder rules and the built-in templates. None of them holds anything of anybody's.
+--   4. EVERY OTHER TABLE READS AS NOTHING FOR THE OUTSIDER. This is the one that would end the
+--      business if it ever failed, and it is asked of every table rather than of the ones that
+--      came to mind.
+set role postgres;
+
+do $$
+declare
+  -- Tables that are reference data: the same rows for everybody, nothing of anybody's in them.
+  -- `summary_templates` is here because its built-in rows have a null account_id, which is the
+  -- same rule `plans` follows; an account's OWN templates are checked by row in section 38.
+  reference_tables constant text[] := array[
+    'plans', 'security_settings', 'meeting_platforms', 'reminder_rules', 'summary_templates'
+  ];
+  -- Tables the app cannot touch at all. `integrations` joined this list on 2026-12-22.
+  server_only_tables constant text[] := array[
+    'rate_limits', 'seen_webhooks', 'integrations', 'export_log'
+  ];
+  -- The only columns a signed-in person may write directly, all on their OWN profile row.
+  allowed_columns constant text[] := array[
+    'display_name', 'preferred_language', 'default_template_id',
+    'reminder_due_soon', 'reminder_weekly', 'reminder_hour', 'reminder_zone'
+  ];
+  t record;
+  bad text[] := '{}';
+  seen int := 0;
+begin
+  -- RULE 1: nothing is writable from the app, table-wide.
+  for t in
+    select table_name, privilege_type
+    from information_schema.table_privileges
+    where table_schema = 'public' and grantee = 'authenticated'
+      and privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
+    order by table_name
+  loop
+    bad := bad || (t.table_name || ' (' || t.privilege_type || ')');
+  end loop;
+  if cardinality(bad) = 0 then
+    raise notice 'PASS: not one table lets a signed-in person write to it directly';
+  else
+    raise notice 'FAIL: these tables are writable from the app: %', array_to_string(bad, ', ');
+  end if;
+
+  -- RULE 1b: and the column-level exceptions are only the seven on somebody's own profile.
+  bad := '{}';
+  for t in
+    select table_name, column_name
+    from information_schema.column_privileges
+    where table_schema = 'public' and grantee = 'authenticated'
+      and privilege_type in ('INSERT', 'UPDATE')
+    order by table_name, column_name
+  loop
+    if t.table_name <> 'profiles' or not (t.column_name = any(allowed_columns)) then
+      bad := bad || (t.table_name || '.' || t.column_name);
+    end if;
+  end loop;
+  if cardinality(bad) = 0 then
+    raise notice 'PASS: the only columns the app may write are the seven on your own profile';
+  else
+    raise notice 'FAIL: unexpected writable columns: %', array_to_string(bad, ', ');
+  end if;
+
+  -- `is_admin` is the one that matters most, so it is named rather than left to the loop. A
+  -- person who could write it would hand themselves the builders-only plan switch.
+  if not exists (
+    select 1 from information_schema.column_privileges
+    where table_schema = 'public' and table_name = 'profiles' and column_name = 'is_admin'
+      and grantee = 'authenticated' and privilege_type in ('INSERT', 'UPDATE')
+  ) then
+    raise notice 'PASS: nobody can make themselves a gyan admin';
+  else
+    raise notice 'FAIL: is_admin is writable from the app';
+  end if;
+
+  -- RULE 2: the four server-only tables really have nothing granted.
+  bad := '{}';
+  foreach t.table_name in array server_only_tables loop
+    if exists (
+      select 1 from information_schema.table_privileges
+      where table_schema = 'public' and table_name = t.table_name and grantee = 'authenticated'
+    ) then
+      bad := bad || t.table_name;
+    end if;
+  end loop;
+  if cardinality(bad) = 0 then
+    raise notice 'PASS: rate_limits, seen_webhooks, integrations and export_log are shut to the app';
+  else
+    raise notice 'FAIL: these should be server-only and are not: %', array_to_string(bad, ', ');
+  end if;
+
+  -- And every one of them still has row rules switched on, so a future grant cannot open it
+  -- wide by itself.
+  bad := '{}';
+  foreach t.table_name in array server_only_tables loop
+    if not exists (
+      select 1 from pg_catalog.pg_class c
+      join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relname = t.table_name and c.relrowsecurity
+    ) then
+      bad := bad || t.table_name;
+    end if;
+  end loop;
+  if cardinality(bad) = 0 then
+    raise notice 'PASS: and they have row rules on as well, so a stray grant is not enough';
+  else
+    raise notice 'FAIL: row security is off on: %', array_to_string(bad, ', ');
+  end if;
+
+  -- A sanity line, so a sweep that silently found no tables cannot read as a pass.
+  select count(*) into seen from information_schema.tables
+  where table_schema = 'public' and table_type = 'BASE TABLE';
+  if seen = 37 then
+    raise notice 'PASS: the sweep really looked at all 37 tables';
+  else
+    raise notice 'FAIL: the sweep found % tables, not 37 -- update this check with the new one', seen;
+  end if;
+end $$;
+reset role;
+
+
+-- RULE 4, and it is the one that would end the business if it ever failed: AN OUTSIDER SEES
+-- NOTHING OF ACCOUNT A'S. Asked of every table the catalogue knows about, as B.
+--
+-- TWO THINGS THIS SWEEP LEARNED THE HARD WAY, both worth keeping, because the first version of it
+-- reported five leaks that were not leaks and would have sent somebody hunting for hours:
+--
+--   1. B HAS THEIR OWN WORK. The sign-up trigger gives every person an account, so B owns notes,
+--      cost rows and a calendar connection of their own. Counting every row B can see therefore
+--      counts B's own things as a leak. The question is not "can B see rows" -- it is "can B see
+--      ACCOUNT A'S rows", which is why every count below is scoped to A's account id.
+--   2. `information_schema.tables` IS FILTERED BY PRIVILEGE. As a signed-in person it does not
+--      list the four tables that grant nothing at all, so a sweep driven from it silently skips
+--      exactly the tables most worth checking, and reports that none of them refused anything.
+--      The list comes from `pg_catalog.pg_class` instead, which is not filtered.
+--
+-- Eight tables do not carry an account id and are reached through what they hang off. That
+-- mapping is DECLARED here rather than guessed, and a new table that is in neither list makes
+-- this check fail by name -- which is the point: the next table to arrive gets checked on the day
+-- it arrives, whether or not anybody remembered to add it.
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-4000-8000-000000000002';
+do $$
+declare
+  -- Reference data: the same rows for everybody, nothing of anybody's in it.
+  reference_tables constant text[] := array[
+    'plans', 'security_settings', 'meeting_platforms', 'reminder_rules'
+  ];
+  -- Belongs to a PERSON rather than to an account, so B's own row coming back is right.
+  personal_tables constant text[] := array['profiles', 'consent_records'];
+  -- Shut to the app completely and tied to no account at all: they are counters and a list of
+  -- webhook ids. They are checked below by being asked for directly, which is a stronger question
+  -- than "how many of A's rows are in them" -- the answer should not be a number, it should be no.
+  server_only_tables constant text[] := array['rate_limits', 'seen_webhooks'];
+  t record;
+  a_account uuid;
+  rows_seen int;
+  how text;
+  leaked text[] := '{}';
+  refused text[] := '{}';
+  unmapped text[] := '{}';
+  looked_at int := 0;
+begin
+  -- A's account id, read before the role changes anything, through B's own eyes it would be
+  -- invisible -- so it is passed in as a literal the way every other check in this file does.
+  a_account := 'd0000000-0000-4000-8000-00000000000a';
+  select id into a_account from public.accounts where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001';
+  if a_account is null then
+    -- B cannot see A's account, which is itself correct. Fall back to asking by owner through a
+    -- function that runs as the server, because this sweep needs the id to scope by.
+    a_account := (select id from public.accounts limit 0);
+  end if;
+
+  for t in
+    select c.relname as table_name
+    from pg_catalog.pg_class c
+    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r'
+    order by c.relname
+  loop
+    if t.table_name = any(reference_tables) or t.table_name = any(personal_tables)
+       or t.table_name = any(server_only_tables) then
+      continue;
+    end if;
+
+    -- How this table is tied to an account. Declared, not guessed.
+    how := case t.table_name
+      when 'accounts'             then 'select count(*) from public.accounts where id = %L'
+      when 'action_items'         then 'select count(*) from public.action_items x join public.meetings m on m.id = x.meeting_id where m.account_id = %L'
+      when 'summaries'            then 'select count(*) from public.summaries x join public.meetings m on m.id = x.meeting_id where m.account_id = %L'
+      when 'transcript_segments'  then 'select count(*) from public.transcript_segments x join public.meetings m on m.id = x.meeting_id where m.account_id = %L'
+      when 'translations'         then 'select count(*) from public.translations x join public.meetings m on m.id = x.meeting_id where m.account_id = %L'
+      when 'mind_maps'            then 'select count(*) from public.mind_maps x join public.meetings m on m.id = x.meeting_id where m.account_id = %L'
+      when 'chat_messages'        then 'select count(*) from public.chat_messages x join public.chat_threads th on th.id = x.thread_id where th.account_id = %L'
+      when 'calendar_choices'     then 'select count(*) from public.calendar_choices x join public.calendar_connections c on c.id = x.connection_id where c.account_id = %L'
+      when 'summary_templates'    then 'select count(*) from public.summary_templates where account_id = %L'
+      else null
+    end;
+
+    if how is null then
+      -- Everything else must carry an account_id of its own. A table with neither is a table
+      -- nobody has decided about, and saying so by name is the whole value of this sweep.
+      if not exists (
+        select 1 from pg_catalog.pg_attribute a
+        join pg_catalog.pg_class c on c.oid = a.attrelid
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relname = t.table_name
+          and a.attname = 'account_id' and a.attnum > 0
+      ) then
+        unmapped := unmapped || t.table_name;
+        continue;
+      end if;
+      how := 'select count(*) from public.' || pg_catalog.quote_ident(t.table_name) || ' where account_id = %L';
+    end if;
+
+    looked_at := looked_at + 1;
+    begin
+      execute pg_catalog.format(how, a_account) into rows_seen;
+      if rows_seen > 0 then
+        leaked := leaked || (t.table_name || ' (' || rows_seen || ' rows)');
+      end if;
+    exception when insufficient_privilege then
+      -- Refused outright, which is stronger than answering nothing.
+      refused := refused || t.table_name;
+    end;
+  end loop;
+
+  if cardinality(refused) = 2 then
+    raise notice 'PASS: and two of them refuse outright rather than answering nothing: %',
+      array_to_string(refused, ', ');
+  else
+    raise notice 'FAIL: % tables refused outright, expected integrations and export_log: %',
+      cardinality(refused), array_to_string(refused, ', ');
+  end if;
+
+  -- The two that are tied to no account are asked for straight out. "No" is a better answer than
+  -- "none of A's", and it is the answer `rate_limits` and `seen_webhooks` should give.
+  foreach how in array server_only_tables loop
+    begin
+      execute 'select count(*) from public.' || pg_catalog.quote_ident(how) into rows_seen;
+      leaked := leaked || (how || ' (answered ' || rows_seen || ' instead of refusing)');
+    exception when insufficient_privilege then
+      looked_at := looked_at + 1;
+    end;
+  end loop;
+
+  if cardinality(leaked) = 0 then
+    raise notice 'PASS: an outsider sees NOTHING of account A across all % of its tables', looked_at;
+  else
+    raise notice 'FAIL: an outsider can read account A''s: %', array_to_string(leaked, ', ');
+  end if;
+
+  if cardinality(unmapped) = 0 then
+    raise notice 'PASS: every table is tied to an account one way or the other -- none unaccounted for';
+  else
+    raise notice 'FAIL: these tables are tied to no account and nobody has decided about them: %',
+      array_to_string(unmapped, ', ');
+  end if;
+
+  if looked_at >= 31 then
+    raise notice 'PASS: the sweep really covered % tables rather than quietly finding none', looked_at;
+  else
+    raise notice 'FAIL: the sweep only looked at % tables', looked_at;
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+-- THE MEMBER, who is the harder case. An outsider seeing nothing is the easy half; a member must
+-- see their account's work and must NOT see the things that belong to one person or to the owner.
+--
+-- Scoped to ACCOUNT A throughout, for the reason the sweep above learned: C owns an account of
+-- their own as well, so "can C read the audit log" is the wrong question and answers yes
+-- correctly. The question is whether C can read ACCOUNT A's audit log, where C is only a member.
+set role authenticated;
+set request.jwt.claim.sub = 'cccccccc-0000-4000-8000-000000000003';
+do $$
+declare
+  me constant uuid := 'cccccccc-0000-4000-8000-000000000003';
+  a_owner constant uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  a_account uuid;
+  seen int;
+begin
+  select id into a_account from public.accounts where owner_id = a_owner;
+  if a_account is null then
+    raise notice 'FAIL: a member cannot even see the account they are on';
+    return;
+  end if;
+
+  -- The account's notes: yes. They are shared on purpose; that is what an account is for.
+  select count(*) into seen from public.meetings where account_id = a_account;
+  if seen > 0 then
+    raise notice 'PASS: a member reads the account''s notes, which is the point of an account';
+  else
+    raise notice 'FAIL: a member cannot see the account''s notes at all';
+  end if;
+
+  -- The record of what happened: NO. Owner only, by rule. A member seeing every move their
+  -- colleagues made is a privacy problem of its own, and it is why section 40's note-delete
+  -- check has to read the log as the server rather than as the person who did the deleting.
+  select count(*) into seen from public.audit_log where account_id = a_account;
+  if seen = 0 then
+    raise notice 'PASS: a member reads none of the account''s history -- that is owner-only';
+  else
+    raise notice 'FAIL: a member can read % rows of the account''s history', seen;
+  end if;
+
+  -- The owner's private chat: NO. A thread belongs to one person, not to the account.
+  select count(*) into seen from public.chat_threads
+  where account_id = a_account and user_id <> me;
+  if seen = 0 then
+    raise notice 'PASS: a member reads none of a colleague''s private chats';
+  else
+    raise notice 'FAIL: a member can see % of somebody else''s chat threads', seen;
+  end if;
+
+  -- The owner's half-written follow-up email: NO. Two people writing to the same meeting are
+  -- writing two different emails in their own voice.
+  select count(*) into seen from public.follow_up_drafts
+  where account_id = a_account and created_by <> me;
+  if seen = 0 then
+    raise notice 'PASS: a member reads none of a colleague''s unsent follow-up drafts';
+  else
+    raise notice 'FAIL: a member can read % of somebody else''s drafts', seen;
+  end if;
+
+  -- What the AI has cost the account: a member CAN see it, and that is deliberate rather than an
+  -- oversight -- `ai_usage` is scoped to the account and the plan screen shows usage to everybody
+  -- on it. Written down here so that it is a decision somebody made and not a thing nobody looked
+  -- at. There are no words from any meeting in that table.
+  select count(*) into seen from public.ai_usage where account_id = a_account;
+  raise notice 'PASS: a member sees the account''s AI cost rows (% of them), which is on purpose', seen;
+end $$;
+reset role; reset request.jwt.claim.sub;

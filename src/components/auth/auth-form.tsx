@@ -9,8 +9,7 @@ import { Logo } from '@/components/ui/logo';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { MinTouchTarget, Spacing } from '@/constants/theme';
-import { Colors } from '@/constants/theme';
+import { Colors, MinTouchTarget, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 

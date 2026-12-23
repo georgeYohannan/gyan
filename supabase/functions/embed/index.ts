@@ -111,6 +111,39 @@ Deno.serve(async (req) => {
       return reply({ error: 'server_not_set_up', message: EMBED_MESSAGES.notSetUp }, 500);
     }
 
+    // THE INDEXING PATH IS COUNTED TOO, now. Added 2026-12-22 by the second audit.
+    //
+    // This was the one paid path in Gyan with no limit on it at all. The SEARCH path below has
+    // always had one; this one had `isOurOwnServer` and nothing else -- and `summarize` fires it
+    // automatically for every note that becomes Ready, up to eight paid OpenAI requests a note
+    // (MAX_CHUNKS_PER_NOTE / BATCH_SIZE), with no per-account ceiling of any kind.
+    //
+    // It is counted against the note's own ACCOUNT and against nobody in particular, because
+    // there is no person here: a note indexes itself. A limit that counted it against whoever
+    // happened to upload would punish the wrong thing.
+    //
+    // IT IS COUNTED BEFORE THE WORK IS STARTED, not inside it. Once `waitUntil` has the work, the
+    // answer has already gone back and there is nothing left to refuse with.
+    const { data: note } = await admin
+      .from('meetings')
+      .select('account_id')
+      .eq('id', meetingId)
+      .maybeSingle();
+    const forAccount = (note as { account_id?: string } | null)?.account_id ?? null;
+    try {
+      await underRateLimit(admin, 'embed', null, forAccount);
+    } catch (e) {
+      if (e instanceof RateLimited) {
+        // 429, and the note is LEFT ALONE rather than failed. It is Ready, it has its transcript
+        // and its summary, and keyword search still finds it -- exactly what happens when there
+        // is no embedding key at all. Being findable by meaning is the only thing missing, and
+        // the backfill door can give it that later.
+        console.error('indexing', meetingId, 'was put off: the account is over its embed limit');
+        return reply({ ok: false, message: RATE_LIMIT_MESSAGE }, 429);
+      }
+      throw e;
+    }
+
     EdgeRuntime.waitUntil(
       runEmbed({
         admin,

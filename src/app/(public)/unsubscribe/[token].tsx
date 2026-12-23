@@ -60,18 +60,52 @@ export default function UnsubscribeScreen() {
 
   return (
     <Screen testID="unsubscribe-screen">
-      <View style={{ gap: Spacing.four, maxWidth: 440, alignSelf: 'center', width: '100%' }}>
+      {/*
+        EVERYTHING ON THIS PAGE HAPPENS WITHOUT ANYBODY TOUCHING IT, which is what makes it the
+        one screen in Gyan that genuinely needs a live region. There is no button, so there is no
+        moment where a screen reader is told to look again: somebody arrives, the page says
+        nothing, and then the answer replaces the nothing. Without this, a blind person following
+        an unsubscribe link is told they are unsubscribed by a silence.
+
+        Added 2026-12-22. The second audit found this file had no accessibility props at all, and
+        it is the one unlabelled screen a stranger actually lands on -- read in an inbox, by
+        somebody who has never signed in and may have no Gyan account at all.
+
+        BOTH SPELLINGS, and that is not belt and braces. `accessibilityLiveRegion` is what React
+        Native reads on Android, and react-native-web does not promise to carry it -- the same
+        trap `__tests__/accessibility-state-test.ts` exists for, where `accessibilityState` was
+        silently dropped on the web and eight files had to learn to pass an `aria-` twin beside it.
+      */}
+      <View
+        style={{ gap: Spacing.four, maxWidth: 440, alignSelf: 'center', width: '100%' }}
+        accessibilityLiveRegion="polite"
+        aria-live="polite"
+      >
         <Logo />
 
         {state.state === 'working' ? (
-          <View style={{ gap: Spacing.three }} testID="unsubscribe-working">
+          <View
+            style={{ gap: Spacing.three }}
+            testID="unsubscribe-working"
+            // The skeletons are shapes and say nothing, so the waiting itself is given words.
+            // `accessible` groups the two of them into one thing to hear rather than two.
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Turning your reminders off"
+            aria-busy
+          >
             <Skeleton height={32} />
             <Skeleton height={64} />
           </View>
         ) : null}
 
         {state.state === 'done' ? (
-          <GlassPanel style={{ gap: Spacing.two }} testID="unsubscribe-done">
+          <GlassPanel
+            style={{ gap: Spacing.two }}
+            testID="unsubscribe-done"
+            accessibilityRole="summary"
+            role="status"
+          >
             <Heading level={1}>
               {state.name ? `Reminders are off, ${state.name}.` : 'Reminders are off.'}
             </Heading>
@@ -86,7 +120,14 @@ export default function UnsubscribeScreen() {
         ) : null}
 
         {state.state === 'failed' ? (
-          <GlassPanel style={{ gap: Spacing.two }} testID="unsubscribe-failed">
+          <GlassPanel
+            style={{ gap: Spacing.two }}
+            testID="unsubscribe-failed"
+            // An outcome somebody needs to hear, not a decoration. `alert` rather than `status`
+            // because this one means they are still subscribed and have something left to do.
+            accessibilityRole="alert"
+            role="alert"
+          >
             <Heading level={1}>That link did not work</Heading>
             {/* No detail about WHY, on purpose, and the same answer for every kind of bad token:
                 saying which part failed helps somebody work out how to make a good one. The way

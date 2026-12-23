@@ -602,7 +602,13 @@ async function verifyEvent(o: {
   if (!(await signatureMatches({ id, timestamp, signature, rawBody: o.rawBody, secret: o.secret, now: o.now }))) {
     return null;
   }
-  return readEvent(o.rawBody);
+  const event = readEvent(o.rawBody);
+  // The delivery's own id travels WITH the verified event, so the thing that acts on it can
+  // refuse a second copy. It is attached here rather than inside readEvent because readEvent is
+  // given a body and nothing else -- and because an id is only worth anything once the signature
+  // over it has been checked, which is the line above. Added 2026-12-22.
+  if (event.kind === 'ignore') return event;
+  return { ...event, deliveryId: id };
 }
 
 /** The signature check on its own, so it can be tried for real in a test. */
@@ -1183,7 +1189,11 @@ async function verifyCalendarEvent(o: {
   if (!(await signatureMatches({ id, timestamp, signature, rawBody: o.rawBody, secret: o.secret, now: o.now }))) {
     return null;
   }
-  return readCalendarWebhook(o.rawBody);
+  const event = readCalendarWebhook(o.rawBody);
+  // The delivery's own id, attached only once the signature over it has been checked. Same
+  // reasoning as verifyEvent above. Added 2026-12-22.
+  if (event.kind === 'ignore') return event;
+  return { ...event, deliveryId: id };
 }
 
 /** Their two calendar event names, and nothing else. Anything unknown is dropped quietly. */

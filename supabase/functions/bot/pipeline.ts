@@ -86,6 +86,30 @@ export function messageForCode(code: string, platforms: MeetingPlatform[] = []):
   return BOT_MESSAGES.couldNotStart;
 }
 
+/**
+ * The one short word that goes in `bot_attempts.reason_code` for a refusal.
+ *
+ * Gyan's own vocabulary, not the vendor's and not the database's raw error text: the table's
+ * standing promise is that no words from any meeting ever reach it, and an error message is the
+ * one place a title or a link can leak in. The column is 40 characters, so these are short.
+ *
+ * It mirrors `messageForCode` above deliberately. That one turns a code into a sentence somebody
+ * reads; this one turns it into a word somebody counts.
+ */
+export function reasonCodeFor(code: string): string {
+  if (code.includes('bot_not_enabled')) return 'not_enabled';
+  if (code.includes('bot_no_hours')) return 'no_hours';
+  if (code.includes('bot_hours_used')) return 'hours_used';
+  if (code.includes('bot_day_cap_account')) return 'day_cap_account';
+  if (code.includes('bot_day_cap_service')) return 'day_cap_service';
+  if (code.includes('limit_reached')) return 'monthly_limit';
+  if (code.includes('platform_off')) return 'platform_off';
+  if (code.includes('bad_platform')) return 'bad_platform';
+  if (code.includes('no_consent')) return 'no_consent';
+  if (code.includes('not_allowed')) return 'not_allowed';
+  return 'refused';
+}
+
 /** Which HTTP answer goes with a refusal, so the app can tell them apart. */
 export function statusForCode(code: string): number {
   if (code.includes('bot_not_enabled') || code.includes('not_allowed')) return 403;
@@ -156,6 +180,35 @@ export async function runStartBot(o: StartOptions): Promise<StartResult> {
   });
   if (started.error) {
     const code = started.error.message ?? '';
+
+    // THE REFUSAL IS COUNTED, at last. Added 2026-12-22 by the second audit.
+    //
+    // `bot_attempts` has had a `result` of 'refused' since prompt 15.5, and
+    // `private.bot_success_by_platform` counts it -- but nothing had ever written one, so the
+    // only place built to show a cap being hit read zero for ever. The caps are the whole reason
+    // the bot cannot run up a bill, and nobody could see them working.
+    //
+    // IT HAS TO HAPPEN HERE AND NOT IN SQL, which is the part worth knowing. Every refusal comes
+    // out of `private.assert_bot_allowed` RAISING, and a row written inside the transaction that
+    // raised goes away with it. The only place left is out here, after the refusal has come back.
+    //
+    // It must never be the thing that breaks a booking, so the answer is ignored: this is a
+    // counter, and `record_bot_attempt` already drops anything it does not recognise.
+    await o.db
+      .rpc('record_bot_attempt', {
+        p_account_id: o.accountId,
+        p_meeting_id: o.noteId,
+        p_platform: platform.key,
+        p_result: 'refused',
+        // Gyan's OWN word for why, never the vendor's, and never a sentence somebody reads: the
+        // table's promise is that no words from any meeting ever go in it.
+        p_reason_code: reasonCodeFor(code),
+      })
+      .then(
+        () => undefined,
+        () => undefined,
+      );
+
     return { ok: false, code, message: messageForCode(code, o.platforms) };
   }
   const row = firstRow(started.data) as { bot_name?: unknown; max_minutes?: unknown } | null;

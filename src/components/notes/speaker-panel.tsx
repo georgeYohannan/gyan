@@ -147,7 +147,7 @@ export function SpeakerPanel({
                     paddingVertical: Spacing.two,
                     paddingHorizontal: Spacing.three,
                     // A pill, like every other button in Gyan.
-                    borderRadius: 999,
+                    borderRadius: Radius.pill,
                     borderWidth: 1,
                     borderColor: Colors.glassBorder,
                     backgroundColor: pressed ? Colors.backgroundSelected : 'transparent',

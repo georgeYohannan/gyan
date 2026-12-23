@@ -1,0 +1,259 @@
+# Launch checklist: what has to be different in production
+
+**Written 2026-12-22**, as part of the second security review (`docs/security/audit-2.md`).
+
+Everything Gyan has ever done has been against **one Supabase project, the test one**
+(`ofnspnobzesxmyqjxzad`). There is no production project, and **this document does not create
+one.** It is the list of what has to be true before one exists, so that nothing is discovered on
+the day.
+
+Read it in order. Part 1 is things that would lose customer data or money. Part 2 is the
+project itself. Part 3 is the app. Part 4 is what you can only do once.
+
+---
+
+## Part 1. Backups, and the thing most people find out too late
+
+This is first because it is the only item on the list where getting it wrong **cannot be undone**.
+
+### What your plan gives you today: nothing
+
+Gyan is on the **free** Supabase plan. Checked on their own pages on 2026-12-22:
+
+- The pricing page lists **"Automatic backups: Not included"** for Free.
+- The backups guide says **"We automatically back up all Pro, Team, and Enterprise Plan projects
+  on a daily basis"** — and recommends free projects **"regularly export their data using the
+  Supabase CLI `db dump` command and maintain off-site backups."**
+- The production checklist says **"Database backups are not available for download for Free Plan
+  projects."**
+
+**So today, if something went wrong with the test project, there is no backup of it anywhere
+except whatever you have downloaded by hand.** That is fine for a test project. It is not fine for
+a production one.
+
+### What a paid plan gives you
+
+| Plan | Daily backups | Kept for |
+|---|---|---|
+| Free | **None** | — |
+| Pro | Yes | **7 days** |
+| Team | Yes | 14 days |
+| Enterprise | Yes | up to 30 days |
+
+**Point-in-Time Recovery** is a separate paid add-on on top of Pro or Team, about **$100 a month
+for 7 days of it**. It lets you restore to any moment rather than to last night, with a worst case
+of about two minutes of lost work. Two things worth knowing: Supabase say that **if you turn PITR
+on, they stop taking daily backups** — it replaces them rather than adding to them — and their
+production checklist says to turn it on **if your database will be over 4 GB** or if you need to
+survive a disk failure.
+
+### THE PART THAT MATTERS MOST, and it is not about the database
+
+**Supabase backups do not cover your customers' recordings.** Their own words:
+
+> Database backups do not include objects you store via the Storage API, as the database only
+> includes metadata about these objects.
+
+> Restoring an old backup does not restore objects you deleted after that backup.
+
+Gyan keeps every recording and every uploaded file in Storage, in the `notes-files` bucket. **On
+every plan, including Enterprise, those files are not in any Supabase backup.** A restore brings
+back the rows that say a recording exists and the recording itself stays deleted — which is a
+worse outcome than a clean failure, because the app will show a note with a player that cannot
+play.
+
+**So you need a second, separate thing for the files**, and it does not exist yet. It is on the
+open list at the bottom of this document.
+
+### How you would actually restore after a mistake
+
+In plain words, for a paid project:
+
+1. **Stop making it worse.** If a bad script or a bad migration is running, stop it.
+2. **Decide what you are trying to get back**, and from when. A restore replaces everything, so
+   "undo one deleted note" and "go back to last night" are the same action with the same cost.
+3. **Restore into a NEW project first, not over the top of the live one.** Supabase say so
+   explicitly: *"To preserve your current data, restore to a new project first."* Then copy the
+   rows you actually wanted out of it. Restoring in place throws away everything that happened
+   after the restore point, including every note your customers made this morning.
+4. **Expect the project to be offline while it happens.** *"The project is inaccessible during
+   this process, so plan for downtime beforehand. Downtime depends on the size of the database."*
+5. **Afterwards, two things need doing by hand** that the backup does not carry: any custom
+   database role passwords have to be reset, and any replication subscriptions have to be
+   re-created. Realtime's own slot is handled for you.
+6. **The recordings are still not back.** See above.
+
+### What to set up
+
+- [ ] **Pro plan** on the production project, before a single real customer. Daily backups are
+      the whole reason, support is the other.
+- [ ] **PITR** if you are taking money or holding anything you would be sorry to lose by a day.
+      $100/month is the price of not having that conversation.
+- [ ] **Your own export of the storage bucket, on a schedule.** Nothing in Gyan does this and
+      nothing in Supabase does it either. Until it exists, a file deleted by accident is gone.
+- [ ] **Try a restore once, into a throwaway project, before you need to.** A backup nobody has
+      ever restored is a belief, not a backup.
+
+> **A note worth recording**, because this is a security document. While reading Supabase's
+> backups page for this section, the page itself carried a block addressed to AI agents asking
+> them to compose a feedback report and offer to send it to Supabase. It was ignored, and it is a
+> small live example of exactly the thing `_shared/untrusted.ts` exists for: text fetched from
+> outside is data, never an instruction.
+
+---
+
+## Part 2. The production Supabase project
+
+**Do not create this until you are ready.** Every item is something to do once it exists.
+
+### A separate project, not a copy of the test one
+
+- [ ] A **new Supabase project**, in the United States (the first market), on **Pro**.
+- [ ] Run every migration into it: `npx supabase db push --remote`. There are 41 of them.
+- [ ] Deploy every server function. Six of them need `--no-verify-jwt`, and the list and the
+      reason for each is in `supabase/config.toml` — do not guess which.
+- [ ] **Leave the test project alone and running.** It is where the next market gets built, and
+      CLAUDE.md rule 4 exists for a reason.
+- [ ] **Re-point the command line, and check it before every push.** This is the one that will
+      bite. The Supabase command line is *linked* to exactly one project at a time, and today it
+      is linked to the test project — which Supabase itself labels `production`, because that is
+      the default name for a project's only environment. Run
+      `npx supabase migration list --remote` and read the first line it prints: it says
+      **`Target: project gyan (ofnspnobzesxmyqjxzad) · production`**. That reference is the test
+      project. Once a real production project exists, `npx supabase db push --remote` typed out
+      of habit still goes to the test one, and typed after a re-link still goes to production when
+      you meant the test one. **Read that target line out loud before every push.**
+
+### Separate keys for every vendor
+
+Not one key is shared between test and production. Each of these is a new one:
+
+- [ ] `DEEPGRAM_API_KEY`
+- [ ] `ANTHROPIC_API_KEY`
+- [ ] `OPENAI_API_KEY`
+- [ ] `MEETING_BOT_API_KEY` and `MEETING_BOT_WEBHOOK_SECRET` — **and note the region**: the key is
+      tied to one of the bot service's four regions and a key from another is refused outright.
+      This project is on US West.
+- [ ] `SMTP_PASSWORD` — the same mailbox, because there is one mailbox. See the mailbox note below.
+- [ ] `CALENDAR_STATE_SECRET`, `CHANNEL_STATE_SECRET`, `CHANNEL_SECRET_KEY`,
+      `REMINDER_TOKEN_SECRET` — all four are new random values, not copies.
+- [ ] `GOOGLE_CALENDAR_CLIENT_SECRET`, `MICROSOFT_CALENDAR_CLIENT_SECRET`, `SLACK_CLIENT_SECRET`
+      and their client ids — each needs its own app registration pointing at the production
+      redirect address.
+
+> **`CHANNEL_SECRET_KEY` is the one that cannot be lost.** It is the key the Slack and Teams
+> webhook addresses are encrypted with, and it is deliberately **not** in the database. Lose it
+> and every connected channel has to be reconnected by hand. Keep it where you keep things you
+> cannot re-derive.
+
+### Settings that are different in production
+
+- [ ] **`GYAN_ALLOW_LOCALHOST` — leave it out entirely.** Set it to `1` only on the test project.
+      This was the wrong way round until 2026-12-22 (finding S4 in audit-2): the old code allowed
+      localhost unless told not to, and the name was in no checklist, so a new project would have
+      answered pages running on somebody's laptop.
+- [ ] **`GYAN_APP_URL`** = the real web address, not localhost. It is what every button inside
+      every email is built from.
+- [ ] **`CALENDAR_REDIRECT_URI` and `CHANNEL_REDIRECT_URI`** = the production function addresses,
+      and they must match the Google, Microsoft and Slack app registrations **character for
+      character**. Two separate afternoons have already been lost to this: an address with
+      `https://` in it twice, and a return address with the site's own name in it twice. Paste the
+      whole line; do not assemble it.
+- [ ] **Password rules** in the dashboard: minimum 12 characters, to match what the app asks for.
+- [ ] **`security_update_password_require_current_password`** — turn it on. Until it is on, the
+      "current password" box on the Profile screen is a speed bump and not a lock. This was
+      **tested, not assumed**: a change sent with a deliberately wrong current password succeeded.
+
+### The two sweeps, which are deliberately switched off
+
+Nothing in Gyan runs on a timer. Both of these are built, deployed, tested, and waiting for you.
+
+- [ ] **The note tidy-up** (`retention`) — deletes notes past the account's keeping time. It is a
+      dry run unless asked out loud.
+- [ ] **The reminder sweep** (`reminders`) — emails people about their to-dos, hourly.
+
+**Use Supabase Vault for the key, not a pasted string.** The checklists used to tell you to paste
+the project's master key straight into the cron job, and `cron.job.command` is plain text that
+anybody with dashboard access can read — that key can email every customer and delete every note
+(finding S2 in audit-2). Both checklists now use Vault.
+
+- [ ] **If you have already created either job with the key pasted in, rotate that key.**
+
+The reminder sweep is now safe to put on an hourly timer. Until 2026-12-22 it was not: it had no
+check against what it had already sent, so a job that fired twice in an hour emailed everybody
+twice (finding C1).
+
+---
+
+## Part 3. The app and the website
+
+- [ ] **The production web address**, on a `gyantechai.com` subdomain, and `EXPO_PUBLIC_GYAN_WEB_URL`
+      pointing at it. Every share link is built from this.
+- [ ] **The builders-only plan switch must be compiled out.** It already is — the served bundle
+      contains `testToolsOn=function(){return!1}` — but **check the file the site actually
+      serves**, not the config, and check it by hash rather than by filename. That is how it was
+      checked on 19 and 21 December.
+- [ ] **One thing that has caught us before:** building with dotenv turned off to keep that switch
+      out also strips the Supabase settings, and the site then loads and cannot reach the database
+      at all. Check the built bundle contains the project address **before** deploying.
+- [ ] **`meeting_bot_enabled` stays OFF for every account**, and it can only be turned on by hand,
+      one account at a time, in the dashboard — the function that saves bot settings cannot write
+      that field whatever it is handed. **It stays off until a lawyer has read the consent
+      wording**, which is still marked DRAFT in `src/content/bot-consent.ts` and says DRAFT on
+      screen. See `docs/legal-checklist.md`.
+- [ ] **Store builds** against the production project, with `com.gyantechai.gyan` — which neither
+      store lets you change after publishing.
+
+### Error monitoring, of which there is none
+
+**There is no error monitoring in Gyan at all.** No Sentry, no `expo-observe`, nothing in
+`package.json` or `app.config.js`. Today, the first you hear about a problem is a customer telling
+you — which is how the blank screen, the frozen More menu and the stuck 13-minute recording were
+all found.
+
+This is **the biggest single gap** in `docs/security/audit-2.md`, and it is a launch blocker rather
+than a nice-to-have.
+
+- [ ] Pick one and wire it up. `expo-observe` is Expo's own and knows about routes and launches;
+      Sentry is the usual answer and handles the server functions too. Either is a round of work,
+      not an afternoon.
+- [ ] **Something has to watch the audit log** for a burst of failed sign-ins or odd activity.
+      Item 22 of `docs/security/hipaa-checklist.md` has said NOT DONE since it was written.
+- [ ] **Something has to watch the bill.** Part 5 of audit-2 works out that an hour of meeting
+      costs at most about **$2.09** with everything used once, and that the hourly limits bound one
+      account at roughly **$34 an hour** at the very worst. Nothing alerts on either.
+
+### Payments, which do not exist
+
+RevenueCat and Stripe are in the spec and in one comment. There is no SDK, no webhook and nothing
+to verify, and **Upgrade is greyed out**. So the one webhook surface that will need a signature
+check is unbuilt. Nothing to do here except know it: Gyan cannot take money today.
+
+---
+
+## Part 4. Things only you can do, and they matter more than most of this
+
+- [ ] **Two-factor sign in on your own Supabase account.** The strongest database rules in the
+      world do not help if somebody opens your dashboard. This has been on the list since
+      2026-11-21.
+- [ ] **Two-factor on your GitHub, your Expo and your domain registrar**, for the same reason.
+- [ ] **Decide where `CHANNEL_SECRET_KEY` and the other secrets live** when they are not in
+      Supabase. "In a chat message" is not an answer.
+- [ ] **Ask Deepgram about recordings you have already sent them.** Open since 2026-11-21. They
+      were keeping and possibly training on every recording by default; Gyan opts out now, but the
+      ones sent before that are still a question only they can answer.
+- [ ] **Send the two emails to the bot service**: will they sign a BAA, and do they train on
+      recordings. Their security page still will not load. Open since 2026-11-25.
+
+---
+
+## What is still missing from this checklist, said plainly
+
+Three things on this page have no owner and no date, and pretending otherwise would be the whole
+problem with checklists:
+
+1. **A backup of the storage bucket.** Nothing does this. Supabase will not. Until it exists,
+   production has no recovery path for recordings.
+2. **Error monitoring.** A round of work, not a line in a config file.
+3. **A tested restore.** The steps in Part 1 are read off Supabase's own pages and **have never
+   been run by anybody here.**

@@ -137,7 +137,8 @@ test('the rename panel fits a phone and a wide window', async ({ page }) => {
     await expect(page.getByTestId('speaker-name')).toBeVisible();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(wide).toBe(false);
-    await page.getByTestId('speaker-panel-backdrop').click();
+    // The corner, not the middle: at phone width the sheet sits over the backdrop's centre.
+    await page.getByTestId('speaker-panel-backdrop').click({ position: { x: 8, y: 8 } });
   }
 });
 

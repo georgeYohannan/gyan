@@ -156,6 +156,24 @@ Deno.serve(async (req) => {
     // checks that person belongs to the note's account before anything is translated.
     if (!body.user_id || !UUID.test(body.user_id)) return reply({ error: 'bad_request' }, 400);
     userId = body.user_id;
+
+    // AND WHICH ACCOUNT IS PAYING FOR IT. Added 2026-12-22 by the second audit.
+    //
+    // This branch never set `accountId`, so step 4 below counted the person's half of the hourly
+    // limit and left the account's half -- 200 an hour -- counting nothing at all. Every
+    // translation bought by the recap path, which is the only caller down here, went against a
+    // null account and was invisible to the per-account ceiling.
+    //
+    // It is read with the SERVER key rather than the person's login because there is no login on
+    // this path, and it is read from the NOTE rather than taken from the request: the account
+    // that pays has to be the account the note is on, or naming an account would be a way to
+    // spend somebody else's allowance. The database checks the person belongs to it either way.
+    const { data: note } = await createClient(url, secretKey, { auth: { persistSession: false } })
+      .from('meetings')
+      .select('account_id')
+      .eq('id', body.meeting_id)
+      .maybeSingle();
+    accountId = (note as { account_id?: string } | null)?.account_id ?? null;
   } else {
     // A person. Ask with THEIR login, so the database rules decide what they may see.
     const asUser = createClient(url, publicKey, { global: { headers: { Authorization: authHeader } } });

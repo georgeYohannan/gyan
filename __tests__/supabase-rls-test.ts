@@ -177,11 +177,30 @@ maybe('Supabase test project: privacy between users', () => {
     expect(members.data).toEqual([]);
   });
 
-  test('user B cannot read A\'s invites, usage, notes, chats, integrations, or ai cost', async () => {
-    for (const table of ['invites', 'usage', 'meetings', 'chat_threads', 'integrations', 'ai_usage']) {
+  test('user B cannot read A\'s invites, usage, notes, chats, or ai cost', async () => {
+    for (const table of ['invites', 'usage', 'meetings', 'chat_threads', 'ai_usage']) {
       const { data, error } = await B.client.from(table).select('*').eq('account_id', accountA);
       expect({ table, error: error?.message, rows: data }).toEqual({ table, error: undefined, rows: [] });
     }
+  });
+
+  /**
+   * `integrations` IS NOW REFUSED OUTRIGHT, not answered with an empty list, and that is a
+   * stronger answer rather than a broken one.
+   *
+   * It used to sit in the loop above. The row-level rules hid other people's rows, but the table
+   * still granted `select` to every signed-in person -- so an account OWNER could ask the REST
+   * API for `?select=settings` and get their own `webhook_cipher` back, which the migration that
+   * encrypted it says never comes out through the app's door. The second audit on 2026-12-22
+   * found that was untrue, and `20261222120000_the_review_round.sql` revoked the grant: the app
+   * reads integrations through `get_channel_settings` and friends, which hand back only what a
+   * screen needs. The door is now shut one level lower down, at the grant rather than the row,
+   * so Postgres refuses before it ever looks at a row.
+   */
+  test('user B is refused the integrations table outright, not merely shown no rows', async () => {
+    const { data, error } = await B.client.from('integrations').select('*').eq('account_id', accountA);
+    expect(error?.message).toBe('permission denied for table integrations');
+    expect(data).toBeNull();
   });
 
   test('user B cannot read a single one of A\'s chat messages, and cannot read A\'s threads', async () => {

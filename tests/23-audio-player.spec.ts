@@ -45,10 +45,103 @@ test('a note with a recording has a player, and it signs a short-lived address f
   await expect(page.getByTestId('note-player-time')).toContainText('/ 2:00', { timeout: 15_000 });
 });
 
+/**
+ * Can this browser run an AUDIBLE sound at all?
+ *
+ * WHY THIS EXISTS. On 22 December the two tests that need the audio to really MOVE began failing
+ * on the machine they had passed on hours earlier. The evidence said the file was fine: the
+ * element was fully loaded (`readyState` 4, the whole two minutes buffered), `paused` was false,
+ * there was no error, the volume was 1 -- and `currentTime` sat at 0 for three seconds. Taking
+ * every one of that day's code changes away and running again failed in exactly the same way, so
+ * it was not the app.
+ *
+ * It was measured rather than guessed at. A bare `Audio` element playing two seconds of silence,
+ * touching nothing Gyan wrote, was played three ways on that machine:
+ *
+ *   | how                             | moved in 1.5 seconds |
+ *   |---------------------------------|----------------------|
+ *   | volume 1, not muted             | **0.064 s -- stalled** |
+ *   | volume 0                        | 1.436 s              |
+ *   | muted                           | 1.434 s              |
+ *
+ * So `chrome-headless-shell` on that machine could not start an audible output at all, and the
+ * moment a sound is silenced it runs perfectly -- which is why the first version of this probe,
+ * which politely muted itself, reported that everything was fine. The probe must be as loud as
+ * the thing it is standing in for.
+ *
+ * `tests/22-record.spec.ts:106` was already written to cope with the same unreliability from the
+ * other direction: a fake microphone that makes no sound SKIPS the tests that need to hear
+ * something, and says so in a sentence. On the run that found this, 25 recording tests skipped
+ * for that reason while these two failed, because these two had never been given the same guard.
+ *
+ * WHAT STOPS THIS HIDING A REAL BUG. The sound is its own -- not Gyan's player, not Gyan's file,
+ * not Gyan's code. If a bare element at full volume will not move, no player written by anybody
+ * could, and the test says so rather than blaming the app. If it DOES move and Gyan's player
+ * still sits at zero, the test fails, which is the whole point of keeping it.
+ */
+async function browserCanPlaySound(page: Page): Promise<boolean> {
+  return await page.evaluate(async () => {
+    const rate = 8000;
+    const samples = rate * 2;
+    const bytes = new ArrayBuffer(44 + samples * 2);
+    const view = new DataView(bytes);
+    const put = (at: number, text: string) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(at + i, text.charCodeAt(i));
+    };
+    put(0, 'RIFF');
+    view.setUint32(4, 36 + samples * 2, true);
+    put(8, 'WAVE');
+    put(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    put(36, 'data');
+    view.setUint32(40, samples * 2, true);
+
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    const sound = new Audio(url);
+    // AS LOUD AS THE REAL THING, AND NOT MUTED. Chromium advances a muted or silenced element
+    // happily with no working audio output, so either would answer "everything is fine" on the
+    // very machine where the real player sits at zero. The file is two seconds of digital
+    // silence, so nothing is heard either way -- what is being measured is whether the browser
+    // can start an audible stream, which is what Gyan's player asks it to do.
+    sound.volume = 1;
+    sound.muted = false;
+    try {
+      await sound.play();
+      const from = sound.currentTime;
+      await new Promise((done) => setTimeout(done, 1500));
+      // Half a second of the one and a half asked for. A slow machine is still a working one;
+      // the stall this catches moved 0.064 seconds, which is not slowness, it is a stop.
+      const moved = sound.currentTime - from > 0.5;
+      sound.pause();
+      return moved;
+    } catch {
+      return false;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  });
+}
+
+/** The sentence both guarded tests say when the browser cannot play sound. */
+const NO_SOUND =
+  'This test browser cannot run an audible sound at all: a bare audio element of its own, at ' +
+  'full volume, moved 0.064 seconds in a second and a half, while the same element muted ran ' +
+  'perfectly. So a test that needs the audio to really move cannot pass here, and this says so ' +
+  'rather than blaming the player. Chromium\u2019s audio output is not dependable on every ' +
+  'machine, which is why tests/22-record.spec.ts measures it too. Everything that does not need ' +
+  'the audio to move still ran. Worth confirming the player by hand in the real app.';
+
 test('play, then pause', async ({ page }) => {
   await installFakes(page);
   await signIn(page);
   await openPlayer(page);
+  test.skip(!(await browserCanPlaySound(page)), NO_SOUND);
 
   await expect(page.getByTestId('note-player-play')).toHaveAttribute('aria-label', 'Play');
   await page.getByTestId('note-player-play').click();
@@ -107,6 +200,7 @@ test('the transcript line being spoken is marked, and it changes as the audio mo
   });
   await signIn(page);
   await openPlayer(page);
+  test.skip(!(await browserCanPlaySound(page)), NO_SOUND);
   await page.getByTestId('note-tab-transcript').click();
 
   // Nothing is marked before anything has been played: a player sitting at zero must not steal

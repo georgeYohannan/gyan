@@ -13,7 +13,7 @@
  */
 import crypto from 'crypto';
 
-import { readEvent, signatureMatches } from '../supabase/functions/_shared/meeting-bot/recall';
+import { provider, readEvent, signatureMatches } from '../supabase/functions/_shared/meeting-bot/recall';
 
 /** A secret shaped exactly like the one the service hands out: `whsec_` plus base64. */
 const SECRET = `whsec_${Buffer.from('a-test-signing-key-32-bytes-long').toString('base64')}`;
@@ -171,5 +171,98 @@ describe('what a verified event says', () => {
     const read = readEvent(body) as { failureCode: string; reason: string };
     expect(read.failureCode).toBe('unknown');
     expect(read.reason).not.toContain('_');
+  });
+});
+
+/**
+ * THE DELIVERY'S OWN ID COMES BACK WITH THE EVENT, so the same delivery cannot be acted on twice.
+ *
+ * Until 2026-12-22 the id was read, signed over, and thrown away. The signature proved the event
+ * was real and less than five minutes old; nothing proved it was NEW. Inside that window the same
+ * "the recording is finished" event could be sent again and again, and each time Gyan would fetch
+ * the recording and upload it again.
+ *
+ * What this file owns is the id arriving. Refusing a repeat is `claim_webhook` in SQL, proved
+ * against a real Postgres in scripts/db-check/02-behaviour-checks.sql, because a table with a
+ * primary key is the only thing that can decide "first time" without two deliveries arriving
+ * together both deciding yes.
+ */
+describe('the delivery id travels with a verified event', () => {
+  /** The headers the service really sends, for a body and an id of our choosing. */
+  const headersFor = (body: string, id = ID, secret = SECRET) =>
+    new Headers({
+      'webhook-id': id,
+      'webhook-timestamp': TIMESTAMP,
+      'webhook-signature': sign(body, secret, id),
+    });
+
+  test('a verified phase event carries the id the signature was over', async () => {
+    const event = await provider.verifyEvent({
+      headers: headersFor(BODY),
+      rawBody: BODY,
+      secret: SECRET,
+      now: NOW,
+    });
+    expect(event).not.toBeNull();
+    expect(event?.kind).toBe('phase');
+    expect((event as { deliveryId?: string }).deliveryId).toBe(ID);
+  });
+
+  test('a recording-finished event carries it too, and that is the one that gets claimed', async () => {
+    const body = JSON.stringify({
+      event: 'bot.done',
+      data: { data: { code: 'done', sub_code: null }, bot: { id: 'bot-123', metadata: {} } },
+    });
+    const event = await provider.verifyEvent({
+      headers: headersFor(body, 'msg_done_1'),
+      rawBody: body,
+      secret: SECRET,
+      now: NOW,
+    });
+    expect(event?.kind).toBe('recording_ready');
+    expect((event as { deliveryId?: string }).deliveryId).toBe('msg_done_1');
+  });
+
+  test('no id is attached to anything that failed the signature check', async () => {
+    const event = await provider.verifyEvent({
+      // Signed with the wrong secret, so nothing should come back at all.
+      headers: headersFor(BODY, ID, OTHER),
+      rawBody: BODY,
+      secret: SECRET,
+      now: NOW,
+    });
+    // Null, not an event wearing an id. An id is only worth something once the signature over it
+    // has been checked, which is why it is attached after that line rather than before.
+    expect(event).toBeNull();
+  });
+
+  test('an event nobody recognises carries no id, because there is nothing to claim', async () => {
+    const body = JSON.stringify({
+      event: 'bot.something_nobody_has_seen',
+      data: { data: { code: 'something_nobody_has_seen' }, bot: { id: 'bot-123', metadata: {} } },
+    });
+    const event = await provider.verifyEvent({
+      headers: headersFor(body, 'msg_x'),
+      rawBody: body,
+      secret: SECRET,
+      now: NOW,
+    });
+    expect(event?.kind).toBe('ignore');
+    expect((event as { deliveryId?: string }).deliveryId).toBeUndefined();
+  });
+
+  test('a calendar sync event carries one, and so does a calendar one', async () => {
+    const syncBody = JSON.stringify({
+      event: 'calendar.sync_events',
+      data: { calendar_id: 'cal-1', last_updated_ts: '2026-11-25T11:00:00Z' },
+    });
+    const sync = await provider.verifyCalendarEvent({
+      headers: headersFor(syncBody, 'msg_sync'),
+      rawBody: syncBody,
+      secret: SECRET,
+      now: NOW,
+    });
+    expect(sync?.kind).toBe('sync');
+    expect((sync as { deliveryId?: string }).deliveryId).toBe('msg_sync');
   });
 });

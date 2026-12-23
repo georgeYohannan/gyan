@@ -42,7 +42,6 @@ import {
 import {
   getBotState,
   listPlatforms,
-  MESSAGES as BOT_MESSAGES,
   platformByKey,
   stopBot,
   type BotState,

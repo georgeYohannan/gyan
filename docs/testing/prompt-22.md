@@ -151,14 +151,40 @@ in prompt 11, for the same reason: a job that emails your customers should be sw
 person, knowingly. Until you do this, reminders go out only when you ask for them by hand, which
 is what part E does.
 
-When you want it automatic: **Supabase dashboard → Database → Cron**, new job, every hour:
+#### First, put the key somewhere a cron job can reach without writing it down
+
+**This changed on 2026-12-22, and the old instruction was a real mistake of mine.** It told you to
+paste the key straight into the job, like this:
+
+```sql
+'Authorization', 'Bearer <your secret key>'   -- DO NOT DO THIS
+```
+
+A cron job's command is stored as **plain text that anybody with dashboard access can read**, and
+that key is the one that can email every one of your customers and delete every note in gyan. The
+second security audit found it (`docs/security/audit-2.md`, finding S2).
+
+Supabase has a place for exactly this. Run this **once**, in the SQL editor, with your real key:
+
+```sql
+select vault.create_secret('<your secret key>', 'gyan_service_key', 'For the gyan sweeps');
+```
+
+**If you have already made either cron job with the key pasted in, two things:** make the jobs
+again using the form below, and then **rotate that key** in the dashboard, because it has been
+sitting in a readable table.
+
+#### Then make the job
+
+**Supabase dashboard → Database → Cron**, new job, **every hour**:
 
 ```sql
 select net.http_post(
   url := 'https://<your-project>.supabase.co/functions/v1/reminders',
   headers := jsonb_build_object(
     'Content-Type', 'application/json',
-    'Authorization', 'Bearer <your secret key>'),
+    'Authorization', 'Bearer ' || (
+      select decrypted_secret from vault.decrypted_secrets where name = 'gyan_service_key')),
   body := jsonb_build_object('kind', 'due_soon', 'confirm', true)
 );
 ```
@@ -166,6 +192,12 @@ select net.http_post(
 Add a second job the same way with `'kind', 'weekly'`. **Every hour, not every minute:** the
 function works out whose local hour it is now, so running it hourly is what makes "8 am in your
 zone" mean anything.
+
+**Running it twice in the same hour is safe now, and it was not before 2026-12-22.** The sweep
+used to decide who to email by one question — "is it their hour?" — with nothing asking whether
+they had already had it, so a job that fired twice, or a job running while you also pressed the
+button by hand, emailed everybody twice. It now checks what it has already sent (audit-2, finding
+C1), and the mailbox has a real daily ceiling behind that (finding C2).
 
 **If you only have ten minutes, do steps 1 to 5 and then just part B.**
 

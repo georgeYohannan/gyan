@@ -48,6 +48,40 @@ export default defineConfig({
     colorScheme: 'dark',
   },
   projects: [
+    // A SECOND PASS AT PHONE WIDTH, off unless asked for: GYAN_E2E_PHONE=1 npx playwright test
+    //
+    // 29 of the 33 spec files already call `page.setViewportSize(PHONE)` inside the tests that
+    // care, and `expectNoSideScroll` runs in every one of them -- so phone width is covered
+    // test by test rather than run by run, and that is the right default: it puts the check
+    // where somebody decided it mattered.
+    //
+    // What it does NOT cover is the other 400-odd tests, which run at desktop width and would
+    // behave differently at 390 if a layout broke. This project runs the WHOLE suite at phone
+    // width so that question can be answered, and it is opt-in because it roughly doubles a
+    // 45-minute run. Added 2026-12-22 by the second review round, which ran it once.
+    //
+    // It is listed FIRST so that `--project` with no argument is unambiguous, and the ordinary
+    // run is unaffected because the array is filtered below.
+    ...(process.env.GYAN_E2E_PHONE === '1'
+      ? [
+          {
+            name: 'phone',
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width: 390, height: 844 },
+              permissions: ['microphone'],
+              launchOptions: {
+                args: [
+                  '--use-fake-device-for-media-stream',
+                  '--use-fake-ui-for-media-stream',
+                  '--autoplay-policy=no-user-gesture-required',
+                  '--auto-accept-this-tab-capture',
+                ],
+              },
+            },
+          },
+        ]
+      : []),
     {
       name: 'chromium',
       use: {

@@ -17,7 +17,11 @@ import path from 'path';
 const dir = path.join(__dirname, '..', 'docs', 'security');
 const read = (name: string) => fs.readFileSync(path.join(dir, name), 'utf8');
 
-const DOCS = ['audit-1.md', 'vendors.md', 'hipaa-checklist.md', 'incident-plan.md'];
+// `audit-2.md` joined the list on 2026-12-22. It is the second full audit, and it has to be held
+// to exactly the same rule as the first: a document about security is the likeliest place in the
+// whole project for a compliance claim to get written by accident, because it is the one place
+// somebody is thinking about compliance while they type.
+const DOCS = ['audit-1.md', 'audit-2.md', 'vendors.md', 'hipaa-checklist.md', 'incident-plan.md'];
 
 describe('the security documents exist', () => {
   test.each(DOCS)('%s is there and is not a stub', (name) => {

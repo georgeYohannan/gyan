@@ -693,7 +693,11 @@ test('both screens have help, and it opens and closes', async ({ page }) => {
   await openSettingsPage(page, 'integrations');
   await byId(page, 'help-button-settingsIntegrations').click();
   await expect(page.getByRole('heading', { name: 'Integrations', level: 2 })).toBeVisible();
-  await byId(page, 'help-backdrop').click();
+  // THE CORNER OF THE BACKDROP, NOT ITS MIDDLE. The backdrop covers the whole window, so its
+  // centre point -- where a plain click lands -- is underneath the sheet at phone width, where
+  // the sheet is anchored to the bottom and fills most of the screen. The top-left corner is
+  // bare at every width, and tapping bare dark space is what a person actually does.
+  await byId(page, 'help-backdrop').click({ position: { x: 8, y: 8 } });
 
   await gotoApp(page, '/upcoming');
   await byId(page, 'help-button-upcoming').click();

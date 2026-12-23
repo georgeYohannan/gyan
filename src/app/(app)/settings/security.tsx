@@ -228,7 +228,11 @@ export default function SecurityScreen() {
                   Open your authenticator app, add an account, and scan this.
                 </Body>
                 <View style={{ alignItems: 'center', paddingVertical: Spacing.three }}>
-                  <View style={{ backgroundColor: '#FFFFFF', padding: Spacing.three, borderRadius: Radius.panel }}>
+                  <View style={{ // A QR code needs a true-white quiet zone to be scannable at all, so this one really is
+                // white rather than a panel colour. It comes from the token, which is the same value,
+                // because a hex literal in a screen is the thing __tests__/theme-test.ts exists to
+                // stop and a reader cannot tell a deliberate one from a forgotten one.
+                backgroundColor: Colors.heading, padding: Spacing.three, borderRadius: Radius.panel }}>
                     <QrCode
                       uri={setup.qrImage}
                       size={180}

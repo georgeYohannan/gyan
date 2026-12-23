@@ -2,6 +2,29 @@
 
 **Checked on 2026-11-21**, by reading each company's own pages. Nothing here is from memory. **Google and Microsoft added, and the Recall.ai section brought up to date for calendars, on 2026-12-03. OpenAI added on 2026-12-09, when it was chosen to turn passages of notes into numbers for searching by meaning. Slack and Microsoft Power Automate added on 2026-12-21, when Gyan learned to post a summary into a channel.**
 
+**Re-read on 2026-12-22** by the second security audit (`docs/security/audit-2.md`). **No new
+vendor arrived**, which is worth saying out loud: reminder emails, the newest thing that leaves
+Gyan, go through the Hostinger mailbox that recaps, invites and follow-ups already use, so there
+is no new company seeing anything. What changed is below. **Nothing in the per-vendor sections was
+re-verified against the vendors' own pages on that date**, so every Verified / Not found / Could
+not check mark still carries the date beside it and not this one.
+
+### What changed on 2026-12-22
+
+| What | Why it matters here |
+|---|---|
+| **Hostinger now sees a fourth kind of email**: reminders about to-dos, as well as recaps, invites and follow-ups. | The privacy setting reaches it, like the others: with summaries kept out of email, a reminder says how many things are waiting and names none of them. |
+| **The mailbox's 1,000-a-day ceiling is enforced at last.** It was a number in a comment that said itself that nothing enforced it. | Four senders shared it and nothing counted. Going past it does not cost money; it gets the mailbox throttled, which silently stops the emails that matter. |
+| **A reminder could have gone out twice** to every person, because the sweep had no check against what it had already sent. | More email than anybody agreed to, from a mailbox whose standing with Hostinger is the whole delivery route. Fixed before the hourly job was ever switched on. |
+| **Supabase: two facts worth adding here**, read from their own pages on 2026-12-22. | **Their backups do not cover Storage**, on any plan — "Database backups do not include objects you store via the Storage API". So recordings sit with Supabase and are backed up by nobody. And Gyan is on the **free** plan, which their pricing page lists as "Automatic backups: Not included". See `docs/launch-checklist.md`, Part 1. |
+
+**Two emails are still unsent, and both have been since November.** They are the only questions on
+this page that nobody here can answer:
+
+1. **Deepgram** — what happened to recordings sent before Gyan opted out of their training?
+2. **Recall.ai** — will they sign a BAA, and do they train on recordings? Their security page
+   still will not load.
+
 Gyan is **built to support HIPAA and GDPR requirements, pending legal review.** That is not
 the same as being HIPAA compliant or GDPR compliant, and nobody should write that anywhere
 until a lawyer has said so in writing.

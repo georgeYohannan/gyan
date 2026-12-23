@@ -17,6 +17,10 @@
  * review sends an app back for.
  */
 import { createHmac } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { safeReturnPath } from '../supabase/functions/_shared/channels/oauth';
 
 import {
   authorizeUrl,
@@ -333,5 +337,83 @@ describe('swapping the code for a connection', () => {
     ]);
     const got = await exchangeCode({ ...options, fetcher: go });
     expect(Object.keys(got).sort()).toEqual(['email', 'refreshToken']);
+  });
+});
+
+/**
+ * THE WAY BACK FROM GOOGLE AND MICROSOFT, tested as the JOIN rather than as either half.
+ *
+ * Added 2026-12-22. The second audit found that the two OAuth callbacks defend the return address
+ * differently: `channels-oauth` checks the path at the moment it uses it, while this one relied on
+ * `calendar` restricting it to a two-entry allow-list at the moment it signed it. Both were closed.
+ * Neither had both halves.
+ *
+ * It was fixed anyway because of what happened to the channels pair on 22 December: `channels`
+ * signed a whole address while `channels-oauth` put the site address in front of whatever came
+ * out, and each half was defensible on its own, which is precisely why nothing caught them
+ * together. These tests describe the join, so the same shape cannot come back here.
+ */
+describe('the way back from a calendar', () => {
+  // What calendar-oauth now does, in one line, so the two ends are exercised TOGETHER.
+  const land = (appUrl: string, returnTo: string, outcome: string): string => {
+    const base = appUrl.replace(/\/+$/, '');
+    const safe = safeReturnPath(returnTo);
+    const sep = safe.includes('?') ? '&' : '?';
+    return `${base}${safe}${sep}calendar=${encodeURIComponent(outcome)}`;
+  };
+
+  const APP = 'https://gyan.expo.app';
+
+  test('a finished connection lands on a real page of gyan', () => {
+    expect(land(APP, '/settings/integrations', 'connected')).toBe(
+      'https://gyan.expo.app/settings/integrations?calendar=connected',
+    );
+    expect(land(APP, '/upcoming', 'connected')).toBe(
+      'https://gyan.expo.app/upcoming?calendar=connected',
+    );
+  });
+
+  test('the site address cannot get in twice, even if a whole address were ever signed in', () => {
+    const landed = land(APP, `${APP}/upcoming`, 'connected');
+    expect(landed).not.toContain('apphttps');
+    expect(new URL(landed).hostname).toBe('gyan.expo.app');
+  });
+
+  test('and it cannot be turned into a way OUT of gyan', () => {
+    // A redirect reached by pressing Allow is the one moment somebody has been taught to expect
+    // to be sent onwards, which is what makes an open redirect worth more here than elsewhere.
+    for (const hostile of [
+      '//evil.test/steal',
+      'https://evil.test/steal',
+      'http://evil.test',
+      '/\\evil.test',
+      'upcoming',
+      '',
+    ]) {
+      expect(new URL(land(APP, hostile, 'connected')).hostname).toBe('gyan.expo.app');
+    }
+  });
+
+  test('every outcome word still arrives, so the screen can still say what happened', () => {
+    for (const outcome of ['connected', 'cancelled', 'failed', 'not_set_up']) {
+      const landed = land(APP, '/settings/integrations', outcome);
+      expect(new URL(landed).searchParams.get('calendar')).toBe(outcome);
+    }
+  });
+
+  /**
+   * And the function really does call it. The join above is a model of what calendar-oauth does;
+   * this is what stops the model and the code drifting apart -- the same reason prompt 20 checks
+   * `src/lib/download.ts` by reading it as text rather than by running it.
+   */
+  test('calendar-oauth really checks the path, rather than this test checking a copy of it', () => {
+    const source = readFileSync(
+      join(__dirname, '..', 'supabase', 'functions', 'calendar-oauth', 'index.ts'),
+      'utf8',
+    );
+    expect(source).toContain('safeReturnPath');
+    // Used on the way into the Location header, not merely imported and forgotten.
+    expect(source).toMatch(/const safe = safeReturnPath\(path\)/);
+    expect(source).toMatch(/Location: `\$\{base\}\$\{safe\}/);
   });
 });

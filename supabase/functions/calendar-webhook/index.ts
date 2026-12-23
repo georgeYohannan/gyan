@@ -123,6 +123,30 @@ Deno.serve(async (req) => {
     return reply({ ok: true, ignored: true });
   }
 
+  // THE SAME DELIVERY DOES NOT START A SECOND SYNC. Added 2026-12-22 by the second audit.
+  //
+  // A sync is the expensive half of this function: a page of events from the bot service, and a
+  // booking call for every meeting that moved. The signature proves the event is real and fresh;
+  // it does not prove it is new, and nothing did until now.
+  //
+  // THE SAME ASYMMETRY AS bot-webhook, and for the same reason. A `calendar` event above answers
+  // 500 when it cannot write, so the service retries it carrying the same delivery id -- claiming
+  // that one would mean a calendar that has really disconnected never gets recorded as
+  // disconnected, and recording silently stops. This branch answers 202, which the service reads
+  // as success and never retries, so there is no legitimate second delivery to protect.
+  if (event.deliveryId) {
+    const { data: firstTime, error: claimError } = await admin.rpc('claim_webhook', {
+      p_id: event.deliveryId,
+      p_source: 'calendar',
+    });
+    if (!claimError && firstTime === false) {
+      console.error('calendar webhook was a repeat of one already handled');
+      return reply({ ok: true, ignored: true });
+    }
+    // A claim that could not be written is let through: a guard against doing the same work
+    // twice must not become a new way for a moved meeting to be missed.
+  }
+
   const work = (async () => {
     // Whose calendar it is, for the notice the bot says in the meeting chat.
     const { data: who } = await admin

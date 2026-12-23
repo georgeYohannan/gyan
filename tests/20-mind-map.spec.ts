@@ -110,14 +110,39 @@ test('the map can be zoomed and put back, with buttons as well as a pinch', asyn
 
   // A map that can only be zoomed by pinching cannot be zoomed with a mouse, by somebody who
   // cannot pinch, or by this script.
-  await expect(page.getByTestId('mind-map-zoom-level')).toHaveText('100%');
+  // RELATIVE TO WHERE IT OPENS, not to 100%. A map opens at the size that FITS the space it has
+  // -- `fitScale` in `mind-map.tsx` -- so a narrow window starts at 83% and a wide one at 100%.
+  // The old version of this test wrote 100% and 125% down as facts and only passed because it
+  // had only ever been run in a wide window; at 390 pixels it read 108% and called the zoom
+  // broken. What is actually promised is a step of 25 points each way, and that is what is
+  // checked here, so the test is true at any width.
+  const level = page.getByTestId('mind-map-zoom-level');
+
+  // AND WAIT FOR THE FIT TO SETTLE BEFORE READING IT. The map cannot fit itself until it has
+  // been told how much room it has, so for the first instant it reads 100% and then drops to
+  // whatever fits -- 83% in a 390-pixel window. Reading it too early gave 100%, one press of +
+  // gave 108%, and the script called the zoom broken for the second time in one afternoon. This
+  // waits until the number has stopped moving rather than guessing how long that takes.
+  const reading = async () => ((await level.textContent()) ?? '').trim();
+  await expect
+    .poll(async () => {
+      const first = await reading();
+      await page.waitForTimeout(250);
+      return (await reading()) === first ? first : null;
+    })
+    .not.toBeNull();
+
+  const opensAt = Number((await reading()).replace('%', ''));
+  expect(opensAt).toBeGreaterThanOrEqual(75);
+  expect(opensAt).toBeLessThanOrEqual(100);
+
   await page.getByTestId('mind-map-zoom-in').click();
-  await expect(page.getByTestId('mind-map-zoom-level')).toHaveText('125%');
+  await expect(level).toHaveText(`${opensAt + 25}%`);
   await page.getByTestId('mind-map-zoom-out').click();
   await page.getByTestId('mind-map-zoom-out').click();
-  await expect(page.getByTestId('mind-map-zoom-level')).toHaveText('75%');
+  await expect(level).toHaveText(`${opensAt - 25}%`);
   await page.getByTestId('mind-map-reset').click();
-  await expect(page.getByTestId('mind-map-zoom-level')).toHaveText('100%');
+  await expect(level).toHaveText(`${opensAt}%`);
 });
 
 test('the map can be dragged around', async ({ page }) => {

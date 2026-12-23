@@ -18,6 +18,7 @@ import {
   runBotRecording,
   runSharedBotRecording,
   runStartBot,
+  reasonCodeFor,
   statusForCode,
 } from '../supabase/functions/bot/pipeline';
 import type { MeetingBotProvider } from '../supabase/functions/_shared/meeting-bot/provider';
@@ -270,8 +271,14 @@ describe('sending a bot', () => {
       }),
     });
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining('not switched on') });
+    // THE POINT OF THIS TEST: the paid service was never asked. Nothing was spent.
     expect(asked).toBe(false);
-    expect(calls.map((c) => c.name)).toEqual(['start_bot_note']);
+    // The refusal is written down, which costs nothing and is new as of 2026-12-22: until then
+    // `bot_attempts` had a 'refused' result that nothing ever wrote, so the one place built to
+    // show a cap being hit read zero for ever.
+    expect(calls.map((c) => c.name)).toEqual(['start_bot_note', 'record_bot_attempt']);
+    const written = calls.find((c) => c.name === 'record_bot_attempt');
+    expect(written?.args).toMatchObject({ p_result: 'refused', p_reason_code: 'not_enabled' });
   });
 
   test.each([
@@ -840,5 +847,49 @@ describe('one bot, several notes', () => {
     expect(results).toEqual([]);
     expect(asked).toBe(0);
     expect(calls).toEqual([]);
+  });
+});
+
+/**
+ * EVERY REFUSAL GETS ITS OWN SHORT WORD, and none of them is a sentence.
+ *
+ * `bot_attempts` exists to answer "how often does a bot actually work, per platform", and its
+ * standing promise is that no words from any meeting ever reach it: no title, no link, no
+ * participant, no address. The database's raw error text is the one place such a thing could
+ * leak in, so a refusal is translated into Gyan's own vocabulary before it is written.
+ *
+ * The column is 40 characters. These are all well inside it.
+ */
+describe('the word written down for a refused bot', () => {
+  test.each([
+    ['bot_not_enabled', 'not_enabled'],
+    ['bot_no_hours', 'no_hours'],
+    ['bot_hours_used', 'hours_used'],
+    ['bot_day_cap_account', 'day_cap_account'],
+    ['bot_day_cap_service', 'day_cap_service'],
+    ['limit_reached', 'monthly_limit'],
+    ['platform_off', 'platform_off'],
+    ['bad_platform', 'bad_platform'],
+    ['no_consent', 'no_consent'],
+    ['not_allowed', 'not_allowed'],
+  ])('%s is written down as %s', (code, word) => {
+    expect(reasonCodeFor(code)).toBe(word);
+    expect(reasonCodeFor(code).length).toBeLessThanOrEqual(40);
+  });
+
+  test('a code nobody has seen before still gets a word rather than nothing', () => {
+    expect(reasonCodeFor('something_entirely_new')).toBe('refused');
+  });
+
+  /**
+   * THE ONE THAT MATTERS: a database error carrying a meeting's own words must not end up in the
+   * table. Postgres puts the offending value into some of its messages, so this is not far-fetched.
+   */
+  test('a refusal carrying a meeting title does not write the title', () => {
+    const nasty = 'not_allowed: while booking "Acme layoffs Q3 - confidential"';
+    const written = reasonCodeFor(nasty);
+    expect(written).toBe('not_allowed');
+    expect(written).not.toContain('Acme');
+    expect(written).not.toContain('confidential');
   });
 });
