@@ -95,6 +95,7 @@ load-bearing. Every line here was checked, not assumed.
 | **Path traversal, open redirect, SSRF through a pasted webhook, and email header injection** are each closed, with the reasoning written down at each site. | Re-read all four. The Teams host check's leading-dot subtlety is correct. |
 | **No log line anywhere carries a meeting's words, an address or a key.** | Enforced by a test that reads every server file. |
 | **No user-facing string anywhere in the app mentions HIPAA, GDPR or a BAA.** | Grepped the whole repo; see Part 4. |
+| **An outsider with a valid login cannot reach another account's note through any function**, including the ones that take a note id in the body. | Tried live on 2026-12-23 as B against a real note of A's: chat 403, four more 400, and export returns only B's own account. See Part 3, the attacker pass. |
 
 ---
 
@@ -614,6 +615,56 @@ third real login on the test project, which the founder is creating by hand as
 `TEST_USER_C_EMAIL` / `TEST_USER_C_PASSWORD`. Until then, what is proved is the database layer —
 which is where the rules actually live — and the HTTP half is written up as numbered steps in
 `docs/testing/prompt-23.md` rather than reported as a pass nobody got.
+
+### The attacker pass, added 2026-12-23 at the founder's request
+
+The founder asked for "fake penetration testing with fake data" after finishing the by-hand
+checklist. This is **not** a penetration test of the running service by an outside party — nobody
+attacked the infrastructure, and Supabase's own layers were not touched. It is Gyan's own doors,
+tried from the outside with forged and borrowed credentials, on the test project, against made-up
+data. Every attempt was turned away, and every attempt is now a standing test in
+`__tests__/edge-doors-test.ts` (24 door checks) and the IDOR block beside them (7 more), so a guard
+that is weakened later fails a test rather than going unnoticed.
+
+What was tried, and what came back:
+
+| Tried | Answer |
+|---|---|
+| `bot-webhook` and `calendar-webhook` with no signature, and with a forged one | **401**, every time |
+| `calendar-oauth` and `channels-oauth` with a forged `state` | **302 to `…=rejected`** — the forged state is never trusted |
+| `unsubscribe` with a made-up token | **400 `bad_token`**, and it does not say whose |
+| `share-view` with 64 random hex | **200 `not_found`** on purpose (a 404 would reveal whether a link exists), carrying no note |
+| the nine login-only functions with no token | **401** `UNAUTHORIZED_NO_AUTH_HEADER` |
+| `reminders` and `retention` with the **publishable** key as a bearer token | **403 `not_allowed`** — the key printed into every phone buys nothing |
+| `select *` on `meetings`, `profiles`, `accounts`, `integrations`, `audit_log`, `security_settings`, `plans` with the anon key | **401 `42501` permission denied** — refused at the grant, not shown an empty list |
+| the deployed site asked for a source map, `.env`, and a directory listing | **404 / 403** — nothing served |
+
+**The one worth dwelling on, because it is the classic finding: IDOR.** Several functions take a
+`meeting_id` in the request body. As **B, a complete outsider**, each was handed a **real note of
+A's** (read as A, so nothing was seeded):
+
+- `chat` → **403 `not_allowed`**, no content. It reads the note through the caller's own login, so
+  row-level security hides it and the function refuses.
+- `follow-up`, `mind-map`, `summarize`, `channels` → **400 `bad_request`**, no content.
+- `export` → **200**, and this is the one that needed looking at rather than trusting: `export`
+  takes no note id at all, it exports the *caller's* account. The injected id changed nothing. The
+  file it produced was fetched and read: it landed in **B's own folder**, held B's own id and
+  email, and contained **no trace of A's account or A's note**. The 200 is correct, not a leak.
+
+No cross-account read succeeded by any route. The account a function acts on comes from the
+caller's token, never from the body, and the one function that takes an id uses it only to look
+the note up under the caller's own login.
+
+**Found on the way, and it is a real gap in the founder's own setup, not in Gyan:** `TEST_USER_C`
+in `.env.local` could not log in. Two faults, one after the other — the email was `@hotmail.com`
+where the account the founder actually made is `@gmail.com` (fixed, since an email is not a
+secret and the project's auth log settled which was real), and the **password** stored there still
+does not match the account. The log shows `gyangeorge364@gmail.com` signing in cleanly by hand, so
+the account and its real password are good; the copy in `.env.local` is stale. This is exactly the
+failure the memory note *"test user password goes stale in .env.local"* describes, and it blocks
+the member-role half of the IDOR test (the part that should *succeed*) until the founder puts C's
+real password in. The outsider half — the part that proves the refusal — needed only A and B and
+is done.
 
 ---
 

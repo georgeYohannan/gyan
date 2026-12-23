@@ -86,6 +86,16 @@ outsider. You have two. Make a third:
 4. On your main test account, go to **Settings → Team** and invite that address, so C is a
    **member** of your account while B stays an outsider.
 
+> **Get C's email AND password exactly right in `.env.local`.** On 2026-12-23 both were wrong:
+> the email read `@hotmail.com` where the account was `@gmail.com`, and the password did not
+> match the account at all. A and B logged in; C did not, which blocked the member half of the
+> automated permission test. To check all three in one second:
+> ```
+> GYAN_REQUIRE_LIVE_RLS=1 npx jest supabase-rls edge-doors
+> ```
+> A failure that says a user "could not log in" is a wrong email or password in `.env.local`, not
+> a bug in Gyan — see the memory note on stale test passwords.
+
 > **If the confirmation email does not arrive -- read this before retrying.** It happened on
 > 2026-12-23 and the project's own auth log explained it:
 >
@@ -310,7 +320,7 @@ watched.** These five are the ones only you can do:
 | What | Result |
 |---|---|
 | Type check | clean |
-| Unit tests | **3,499 → 3,585**, all passing |
+| Unit tests | **3,499 → 3,630**, all passing (the jump since the review is the deploy check and the attacker-pass tests) |
 | Live database checks | **374 → 411**, all passing |
 | Browser scripts, **both widths in one run** | **1,328 passed, 54 skipped, 0 failed**, in 2.0 hours -- 691 scripts at 1280 x 720 and the same 691 at 390 x 844 |
 | Why 54 skipped | 50 are the recording scripts, which this machine's test browser cannot run because it has no microphone and cannot capture a tab's sound. 4 are the two audio-player scripts at each width -- see Q12 in `docs/security/audit-2.md`. **None is a failure, and none has ever run on this machine.** |
