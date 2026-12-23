@@ -196,6 +196,24 @@ twice (finding C1).
 - [ ] **One thing that has caught us before:** building with dotenv turned off to keep that switch
       out also strips the Supabase settings, and the site then loads and cannot reach the database
       at all. Check the built bundle contains the project address **before** deploying.
+- [ ] **Deploy, then check the site rather than the build.** Nothing connects GitHub to the web
+      host: merging changes the live site not at all. The whole command, as run on 2026-12-23:
+
+      ```
+      EXPO_PUBLIC_GYAN_TEST_TOOLS=0 npx expo export -p web
+      npx eas-cli@latest deploy --prod
+      npm run check:deployed
+      ```
+
+      `npm run check:deployed` asks the live site for **every** screen this code has and prints
+      PRESENT or MISSING. It exists because "the live site is behind" has cost time four times —
+      11, 15 and 17 December, and again on the 23rd, when a reminder email's "Turn these off"
+      link landed on Unmatched Route because three screens had never been deployed.
+- [ ] **Promotion can lag.** On 2026-12-23 `deploy --prod` reported *"Promoted deployment to
+      production"* and the live address still served the previous build for a few minutes, while
+      the deployment's own `gyan--<id>.expo.app` address already served the new one. **Check the
+      deployment URL first**; if it is right and the production address is not, wait and check
+      again rather than deploying a second time.
 - [ ] **`meeting_bot_enabled` stays OFF for every account**, and it can only be turned on by hand,
       one account at a time, in the dashboard — the function that saves bot settings cannot write
       that field whatever it is handed. **It stays off until a lawyer has read the consent

@@ -31,6 +31,11 @@ A non-technical founder who has never built a mobile app. Explain what you are d
 - Run tests: npm test (Jest with jest-expo). Watch mode: npm run test:watch
 - Type check: npm run typecheck
 - Run type check and tests together: npm run check. Run it before saying work is done
+- Is the live website up to date? npm run check:deployed. **Nothing connects GitHub to
+  gyan.expo.app** -- merging changes the live site not at all, and it is rebuilt by hand with
+  `EXPO_PUBLIC_GYAN_TEST_TOOLS=0 npx expo export -p web` then `npx eas-cli@latest deploy --prod`.
+  This has cost time four times, most recently on 2026-12-23. The command asks the live site for
+  every screen this code has and prints PRESENT or MISSING.
 - Lint: npm run lint. **It really runs as of 2026-12-22, and it did not before.** This line used
   to say "the Expo starter code has known lint warnings that are not fixed yet", which was not
   true: there was no eslint config and eslint was not installed, so nothing had ever looked. The

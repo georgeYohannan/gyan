@@ -81,6 +81,7 @@
     "reset-project": "node ./scripts/reset-project.js",
     "check:supabase": "node scripts/check-supabase.js",
     "check:redirects": "node scripts/check-redirects.js",
+    "check:deployed": "node scripts/check-deployed.js",
     "fake:notes": "node scripts/fake-notes.js",
     "fake:notes:count": "node scripts/fake-notes.js --count",
     "fake:notes:remove": "node scripts/fake-notes.js --remove",

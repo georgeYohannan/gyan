@@ -222,6 +222,19 @@ Each of these is a fix. None of them should be visible. **That is the test.**
 This is the one page in Gyan a complete stranger lands on, and until this round it had **no
 screen-reader labels at all**.
 
+> **If that link gives you "Unmatched Route" — the site, not the code.** This happened on
+> 23 December. Nothing connects GitHub to `gyan.expo.app`: merging changes the live site not at
+> all, and it is rebuilt by hand. The site was the 21 December build, so the three screens
+> prompt 22 added — **Reminders settings, the action item hub, and this unsubscribe page** — were
+> not on it, while the server function behind this page was live all along. Deployed and verified
+> on 23 December; there is now a one-second check for it:
+>
+> ```
+> npm run check:deployed
+> ```
+>
+> It asks the live site for every screen this code has and prints PRESENT or MISSING for each.
+
 1. Find any reminder email Gyan has sent you and click **"Turn these off"** at the bottom.
 2. Turn on VoiceOver (iPhone: Settings → Accessibility → VoiceOver) or your computer's screen
    reader, and open that link again.
