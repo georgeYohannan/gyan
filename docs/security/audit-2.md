@@ -491,6 +491,11 @@ fits itself to the screen and then steps. What this says about the suite is wort
 **690 scripts had only ever proved the app works in a 1280-pixel window**, and the phone-width
 project added this round is what turned that from an assumption into a measurement.
 
+The measurement, with the round's final code: **1,328 passed, 54 skipped, 0 failed, in 2.0 hours**
+-- 691 scripts at 1280 x 720 and the same 691 at 390 x 844. Of the 54 skipped, 50 are the
+recording scripts and 4 are the audio-player pair at each width; neither group has ever run on this
+machine, for the reasons in Q12, and the skips are declared by the scripts rather than silent.
+
 ### Q12 — Two tests blamed the audio player for something the browser could not do *(test quality — fixed)*
 
 Late in the round the two scripts that need a recording to really **play** began failing, on the

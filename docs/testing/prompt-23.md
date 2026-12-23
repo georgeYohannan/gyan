@@ -250,8 +250,9 @@ watched.** These five are the ones only you can do:
 | Type check | clean |
 | Unit tests | **3,499 → 3,585**, all passing |
 | Live database checks | **374 → 411**, all passing |
-| Browser scripts, web width | **690**, all passing |
-| Browser scripts, phone width (390 x 844) | the same 690, run at phone width for the first time. Four failed, **none of them an app bug**, all four fixed -- see Q11 in `docs/security/audit-2.md` |
+| Browser scripts, **both widths in one run** | **1,328 passed, 54 skipped, 0 failed**, in 2.0 hours -- 691 scripts at 1280 x 720 and the same 691 at 390 x 844 |
+| Why 54 skipped | 50 are the recording scripts, which this machine's test browser cannot run because it has no microphone and cannot capture a tab's sound. 4 are the two audio-player scripts at each width -- see Q12 in `docs/security/audit-2.md`. **None is a failure, and none has ever run on this machine.** |
+| Running at phone width at all | **done for the first time in this project's life.** Four scripts failed, **none of them an app bug**, all four fixed -- see Q11 in `docs/security/audit-2.md` |
 | Home, first ten notes, **with 1,000 notes** | **199 ms** (it was 148 ms with 433, so paging is doing its job) |
 | Searching one word, with 1,000 notes | **143 ms** |
 | The action item hub, 458 open to-dos | **126 ms** |
