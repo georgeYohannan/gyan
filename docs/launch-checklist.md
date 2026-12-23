@@ -204,6 +204,43 @@ twice (finding C1).
 - [ ] **Store builds** against the production project, with `com.gyantechai.gyan` — which neither
       store lets you change after publishing.
 
+### Email that actually arrives, which is not the same as email that is sent
+
+Supabase Auth sends the sign-up confirmation and the password reset through **gyan's own Hostinger
+mailbox** (custom SMTP, set up 2026-12-15). That part works and was checked live on 2026-12-23:
+`auth.email.smtp.enabled` is true, host `smtp.hostinger.com`, port 465, user
+`gyan@gyantechai.com`, and the hourly allowance reads **30**, which is what Supabase's own page
+says the Dashboard sets it to.
+
+**What is missing is DKIM.** Checked the same day:
+
+| Record | gyantechai.com | |
+|---|---|---|
+| SPF | `v=spf1 include:_spf.mail.hostinger.com ~all` | present |
+| DMARC | `v=DMARC1; p=none` | present, monitoring only |
+| DKIM | nothing at twelve selectors, including Hostinger's `hostingermail1`, `2` and `3` | **missing** |
+
+Supabase asks for all three: *"Work with your email sending service to configure DKIM, DMARC and
+SPF for your sending domain. This will significantly increase the deliverability of your
+messages."* DMARC still passes today because SPF passes and aligns, so this is not a hole somebody
+can walk through -- it is the difference between an email landing in the inbox and landing nowhere.
+
+- [ ] **Turn DKIM on at Hostinger** and publish the records it gives you. This is a DNS change and
+      an afternoon at most.
+- [ ] **Move DMARC off `p=none`** once DKIM has been signing for a couple of weeks -- `p=none`
+      asks nobody to do anything.
+- [ ] **Send a real sign-up to a brand-new address on each of Gmail, Outlook and iCloud**, and
+      check the spam folder each time, not just the inbox. This is the only test that counts.
+- [ ] **Decide whether an ordinary mailbox is still the right sender.** Supabase lists Resend, SES,
+      Postmark, SendGrid, ZeptoMail and Brevo, and advises *"Use separate services for Auth and
+      marketing messages"* and *"Have another SMTP service set up on stand-by."* Gyan uses one
+      mailbox for everything, with a 1,000-a-day ceiling and no record of what bounced.
+
+> **Two limits that look like faults and are not.** A second confirmation to the same address
+> inside **60 seconds** is refused with `over_email_send_rate_limit`, and the whole project may
+> send **30 auth emails an hour**. The app already turns the first into *"Too many tries. Wait a
+> few minutes, then try again."* Neither is a bug, and both will be mistaken for one.
+
 ### Error monitoring, of which there is none
 
 **There is no error monitoring in Gyan at all.** No Sentry, no `expo-observe`, nothing in

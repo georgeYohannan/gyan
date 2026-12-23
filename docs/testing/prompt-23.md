@@ -5,7 +5,7 @@ speed and accessibility, across everything built since the first audit in Novemb
 bot, calendars, recording, sharing, exports, templates, speaker names, follow-up emails, Slack and
 Teams, the action item hub and reminders.
 
-**Twenty-four problems were found and seventeen are fixed.** The three worth knowing:
+**Twenty-seven problems were found and twenty are fixed.** The three worth knowing:
 
 1. **The reminder sweep could have emailed every customer twice** — and you were about to be told
    to put it on an hourly timer.
@@ -83,6 +83,26 @@ outsider. You have two. Make a third:
    ```
 4. On your main test account, go to **Settings → Team** and invite that address, so C is a
    **member** of your account while B stays an outsider.
+
+> **If the confirmation email does not arrive -- read this before retrying.** It happened on
+> 2026-12-23 and the project's own auth log explained it:
+>
+> | Your clock | What | Result |
+> |---|---|---|
+> | 12:47:14 | `POST /signup`, confirmation requested | **200**, took 1.7 seconds |
+> | 12:47:57 | the same sign-up again, 43 seconds later | **429** `over_email_send_rate_limit` |
+>
+> **The 429 is not the fault.** A second email to the same address inside **60 seconds** is
+> refused on purpose, and the app says *"Too many tries. Wait a few minutes, then try again."*
+> Pressing Sign up again is the one thing that cannot help.
+>
+> 1. **Look in Spam and Promotions**, not just the inbox. The domain publishes SPF and DMARC but
+>    **no DKIM** -- see the email section of `docs/launch-checklist.md`.
+> 2. **You do not need the email at all to finish this step.** In the Supabase dashboard, go to
+>    **Authentication → Users**, find the address, and confirm it by hand. The account is already
+>    made; only the confirmation is missing.
+> 3. To read the log yourself:
+>    `npx supabase logs --remote --service auth --since 1h`
 
 **What is already proved without it:** every table and every rule, three ways, against a real
 Postgres — 411 checks, no gaps. What C is for is the layer above that: the screens and the server
