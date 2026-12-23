@@ -445,8 +445,19 @@ date to a different promise, which is worse than losing it. It is written down i
       https://<your-project>.supabase.co/functions/v1/reminders
     ```
 
-29. **Check your email.** It should list the overdue to-do, say how late it is, name the meeting
-    it came from, and have a button reading **See them all in gyan**.
+    **This command is the only thing that sends anything.** Nothing in gyan runs on a timer
+    until you do part A step 8, which is deliberately last and deliberately yours. So there is
+    no later moment at which the email turns up by itself -- if this command reports
+    `"sent":0`, nothing was sent and nothing is queued.
+
+    **Check `considered` and `sent` in the answer before you go looking in your inbox.** The
+    one that matters is `"sent":1`. If it says `"considered":0,"sent":0`, go back to step 27:
+    the hour and zone have to agree with the clock, and this command only ever sends for the
+    hour it is run in.
+
+29. **Check your email. It should already be there** -- the send happens while the command is
+    running, not minutes later. It should list the overdue to-do, say how late it is, name the
+    meeting it came from, and have a button reading **See them all in gyan**.
 
 30. **Press "Turn reminders off" at the bottom of that email.**
 
@@ -504,7 +515,7 @@ waiting without naming any of them.
 | **A Teams address is refused that you are sure is right** | gyan accepts addresses on `powerplatform.com` and on `logic.azure.com`, and nothing else. Microsoft does not document where these live, so if they move again there is no page to check against — the refusal names the host it got, so send me that line and I will widen it. |
 | **No card on Home** | Correct when nothing is open. An empty card saying "0 things to do" would take the space the notes go in. |
 | **`considered: 0` from the reminder sweep** | Your chosen hour is not the hour it is now in your zone. The sweep is meant to be run every hour. |
-| **The reminder email never arrives** | Check Supabase → Edge Functions → `reminders` → Logs. The mailbox caps at 1,000 a day, which you will not hit testing. |
+| **The reminder email never arrives** | First read the answer the sweep gave you. `"sent":0` means it never tried, which is the hour (step 27), not the email. And nothing sends on a timer until part A step 8 is done, so waiting does not help — the command in step 28 is what sends. If it said `"sent":1` and still nothing came, check Supabase → Edge Functions → `reminders` → Logs. The mailbox caps at 1,000 a day, which you will not hit testing. |
 
 ---
 

@@ -5,7 +5,9 @@ speed and accessibility, across everything built since the first audit in Novemb
 bot, calendars, recording, sharing, exports, templates, speaker names, follow-up emails, Slack and
 Teams, the action item hub and reminders.
 
-**Twenty-seven problems were found and twenty are fixed.** The three worth knowing:
+**Twenty-eight problems were found and twenty-one are fixed.** The twenty-eighth is the one
+you found yourself on 23 December, posting to Teams -- see Q13 in `docs/security/audit-2.md`.
+The three worth knowing:
 
 1. **The reminder sweep could have emailed every customer twice** — and you were about to be told
    to put it on an hourly timer.
@@ -155,6 +157,33 @@ Each of these is a fix. None of them should be visible. **That is the test.**
       table behind it is no longer readable from the app at all, so if this screen had been
       reading it directly, it would now be blank.)*
 - [ ] **A note still posts to a channel.** Open a Ready note → More → Post to a channel → Post.
+
+> **If Teams says "Posted" and nothing arrives.** This happened on 23 December and it is open
+> item 17. **Slack and Teams are not the same promise.** Slack's webhook answers only after it has
+> posted, so "Posted" is true. A Teams Workflows address answers that it has *accepted* the
+> request, and Microsoft documents neither the status code nor whether it waits for the flow to
+> run — so Gyan genuinely cannot tell you whether the message arrived.
+>
+> Gyan's side has been checked and is working: the address passes the check, the request is sent,
+> Microsoft takes it (the `channels` function answered 200 every time), the card is far under
+> Microsoft's 28 KB limit, and the "Open in gyan" link is a real address. One mismatch was found
+> and fixed — the attachment was missing `contentUrl: null`, which Microsoft's own schema calls
+> required. **Redeploy `channels` and try once more before anything else:**
+>
+> ```
+> npx supabase functions deploy channels
+> ```
+>
+> If it still does not arrive, everything left is in **your** Workflows app, where Gyan cannot see:
+>
+> 1. In Teams, open **Workflows → Home → Your workflows**. Is the flow **switched on**?
+> 2. Does it still have an owner? Microsoft warns a workflow "can become orphan flows in the
+>    absence of an owner."
+> 3. Open the flow and look at its **run history** — that is the only place the actual error is.
+> 4. Check the flow posts to **the channel you are watching**. A workflow is tied to its owner,
+>    not to a team, so it is easy to create one against a different channel than you expect.
+> 5. Re-copy the address from the step called **"When a Teams webhook request is received"**. An
+>    address from a different or deleted flow still looks right to Gyan and still answers.
 - [ ] **A browser recording still finishes.** New note → Record meeting → record for two minutes →
       Stop. It should go all the way to Ready. *(Joining the pieces no longer spends your
       transcription allowance, which it used to, up to 24 times for one recording.)*

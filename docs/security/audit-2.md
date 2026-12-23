@@ -50,8 +50,11 @@ sign: the list exists so a copy-paste cannot quietly add a seventh.
 **Nothing found in this audit could have let one customer read another customer's notes.** That
 is the thing that would end the business, and it is the thing that is strongest.
 
-**Twenty-seven problems were found. None is severe. Twenty are fixed in this round.** Three of the
-twenty-seven are about this round's own work rather than Gyan's: a fix of mine put two buttons
+**Twenty-eight problems were found. None is severe. Twenty-one are fixed.** Twenty-seven came out
+of the review itself; **the twenty-eighth was found by the founder on 2026-12-23**, working
+through the manual checklist, when a post to Teams said "Posted" and never arrived. That one is
+Q13, and finding it that way is the argument for the checklist. Three of the twenty-seven are
+about this round's own work rather than Gyan's: a fix of mine put two buttons
 with the same name on one screen, running the browser scripts at phone width for the first time
 broke four more, and two scripts blamed the audio player for something the test browser could not
 do. They are written up at Q10, Q11 and Q12 rather than quietly corrected. The three worth knowing about:
@@ -536,6 +539,39 @@ sits at zero, the test fails, which is the reason for keeping it. The honest res
 `docs/testing/prompt-23.md` asks for it to be confirmed by hand — it takes five seconds and a
 person can hear the answer.
 
+### Q13 — "Posted to Teams" is a claim Gyan cannot check *(found in testing — one half fixed)*
+
+Found on 2026-12-23, while the founder was working through Part C: a post to Slack arrived, the
+same post to Teams said **"Posted to gyan"** and no message appeared in the channel.
+
+**What was established, from the project's own logs rather than from reasoning.** All four
+`channels` calls answered **200**, which means `postToChannel` saw a 2xx from Microsoft: the
+address passed `isTeamsWebhook`, the request was sent, and Microsoft took it. The card is also not
+too big — `fit()` caps a post at 3,500 characters against Microsoft's documented 28 KB limit — and
+`GYAN_APP_URL` is set, so the card's "Open in gyan" link is a real `https` address rather than the
+bare `/note/<id>` that an unset variable would have produced.
+
+**The one real mismatch, now fixed.** Microsoft's connector reference gives the trigger's request
+body as a table, and the row for `contentUrl` reads *"yes | string | Value should always be null"*
+— required, and required to be null. **Gyan omitted the field entirely.** Their own JavaScript
+sample sends `"contentUrl": null`; one of their Base64 examples omits it, which is presumably why
+Gyan did too and why nothing caught it. It is now sent, with a test, and reverting the fix makes
+that test fail. **This is not proven to have been the cause** — it is the only difference between
+what Gyan sent and what Microsoft documents, which is a different and weaker claim.
+
+**The half that is not fixed is the honest one.** Slack's webhook answers 200 after it has posted,
+so "Posted" is true. For Teams, **Microsoft documents neither the status code their trigger
+returns nor whether it answers before or after the flow runs** — checked on 2026-12-23 across the
+support page, the connector reference and the incoming-webhook page; the Power Automate page that
+would say is a 404. So a 2xx from a Workflows address cannot be read as "the message arrived", and
+Gyan says "Posted" on the strength of one anyway. Everything after that acceptance — whether the
+flow is switched on, whether it still has an owner (Microsoft warns that workflows "can become
+orphan flows in the absence of an owner"), whether its run failed — is invisible to Gyan and
+visible only in the customer's own Workflows app.
+
+That is a wording problem rather than a bug, and it is **not** fixed in this round: changing what
+that message says is a screen change, and this round is a review. Open item 17.
+
 ---
 
 ## Part 3. The permission test: owner, member, outsider
@@ -686,8 +722,9 @@ Nothing here is hidden. Items marked **yours** cannot be fixed in code.
 | 12 | **No review of any vendor's own security.** | See `docs/security/vendors.md`, and its Verified / Not found / Could not check rule. | Yours |
 | 13 | **No legal review.** The consent wording is still `DRAFT` in four places and says so on screen. | See `docs/legal-checklist.md`. | Yours |
 | 14 | **Several help buttons on one screen are still all called "Help."** Fixed on Settings → Integrations; still true of the note screen and every dialog on it. | A screen reader reads out two or three identical buttons. The browser scripts already work around it with `.last()`. See Q10. | Mine, next round |
-| 16 | **The domain publishes SPF and DMARC but no DKIM**, so every email Gyan sends -- sign-up confirmations, password resets, recaps, invites, reminders -- leans on SPF alone at Gmail and the rest. Checked on 2026-12-23: `gyantechai.com` answers `v=spf1 include:_spf.mail.hostinger.com ~all` and `_dmarc` answers `v=DMARC1; p=none`, while **twelve selectors returned nothing**, including Hostinger's own `hostingermail1/2/3`. Supabase's SMTP page asks plainly for all three: *"Work with your email sending service to configure DKIM, DMARC and SPF for your sending domain. This will significantly increase the deliverability of your messages."* | Found the way these things are always found: a confirmation email to a new Gmail did not arrive. DMARC still passes on SPF alignment, so this is deliverability rather than a hole -- but a confirmation email nobody receives is a customer who cannot sign up, which is the same launch blocker found on 2026-12-15 wearing different clothes. | Yours, before launch |
 | 15 | **The Supabase CLI calls the only project `production`.** `supabase migration list --remote` prints *"Target: project gyan · production"* — that is Supabase's own label on the single project, not a second one. | Nothing is wrong today, but the moment a real production project exists, the CLI's linked project is still this one, and `db push --remote` would go to the wrong place. See the launch checklist. | Yours, at launch |
+| 16 | **The domain publishes SPF and DMARC but no DKIM**, so every email Gyan sends -- sign-up confirmations, password resets, recaps, invites, reminders -- leans on SPF alone at Gmail and the rest. Checked on 2026-12-23: `gyantechai.com` answers `v=spf1 include:_spf.mail.hostinger.com ~all` and `_dmarc` answers `v=DMARC1; p=none`, while **twelve selectors returned nothing**, including Hostinger's own `hostingermail1/2/3`. Supabase's SMTP page asks plainly for all three: *"Work with your email sending service to configure DKIM, DMARC and SPF for your sending domain. This will significantly increase the deliverability of your messages."* | Found the way these things are always found: a confirmation email to a new Gmail did not arrive. DMARC still passes on SPF alignment, so this is deliverability rather than a hole -- but a confirmation email nobody receives is a customer who cannot sign up, which is the same launch blocker found on 2026-12-15 wearing different clothes. | Yours, before launch |
+| 17 | **Gyan tells people a Teams post succeeded when it only knows Microsoft accepted it.** Slack answers after posting; the Workflows trigger's status code and timing are undocumented. See Q13. | A customer sees "Posted" and nothing arrives, and nothing in Gyan can tell them why. The fix is a sentence that says what is actually known, plus somewhere to look. | Mine, next round |
 
 ### What is explicitly NOT covered by this audit
 
