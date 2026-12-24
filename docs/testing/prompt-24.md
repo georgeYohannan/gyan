@@ -25,26 +25,57 @@ dashboards, and I cannot do any of them for you.
 ### A1. Pay for two things (about $44 a month in total)
 
 ```
- 1. Expo: upgrade to the Starter plan.             $19/month, cancel any time
+ 1. Expo: upgrade THE ACCOUNT THAT ALREADY OWNS gyan.  $19/month, cancel any time
     https://expo.dev/accounts/kygeorge/settings/billing
-    WHY: a custom domain is not on the free plan. The paid plan also keeps every old
-    version of the website for 90 days instead of 30 -- which is the thing that makes
-    "put it back" take thirty seconds.
+    That is `kygeorge` -- app.json says "owner": "kygeorge". Do NOT make a new Expo
+    account or move the project first.
+    WHY THAT ONE: Expo bills per ACCOUNT, and the custom domain is unlocked for the
+    projects that account owns. A plan on any other account does nothing for gyan.
+    WHY AT ALL: a custom domain is not on the free plan, and the paid plan keeps every
+    old version of the website for 90 days instead of 30 -- which is the thing that
+    makes "put it back" take thirty seconds.
+    IF YOU WANT A COMPANY STRUCTURE LATER: convert the personal account into an
+    Organisation (Settings -> Advanced -> Convert your account into an organisation).
+    Expo say the subscription, the credentials, updates and push notifications all
+    continue without interruption. That is the tidy route. Creating a separate
+    organisation and TRANSFERRING gyan into it is the route to avoid -- a project can
+    only ever be transferred four times.
 
  2. Supabase: create a NEW ORGANISATION, and put it on Pro.   $25/month
     https://supabase.com/dashboard
-    WHY A NEW ORGANISATION, not the one you have: Supabase charges per organisation.
-    Putting the existing one on Pro would charge you for the test project too. A separate
-    organisation also means the live project's keys and the test project's keys are not
-    in the same place, which is the whole point of this round.
+    Your plan, from 2026-12-24: organisation `gyantech-prod`, holding the project
+    `gyan-prod`, with the gyantechai.com website's project added to the SAME
+    organisation later. Same Supabase login throughout -- you are not making a second
+    account, and you cannot "upgrade an account" in Supabase at all. You upgrade an
+    ORGANISATION. Your existing organisation keeps gyan-test and stays free.
+    WHY THIS IS RIGHT: Supabase bills per organisation, and the quotas for egress,
+    storage, edge function calls and monthly active users are POOLED across every
+    project in one. Two projects in one Pro organisation is about $35/month; the same
+    two in separate Pro organisations is $50. (Database size is NOT pooled: 8 GB per
+    project.)
     WHY PRO AT ALL: the free plan has NO BACKUPS. None. That is the only thing on this
     page that cannot be fixed after the fact.
+    AND THE ONE THING IT COSTS YOU -- read this before you add anybody:
+      On Pro, a person you add to an organisation gets their role on EVERY project in
+      it. Supabase's own words: "If a member has an organization-level role, they will
+      have the corresponding permissions across all current and future projects within
+      that organization." Even their lowest useful role, Developer, can read a
+      project's service key, run SQL, delete storage files and restore backups.
+      Limiting somebody to one project needs PROJECT-SCOPED ROLES, and those are
+      "only available on the Team and Enterprise plans" -- Team is $599/month.
+      SO: while you are the only person with dashboard access, this costs you nothing.
+      The day you give a web designer access to the gyantechai.com project, you have
+      given them the customer meeting database too. On that day, move the website into
+      its own organisation.
+    ONE MORE THING WORTH KNOWING: the free-project allowance is TWO IN TOTAL, counted
+    across every organisation where you are Owner or Administrator -- not two per
+    organisation. gyan-test is one of them.
 ```
 
 ### A2. Make the live project
 
 ```
- 3. Inside the new organisation, create a project called  gyan-prod
+ 3. Inside `gyantech-prod`, create a project called  gyan-prod
  4. Region: pick one in the United States.
  5. Save the database password somewhere you will still have it in a year.
     Not in a chat message. You cannot look it up again later.
