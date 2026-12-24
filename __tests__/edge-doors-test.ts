@@ -209,9 +209,16 @@ maybeIdor('a signed-in outsider cannot reach another account\'s note by its id',
     return { status: res.status, body: parsed };
   }
 
+  // C is a MEMBER of A's account, so C is the positive control: the boundary must let a
+  // teammate through, or it is not a boundary, it is a wall. C is optional -- without it the
+  // outsider refusals still run; with it, the one test below proves the cut goes the right way.
+  const cReady = !!(env.TEST_USER_C_EMAIL && env.TEST_USER_C_PASSWORD);
+  let cToken = '';
+
   beforeAll(async () => {
     const aToken = await token(env.TEST_USER_A_EMAIL!, env.TEST_USER_A_PASSWORD!);
     bToken = await token(env.TEST_USER_B_EMAIL!, env.TEST_USER_B_PASSWORD!);
+    if (cReady) cToken = await token(env.TEST_USER_C_EMAIL!, env.TEST_USER_C_PASSWORD!);
     const mine = await asUser<{ id: string; account_id: string }[]>(aToken, 'meetings?select=id,account_id&limit=1');
     aNote = mine[0]?.id ?? '';
     aAccount = mine[0]?.account_id ?? '';
@@ -220,6 +227,16 @@ maybeIdor('a signed-in outsider cannot reach another account\'s note by its id',
   test('A has at least one note to aim at (otherwise this proves nothing)', () => {
     if (!aNote) throw new Error('A has no notes in the test project — make one, then re-run, so the IDOR check has a target.');
     expect(aNote).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  (cReady ? test : test.skip)('a MEMBER of the account CAN see that same note — the cut goes the right way', async () => {
+    // The free half of the positive control: C reads A's note row under C's own login, and RLS
+    // lets it through because C is on the account. (B, the outsider, gets an empty list for the
+    // same query, which the supabase-rls suite asserts.) The paid half -- C calling `chat` about
+    // this note and getting 200, not 403 -- was confirmed live on 2026-12-23 but is not re-run
+    // each time, to avoid spending on a Claude call to prove what this read already shows.
+    const seen = await asUser<{ id: string }[]>(cToken, `meetings?select=id&id=eq.${aNote}`);
+    expect(seen).toEqual([{ id: aNote }]);
   });
 
   test('chat refuses A\'s note id with not_allowed, and returns no content', async () => {

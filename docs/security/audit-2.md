@@ -655,16 +655,16 @@ No cross-account read succeeded by any route. The account a function acts on com
 caller's token, never from the body, and the one function that takes an id uses it only to look
 the note up under the caller's own login.
 
-**Found on the way, and it is a real gap in the founder's own setup, not in Gyan:** `TEST_USER_C`
-in `.env.local` could not log in. Two faults, one after the other — the email was `@hotmail.com`
-where the account the founder actually made is `@gmail.com` (fixed, since an email is not a
-secret and the project's auth log settled which was real), and the **password** stored there still
-does not match the account. The log shows `gyangeorge364@gmail.com` signing in cleanly by hand, so
-the account and its real password are good; the copy in `.env.local` is stale. This is exactly the
-failure the memory note *"test user password goes stale in .env.local"* describes, and it blocks
-the member-role half of the IDOR test (the part that should *succeed*) until the founder puts C's
-real password in. The outsider half — the part that proves the refusal — needed only A and B and
-is done.
+**Found on the way, and now resolved:** `TEST_USER_C` in `.env.local` could not log in. Two
+faults, one after the other — the email was `@hotmail.com` where the account the founder actually
+made is `@gmail.com` (fixed here, since an email is not a secret and the project's auth log settled
+which was real), and then the **password** stored there did not match either, the exact failure the
+memory note *"test user password goes stale in .env.local"* describes. The founder put the right
+password in on 2026-12-23, and all three now log in. With C working, the **member-role positive
+control is automated too**: C, a member of A's account, *can* read A's note under RLS — the proof
+that the boundary lets a teammate through rather than being a wall. The full live suite is
+**80 checks** (`supabase-rls`) plus **32** (`edge-doors`), and it passes in strict mode
+(`GYAN_REQUIRE_LIVE_RLS=1`), which turns a missing login from a quiet skip into a failure.
 
 ---
 
