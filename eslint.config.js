@@ -24,4 +24,24 @@ module.exports = defineConfig([
     // every import as unresolved and says nothing true.
     ignores: ['supabase/functions/**'],
   },
+  {
+    // The helper scripts in scripts/ are plain Node, run from a terminal, and were never part of
+    // the app. Without this they are linted as if they were browser code, so every one of them
+    // reports `__dirname is not defined` -- which is not a finding, it is the config not knowing
+    // what kind of file it is looking at. Added 2026-12-23.
+    //
+    // AND A THING WORTH KNOWING ABOUT `npm run lint` ITSELF, measured on 2026-12-23 rather than
+    // assumed: `expo lint` only looks at `src/`. The "178 problems (35 errors, 143 warnings)" in
+    // CLAUDE.md is the count for `src/` alone. Nothing in scripts/, __tests__/ or tests/ has ever
+    // been looked at by that command -- running eslint over them directly reports a further
+    // **64 problems (5 errors, 59 warnings)**, none of them from this round. So the seven
+    // `__dirname` errors this block silences were never in the 178 and removing them does not
+    // move it. That is a smaller version of exactly what audit-2 found: a lint number everybody
+    // quoted that turned out to describe less than everybody thought.
+    files: ['scripts/**/*.js'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: { __dirname: 'readonly', __filename: 'readonly', module: 'writable', require: 'readonly', process: 'readonly', console: 'readonly', Buffer: 'readonly' },
+    },
+  },
 ]);

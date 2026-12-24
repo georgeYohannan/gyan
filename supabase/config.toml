@@ -106,6 +106,12 @@ verify_jwt = true
 [functions.reminders]
 verify_jwt = true
 
+# Copying the recordings somewhere Supabase does not control (prompt 24). Like the two sweeps
+# above it is opened with the project's own secret key by a scheduled job, so a real token is
+# required and there is no person to check it against.
+[functions.backup-files]
+verify_jwt = true
+
 # The six exceptions, and the only six. Deploy each with --no-verify-jwt:
 #     supabase functions deploy bot-webhook --no-verify-jwt
 #     supabase functions deploy calendar-oauth --no-verify-jwt

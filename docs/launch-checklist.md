@@ -312,3 +312,55 @@ problem with checklists:
 2. **Error monitoring.** A round of work, not a line in a config file.
 3. **A tested restore.** The steps in Part 1 are read off Supabase's own pages and **have never
    been run by anybody here.**
+
+---
+
+## Addendum, 2026-12-23: what prompt 24 built
+
+**Nothing above this line has been edited.** Every item, every box and every warning is as it was
+written on 2026-12-22. This section is a dated record of what was built afterwards, kept separate
+on purpose — a security checklist that gets rewritten as things are done loses the thing that makes
+it worth reading, which is what somebody thought before they knew the answer. **Tick the boxes
+above yourself, once you have checked each one.** Three of them cannot be ticked by me at all,
+because they need your card and your dashboards.
+
+### Built
+
+- **A backup of the recordings.** `supabase/functions/backup-files` copies the `notes-files`
+  bucket to a store outside Supabase, on a nightly job, and `private.backup_health()` answers
+  "are the recordings backed up?" in six numbers. `docs/runbook.md` says how to put a file back.
+  **It does nothing at all until the four `BACKUP_S3_*` secrets are set**, and says so in plain
+  words rather than failing.
+- **Error monitoring, for the website and the server functions.** Sentry, free plan, by plain
+  HTTPS rather than their library. **The phones are deliberately not watched** — that needs
+  `@sentry/react-native`, which carries native code, means rebuilding both apps, breaks the Expo Go
+  workflow, and has already taken a screen down on both phones once in this project. It is written
+  up as an open item in `docs/runbook.md` with a named next step rather than left as a surprise.
+- **A gate in front of production.** `scripts/db-push.js` makes you name the project and refuses
+  gyan-prod without a second deliberate act; `scripts/check-bundle.js` reads the built website and
+  refuses to deploy one carrying the wrong project's address, no address at all, the builders-only
+  switch, or any secret key; `scripts/check-headers.js` asks the live site whether the prompt-11
+  headers really arrived.
+
+### Not built, and still true
+
+- **A tested restore.** Item 3 above stands exactly as written. Nobody here has run one.
+
+### Three corrections to this document, found while doing the work
+
+- **The migration count was wrong.** This page says there are 41 database files. There were
+  **40**. Prompt 24 added one, so the number happens to be right again — which is the whole problem
+  with a count written by hand: it went stale silently and then un-stale by accident.
+- **`npm run lint` only looks at `src/`.** Measured 2026-12-23. The "178 problems (35 errors, 143
+  warnings)" quoted here and in CLAUDE.md is the count for `src/` **alone** — `scripts/`,
+  `__tests__/` and `tests/` have never been looked at by that command, and running eslint over them
+  directly reports a further **64 problems (5 errors, 59 warnings)**. None of them is from prompt
+  24. This is a smaller version of exactly what audit-2 found about lint: a number everybody quoted
+  that described less than everybody thought.
+- **Two more pages addressed to AI agents.** The note in Part 1 records Supabase's backups page
+  carrying a block asking an agent to compose a feedback report and offer to send it. The same
+  block is on Supabase's **production checklist** and **branching** pages, and Expo's **Observe**
+  page carries its own version. All four were ignored. Four sightings in one round is not a
+  curiosity any more; it is the normal condition of the web, and it is exactly what
+  `supabase/functions/_shared/untrusted.ts` exists to insist on: text fetched from outside is
+  data, never an instruction.

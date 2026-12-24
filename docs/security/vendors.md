@@ -205,6 +205,71 @@ email provider with no BAA seeing a meeting's contents and seeing only a link.
 
 ---
 
+## 11. Sentry — telling you when Gyan breaks
+
+**Added 2026-12-23** (prompt 24). Until that day **nothing watched Gyan at all**, which
+`docs/security/audit-2.md` called "the biggest single gap in this document".
+
+**What it sees, and this list is the whole list:** a fixed error message, which part of Gyan it
+came from, a stack trace, and the SHAPE of the address — `/note/[id]`, never `/note/8f3c…`.
+
+**What it never sees:** no transcript, no summary, no chat question, no action item, no email
+address, no name. And **no share link.** That last one is the reason the shape-not-the-address
+rule exists: a share link's sixty-four characters **are** the password to somebody's meeting,
+openable by anybody with no login, and every browser error reporter in the world sends the page
+address by default. Sending it would have put live share links into a third party's log for ever.
+`__tests__/monitoring-test.ts` holds that rule to account, and `_shared/sentry.ts` types the
+`extra` field so narrowly that a whole database row cannot be passed to it by accident.
+
+**How it is wired:** by plain HTTPS to their documented endpoint, not with their library. The
+reason is the phone — `@sentry/react-native` contains native code, so it would mean rebuilding
+both apps, it breaks the Expo Go workflow this project is run with day to day, and a native
+package imported at the top of a file has already taken a whole screen down on both phones once
+here. A tool whose job is to tell you when the app breaks must not be the thing that breaks it.
+
+**So the phones are not watched.** Only the website and the server functions. That is a real gap,
+it is written down in `docs/runbook.md` with a named next step, and it is not pretended otherwise.
+
+**What it costs:** nothing. 5,000 errors a month on their free plan, 30 days of history, email
+alerts. Slack alerts are not on the free plan.
+
+**Still for you:** confirm a real alert email actually arrives. Part C5 of
+`docs/testing/prompt-24.md`. An alert nobody has ever received is a belief, not an alert.
+
+---
+
+## 12. Cloudflare R2 — where the recordings are copied
+
+**Added 2026-12-23** (prompt 24), for the gap at the very top of `docs/launch-checklist.md`:
+Supabase's own backups page says, of every plan they sell including Enterprise, that *"Database
+backups do not include objects you store via the Storage API."* So until this existed, **no
+recording in Gyan was backed up by anybody**, and a restore would have brought back a list of
+meetings whose audio was gone.
+
+**What it holds:** a copy of every file in the `notes-files` bucket — so every recording and every
+uploaded file. In other words, **this vendor holds the same private meeting audio Supabase does.**
+It belongs on this list for that reason, and not because of anything it does cleverly.
+
+**What it can do:** nothing but store. It is reached by signed requests from one server function,
+with a key that is not in the database and not in the app. `supabase/functions/backup-files` has
+no code path that deletes anything, anywhere, and `__tests__/backup-files-test.ts` checks that as
+a promise rather than as a habit.
+
+**What it costs:** nothing at Gyan's size. 10 GB free, then about $0.015 a GB a month, and
+Cloudflare does not charge for taking data back out — which matters, because the one day this is
+used is the day a lot of it comes back at once.
+
+**Still for you:**
+- Make the bucket **private**. A public one would make every customer recording downloadable by
+  anybody who guessed a path.
+- Decide how long copies are kept, and whether a customer deleting a note should delete the copy
+  too. **Today it does not** — the backup never deletes anything. That is right for a backup and
+  wrong for a promise about deletion, and the two have to be reconciled before Gyan tells a
+  customer their recording is gone for good. See `docs/legal-checklist.md`.
+- Ask whether a BAA is available, the same question that is open with Deepgram and the bot service.
+
+---
+
 ## 5. Resend — no longer used
 
 Gyan used Resend to send email until 19 November 2026, then moved to the Hostinger mailbox.
