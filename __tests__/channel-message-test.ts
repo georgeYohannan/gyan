@@ -177,6 +177,16 @@ describe('the payloads themselves', () => {
     expect(content.type).toBe('AdaptiveCard');
   });
 
+  test('a Teams attachment carries contentUrl: null, which Microsoft calls required', () => {
+    // THE FIELD IS PRESENT AND IT IS NULL, and both halves are the point. Microsoft's connector
+    // reference lists `contentUrl` as required with "Value should always be null", so an
+    // attachment without the key is not the shape they document. Omitting it is how a request
+    // can be accepted and no message appear, which is what happened on 2026-12-23.
+    const card = (payloadFor('teams', post).attachments as Record<string, unknown>[])[0];
+    expect('contentUrl' in card).toBe(true);
+    expect(card.contentUrl).toBeNull();
+  });
+
   test('every Teams text block wraps, so a long to-do is not cut off mid-word', () => {
     const card = (payloadFor('teams', post).attachments as Record<string, unknown>[])[0];
     const body = (card.content as Record<string, unknown>).body as Record<string, unknown>[];

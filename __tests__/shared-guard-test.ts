@@ -177,14 +177,48 @@ describe('which websites may call us', () => {
     expect(Object.values(headers)).not.toContain('*');
   });
 
-  test('localhost works while building, and can be switched off for the live project', () => {
+  /**
+   * LOCALHOST IS OFF UNLESS A PROJECT ASKS FOR IT, and the direction is the whole test.
+   *
+   * It used to be the other way round -- allowed unless `GYAN_ALLOW_LOCALHOST` was set to '0' --
+   * and the second audit (2026-12-22) found that the name appeared in no checklist and not in
+   * `.env.example`. So a brand new production project, set up from the file people actually work
+   * from, would have answered `http://localhost:8081`.
+   *
+   * This test is written to fail if anybody puts the default back: an environment that says
+   * nothing must allow nothing.
+   */
+  test('localhost is refused unless the project asks for it', () => {
     const asked = (origin: string) =>
       corsFor(new Request('https://x.test/f', { method: 'POST', headers: { Origin: origin } }))[
         'Access-Control-Allow-Origin'
       ];
-    expect(asked('http://localhost:8081')).toBe('http://localhost:8081');
+
+    // An environment that has never heard of the setting: this is what production looks like.
+    delete denoEnv.GYAN_ALLOW_LOCALHOST;
+    expect(asked('http://localhost:8081')).toBeUndefined();
+    expect(asked('http://127.0.0.1:8081')).toBeUndefined();
+
+    // '0' still means no, so an existing project that set it keeps working.
     denoEnv.GYAN_ALLOW_LOCALHOST = '0';
     expect(asked('http://localhost:8081')).toBeUndefined();
+
+    // Anything other than a plain '1' is also no -- a typo must not open the door.
+    denoEnv.GYAN_ALLOW_LOCALHOST = 'true';
+    expect(asked('http://localhost:8081')).toBeUndefined();
+    denoEnv.GYAN_ALLOW_LOCALHOST = 'yes';
+    expect(asked('http://localhost:8081')).toBeUndefined();
+
+    // And a development project that asks for it gets every port it needs back.
+    denoEnv.GYAN_ALLOW_LOCALHOST = '1';
+    expect(asked('http://localhost:8081')).toBe('http://localhost:8081');
+    expect(asked('http://localhost:8082')).toBe('http://localhost:8082');
+    expect(asked('http://127.0.0.1:19006')).toBe('http://127.0.0.1:19006');
+
+    // The real web app is unaffected either way.
+    denoEnv.GYAN_APP_URL = 'https://app.gyantechai.com';
+    delete denoEnv.GYAN_ALLOW_LOCALHOST;
+    expect(asked('https://app.gyantechai.com')).toBe('https://app.gyantechai.com');
   });
 
   test('a setting that is not a web address is ignored rather than crashing', () => {

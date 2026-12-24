@@ -320,12 +320,51 @@ test('every Settings page has a ? button that opens its own help', async ({ page
       await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
     }
 
-    await shown(page.getByRole('button', { name: 'Help' })).click();
+    // EXACT, because a Settings page may now carry a SECOND help button next to one of its
+    // sections -- Integrations has one for Slack and Teams -- and a substring match would find
+    // both and refuse to pick. This test is about the PAGE's help button, and `exact` is how it
+    // says so. The section button is reached by its own name in the test below.
+    await shown(page.getByRole('button', { name: 'Help', exact: true })).click();
     // level 2 is the help panel's own title; the page behind it uses level 1.
     await expect(page.getByRole('heading', { name: title, level: 2 })).toBeVisible();
     await shown(page.getByRole('button', { name: 'Close' })).click();
     await expect(page.getByRole('heading', { name: title, level: 2 })).toBeHidden();
   }
+});
+
+/**
+ * Two help buttons on one screen, and each one has to be ASKABLE FOR BY NAME.
+ *
+ * Integrations is the first Settings screen with a section of its own that needs explaining, so
+ * it is the first with two "?" buttons. While both were called "Help" a screen reader announced
+ * them identically and this suite could not say which it meant. Added 2026-12-22 with the fix.
+ */
+test('the Integrations page has two help buttons and they say which is which', async ({ page }) => {
+  await installFakes(page);
+  await signIn(page);
+  await openSettings(page);
+  await shown(page.getByTestId('settings-row-integrations')).click();
+  // WAIT FOR THE PAGE TO ARRIVE BEFORE ASKING IT ANYTHING. Without this the query ran while the
+  // Settings list was still sliding away and found the LIST's help button, which is also called
+  // "Help" -- the very ambiguity this test is about, biting the test itself.
+  await expect(page.getByRole('heading', { name: 'Integrations', level: 1 })).toBeVisible();
+
+  // The page's own, reached exactly, opens the page's help.
+  await shown(page.getByRole('button', { name: 'Help', exact: true })).click();
+  await expect(page.getByRole('heading', { name: 'Integrations', level: 2 })).toBeVisible();
+  await shown(page.getByRole('button', { name: 'Close' })).click();
+
+  // The section's own, reached by its own words, opens the Slack and Teams help.
+  await shown(page.getByRole('button', { name: 'Help with Slack and Teams' })).click();
+  await expect(page.getByRole('heading', { name: 'Slack and Teams', level: 2 })).toBeVisible();
+  await shown(page.getByRole('button', { name: 'Close' })).click();
+
+  // And no two help buttons on this screen share a name, which is the thing that broke.
+  const names = await page.getByRole('button', { name: /^Help/ }).evaluateAll((els) =>
+    els.map((e) => e.getAttribute('aria-label')),
+  );
+  expect(new Set(names).size).toBe(names.length);
+  expect(names.length).toBeGreaterThan(1);
 });
 
 test('the old recap settings address still works, so links in sent emails do not break', async ({ page }) => {

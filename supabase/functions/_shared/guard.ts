@@ -171,9 +171,25 @@ function allowedOrigins(): string[] {
       /* a setting that is not a web address is simply ignored */
     }
   }
-  // While building, the web app runs on localhost. Set GYAN_ALLOW_LOCALHOST=0 for the live
-  // project so a page on somebody's own machine cannot read anything (see docs/testing).
-  if (Deno.env.get('GYAN_ALLOW_LOCALHOST') !== '0') {
+  // While building, the web app runs on localhost, so those addresses have to be allowed
+  // somewhere. The question is which way round the default goes.
+  //
+  // IT USED TO BE THE WRONG WAY ROUND, and the second audit (2026-12-22) found it: the test was
+  // `!== '0'`, so localhost was allowed unless somebody remembered to switch it off -- and the
+  // name was in no checklist and not in `.env.example`, which is the file anybody setting up a
+  // new project actually works from. A brand new production project would therefore have shipped
+  // answering `http://localhost:8081`.
+  //
+  // It is now OPT IN. A development project sets GYAN_ALLOW_LOCALHOST=1 and gets its localhost
+  // addresses back; a project that says nothing allows nothing, which is the state a production
+  // project arrives in on its first day.
+  //
+  // Worth keeping the proportion straight, because the fix is small and so was the risk: this is
+  // depth, not the lock. These functions are opened with a bearer token rather than a cookie, so
+  // a page on somebody's own machine has nothing to send. What it would have bought an attacker
+  // is the ability to READ an answer if a token had leaked onto such a page -- which is exactly
+  // the kind of second thing that turns a small leak into a real one.
+  if (Deno.env.get('GYAN_ALLOW_LOCALHOST') === '1') {
     for (const port of [8081, 8082, 19006, 3000]) {
       list.push(`http://localhost:${port}`, `http://127.0.0.1:${port}`);
     }

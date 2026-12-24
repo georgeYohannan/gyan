@@ -251,7 +251,17 @@ export async function listAudit(
  * worth having, and never worth stopping somebody from using the app over.
  */
 export async function recordMyAction(
-  action: 'sign_in' | 'note_view' | 'consent_accept' | 'note_export',
+  action:
+    | 'sign_in'
+    | 'note_view'
+    | 'consent_accept'
+    | 'note_export'
+    // Added 2026-12-22. Both have been allowed words on `audit_log` since the table was built on
+    // 2026-11-21 and NOTHING HAD EVER WRITTEN ONE -- while docs/security/audit-1.md said, of
+    // two-factor sign in, "Turning it on and off is written to the audit log". It was not, and a
+    // security document must not contain a sentence like that. It does now.
+    | 'two_factor_on'
+    | 'two_factor_off',
   meetingId?: string,
 ): Promise<void> {
   try {

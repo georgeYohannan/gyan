@@ -48,15 +48,19 @@ describe('database migration files', () => {
   // from 2026-12-15 (`highlights`, `share_links`) and 30 from 2026-12-10, when `chunks` finally
   // arrived after waiting a month for the embedding model to be chosen -- the model fixes the
   // vector size and so fixes the column.
-  test('create the 36 tables from the data model', () => {
+  // 37 since 2026-12-22, when `seen_webhooks` arrived with the second audit: the bot service
+  // signs every delivery with an id, and until then Gyan checked that signature and threw the id
+  // away, so the same event could be replayed inside its five-minute freshness window. Like
+  // `rate_limits`, it is shut to the app completely.
+  test('create the 37 tables from the data model', () => {
     expect(tables.sort()).toEqual([
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
       'bot_attempts', 'browser_recordings', 'calendar_choices', 'calendar_connections',
       'chat_messages', 'chat_threads', 'chunks', 'consent_records', 'email_log', 'export_log',
       'follow_up_drafts', 'highlights', 'integrations', 'invites', 'meeting_bots',
       'meeting_platforms', 'meetings', 'mind_maps', 'note_speakers', 'plans', 'profiles',
-      'rate_limits', 'reminder_rules', 'security_settings', 'share_links', 'summaries',
-      'summary_templates',
+      'rate_limits', 'reminder_rules', 'security_settings', 'seen_webhooks', 'share_links',
+      'summaries', 'summary_templates',
       'transcript_segments', 'translations', 'usage',
     ]);
   });

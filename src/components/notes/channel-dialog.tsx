@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
+import { HelpButton } from '@/components/help/help-button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
@@ -112,7 +113,15 @@ export function ChannelDialog({ visible, meetingId, onClose }: Props) {
   return (
     <SlidePanel visible onClose={onClose} label="Post to a channel" testIDPrefix="channel">
       <View style={{ gap: Spacing.four }}>
-        <Heading level={2}>Post to a channel</Heading>
+        {/* The heading and its help button on one line, the way every Section in Gyan puts a
+            small button at the right of its title. The `channels` help entry was unreachable
+            from anywhere in the app until 2026-12-22. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
+          <View style={{ flex: 1 }}>
+            <Heading level={2}>Post to a channel</Heading>
+          </View>
+          <HelpButton helpId="channels" label="Help with Slack and Teams" />
+        </View>
 
         {stage.state === 'none' ? (
           <View style={{ gap: Spacing.three }} testID="channel-none">

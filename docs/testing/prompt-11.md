@@ -130,6 +130,24 @@ To have it happen by itself, Supabase can call this on a schedule (Database → 
 not set that up: a scheduled job that deletes customer work should be switched on by you,
 knowingly, not found later in a config file.
 
+**When you do, do not paste your secret key into the job.** A cron job's command is stored as
+plain text that anybody with dashboard access can read, and that key can delete every note in
+gyan. Put it in Supabase's own vault once:
+
+```sql
+select vault.create_secret('<your secret key>', 'gyan_service_key', 'For the gyan sweeps');
+```
+
+and have the job read it back:
+
+```sql
+'Authorization', 'Bearer ' || (
+  select decrypted_secret from vault.decrypted_secrets where name = 'gyan_service_key')
+```
+
+This was wrong in this document until 2026-12-22 — see `docs/security/audit-2.md`, finding S2. If
+you already made the job with the key pasted in, make it again this way and then rotate the key.
+
 ### 7. Read two documents and tell me if anything is wrong
 
 - `docs/security/vendors.md` — who sees your customers' data.

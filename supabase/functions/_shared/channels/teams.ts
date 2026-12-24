@@ -142,6 +142,21 @@ export function teamsPayload(raw: ChannelPost): Record<string, unknown> {
     attachments: [
       {
         contentType: 'application/vnd.microsoft.card.adaptive',
+        // `contentUrl: null` IS NOT NOISE, and leaving it out was a real mismatch.
+        //
+        // Microsoft's connector reference gives the trigger's request body as a table, and its
+        // row for this field reads: "contentUrl | contentUrl | yes | string | Value should always
+        // be null". Required, and required to be null -- an odd pair, and theirs. Their own
+        // JavaScript sample on the incoming-webhook page sends `"contentUrl": null` too.
+        //
+        // Their pages are not consistent about it: one Base64 example omits the field entirely,
+        // which is why Gyan omitted it and why nothing caught it. But a field the schema calls
+        // required is not a field to leave out on the strength of one example, and an attachment
+        // the flow cannot parse is exactly how a request is accepted and no message appears.
+        // Added 2026-12-23, when a post the founder sent reached Microsoft and never reached the
+        // channel. It is NOT proven to have been the cause -- see audit-2 -- it is the one
+        // difference between what Gyan sent and what Microsoft documents.
+        contentUrl: null,
         content: {
           type: 'AdaptiveCard',
           $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',

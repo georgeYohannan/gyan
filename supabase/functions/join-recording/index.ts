@@ -77,8 +77,22 @@ Deno.serve(async (req) => {
 
   const admin = createClient(url, secretKey, { auth: { persistSession: false } });
 
+  // JOINING IS COUNTED AS JOINING, NOT AS TRANSCRIBING. Changed 2026-12-22 by the second audit.
+  //
+  // This used to count against `transcribe`, which is 30 a person an hour -- and a long recording
+  // calls this function up to 24 times, once per block of pieces it glues together (MOST_CALLS in
+  // src/lib/browser-recording.ts). So ONE two-hour meeting could eat eighty per cent of that
+  // person's transcription allowance for the hour before a single second of audio had been sent
+  // anywhere, and the next thing they tried would be refused with "Gyan is catching up".
+  //
+  // Joining costs nothing: it reads pieces out of our own bucket and writes one file back. The
+  // paid step is the transcription at the end, and `transcribe` counts that itself -- so the old
+  // arrangement was charging a paid allowance for free work, up to twenty-four times over.
+  //
+  // The new kind is generous for the same reason: it is here to stop a loop, not to get in the
+  // way of a long meeting. Its numbers live in `security_settings` like every other limit.
   try {
-    await underRateLimit(admin, 'transcribe', userId, note.account_id);
+    await underRateLimit(admin, 'join_recording', userId, note.account_id);
   } catch (e) {
     if (e instanceof RateLimited) return reply({ ok: false, message: RATE_LIMIT_MESSAGE }, 429);
     throw e;

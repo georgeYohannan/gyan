@@ -303,3 +303,118 @@ describe('the consent record', () => {
     expect(CONSENT_LINES.join(' ')).toContain('recorded');
   });
 });
+
+/**
+ * TURNING TWO-FACTOR ON AND OFF IS WRITTEN DOWN, at last.
+ *
+ * `two_factor_on` and `two_factor_off` have been allowed words on `audit_log` since the table was
+ * built on 2026-11-21, and nothing had ever written one -- while docs/security/audit-1.md said in
+ * so many words, of two-factor sign in, "Turning it on and off is written to the audit log". It
+ * was not. A security document containing a sentence like that is worse than one that says
+ * nothing, which is why the second audit (2026-12-22) counted it as a finding against the
+ * document as much as against the code.
+ *
+ * THE INTERESTING PART IS TELLING THE TWO JOBS APART. `confirmTwoFactor` both switches the thing
+ * on and signs people in with it afterwards -- they are the same two steps, which is why it was
+ * written once. So it must not write "turned on" every time it succeeds, or every sign-in for the
+ * rest of that person's life would claim they had just turned it on.
+ */
+describe('the record of two-factor being turned on and off', () => {
+  const factor = 'factor-1';
+
+  /** Supabase's answer when the factor is waiting to be confirmed: an enrolment. */
+  const unverified = () =>
+    mockMfa.listFactors.mockResolvedValue({
+      data: { all: [{ id: factor, factor_type: 'totp', status: 'unverified' }] },
+      error: null,
+    });
+
+  /** Supabase's answer when the factor is already live: this is a sign-in. */
+  const verified = () =>
+    mockMfa.listFactors.mockResolvedValue({
+      data: { all: [{ id: factor, factor_type: 'totp', status: 'verified' }] },
+      error: null,
+    });
+
+  const codeAccepted = () => {
+    mockMfa.challenge.mockResolvedValue({ data: { id: 'challenge-1' }, error: null });
+    mockMfa.verify.mockResolvedValue({ error: null });
+  };
+
+  const written = () =>
+    mockRpc.mock.calls.filter((c) => c[0] === 'record_my_action').map((c) => c[1].p_action);
+
+  test('switching it on is written down', async () => {
+    unverified();
+    codeAccepted();
+    mockRpc.mockResolvedValue({ data: null, error: null });
+
+    expect(await security.confirmTwoFactor(factor, '123456')).toEqual({});
+    expect(written()).toEqual(['two_factor_on']);
+  });
+
+  test('SIGNING IN with it is not, which is the whole point of asking first', async () => {
+    verified();
+    codeAccepted();
+    mockRpc.mockResolvedValue({ data: null, error: null });
+
+    expect(await security.confirmTwoFactor(factor, '123456')).toEqual({});
+    expect(written()).toEqual([]);
+  });
+
+  test('a wrong code writes nothing at all', async () => {
+    unverified();
+    mockMfa.challenge.mockResolvedValue({ data: { id: 'challenge-1' }, error: null });
+    mockMfa.verify.mockResolvedValue({ error: { message: 'Invalid TOTP code entered' } });
+    mockRpc.mockResolvedValue({ data: null, error: null });
+
+    const result = await security.confirmTwoFactor(factor, '123456');
+    expect(result.error).toBeTruthy();
+    expect(written()).toEqual([]);
+  });
+
+  test('a code that is not six digits never reaches Supabase, let alone the log', async () => {
+    const result = await security.confirmTwoFactor(factor, '12');
+    expect(result.error).toContain('6 digits');
+    expect(mockMfa.challenge).not.toHaveBeenCalled();
+    expect(written()).toEqual([]);
+  });
+
+  test('turning it OFF is written down, which is the half an owner is looking for', async () => {
+    mockMfa.unenroll.mockResolvedValue({ error: null });
+    mockRpc.mockResolvedValue({ data: null, error: null });
+
+    expect(await security.stopTwoFactor(factor)).toEqual({});
+    expect(written()).toEqual(['two_factor_off']);
+  });
+
+  test('a refused unenrol writes nothing, because nothing was turned off', async () => {
+    mockMfa.unenroll.mockResolvedValue({ error: { message: 'something went wrong' } });
+    mockRpc.mockResolvedValue({ data: null, error: null });
+
+    expect((await security.stopTwoFactor(factor)).error).toBeTruthy();
+    expect(written()).toEqual([]);
+  });
+
+  /**
+   * A MISSING RECORD BEATS A WRONG ONE. If the app cannot find out which of the two jobs it is
+   * doing, it writes nothing rather than guessing -- and signing in still works, because a record
+   * of what happened is never worth locking somebody out over.
+   */
+  test('if we cannot tell which job it is, nothing is written and the sign-in still works', async () => {
+    mockMfa.listFactors.mockRejectedValue(new Error('offline'));
+    codeAccepted();
+    mockRpc.mockResolvedValue({ data: null, error: null });
+
+    expect(await security.confirmTwoFactor(factor, '123456')).toEqual({});
+    expect(written()).toEqual([]);
+  });
+
+  test('a log that cannot be written does not stop somebody turning it off', async () => {
+    mockMfa.unenroll.mockResolvedValue({ error: null });
+    mockRpc.mockRejectedValue(new Error('the log is unreachable'));
+
+    // No error back: the person is not blocked by Gyan failing to write its own notes.
+    expect(await security.stopTwoFactor(factor)).toEqual({});
+  });
+});

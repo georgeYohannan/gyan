@@ -49,9 +49,59 @@ export function fromHeader(sender: { name: string; email: string }): string {
 
 /**
  * How many emails the mailbox may send in a day.
+ *
  * Hostinger counts this per mailbox over a rolling 24 hours: 1,000 a day on Business Starter
  * and 3,000 on Business Premium, with at most 100 recipients on one message
- * (hostinger.com Parameters and Limits, checked 2026-11-19). Nothing in the code enforces it;
- * it is written down here so the number is somewhere when sends start being refused.
+ * (hostinger.com Parameters and Limits, checked 2026-11-19).
+ *
+ * THIS NUMBER NO LONGER ENFORCES ANYTHING, AND THAT IS THE POINT. It used to say so itself --
+ * "Nothing in the code enforces it; it is written down here so the number is somewhere when
+ * sends start being refused" -- which was honest and was also the whole problem: four different
+ * senders (recaps, invites, follow-ups and reminders) shared a ceiling that nothing counted
+ * towards. Going past it does not cost money. It costs DELIVERABILITY, which is worse, because
+ * a throttled mailbox stops delivering the emails that matter without telling anybody.
+ *
+ * The real ceiling now lives in `security_settings` under the kind `mailbox_send`, is counted in
+ * `rate_limits` under the scope 'service', and is asked about with `mailboxHasRoom()` below. The
+ * constant stays here as the number the table is SEEDED with, and as the place the vendor's own
+ * documented figure is written down -- raise it in the dashboard if the plan changes, not here.
  */
 export const MAILBOX_DAILY_LIMIT = 1_000;
+
+/** The narrow bit of a Supabase client this file needs: one rpc call. */
+type RpcLike = {
+  rpc(
+    name: string,
+    args: Record<string, unknown>,
+  ): PromiseLike<{ error: { message: string } | null }>;
+};
+
+/** Thrown when the mailbox has sent everything it may send today. */
+export class MailboxFull extends Error {
+  constructor() {
+    super('mailbox_full');
+    this.name = 'MailboxFull';
+  }
+}
+
+/**
+ * Counts `howMany` emails against the whole of today and throws `MailboxFull` if that is one too
+ * many. Call it BEFORE sending, once per batch, with the number about to go.
+ *
+ * It counts for the whole service rather than per person, because the mailbox is one mailbox:
+ * a thousand recaps from one busy account leave nothing for anybody else's invites.
+ *
+ * IT DOES NOT FAIL OPEN. Every other limit in Gyan deliberately does -- `underRateLimit` lets a
+ * request through if it cannot reach its counter, because availability matters more than an
+ * exact count, and the monthly and daily caps are behind it. This one is different and the
+ * difference is argued rather than assumed: there is nothing behind it, the thing it protects is
+ * the mailbox's standing with Hostinger rather than a bill, and getting throttled breaks the
+ * emails Gyan cannot afford to lose -- a password reset, an invite -- not the ones it can.
+ */
+export async function mailboxHasRoom(db: RpcLike, howMany = 1): Promise<void> {
+  const { error } = await db.rpc('check_mailbox_day_limit', { p_how_many: Math.max(howMany, 1) });
+  if (!error) return;
+  if ((error.message ?? '').includes('mailbox_full')) throw new MailboxFull();
+  // Anything else is the counter itself being unreachable. Refuse, for the reason above.
+  throw new MailboxFull();
+}

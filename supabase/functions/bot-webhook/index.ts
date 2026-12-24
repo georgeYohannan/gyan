@@ -138,6 +138,43 @@ Deno.serve(async (req) => {
   const waiting = rows.filter((r) => r.phase !== 'ready' && r.phase !== 'failed');
   if (waiting.length === 0) return reply({ ok: true, ignored: true });
 
+  // THE SAME DELIVERY IS NOT ACTED ON TWICE. Added 2026-12-22 by the second audit.
+  //
+  // The signature check proves this event came from the service and is less than five minutes
+  // old. It does NOT prove it has not been seen before, and until now nothing did: the delivery
+  // id was read, signed over and thrown away. Inside that five-minute window the same event could
+  // be sent again and again, and each time Gyan would fetch the recording and upload it again.
+  //
+  // WHY THIS GUARD IS HERE AND NOT AT THE TOP OF THE FUNCTION, which is the subtle part and the
+  // thing to not "tidy up" later:
+  //
+  //   A PHASE EVENT IS DELIBERATELY NOT CLAIMED. The phase branch above answers 500 when a write
+  //   fails, on purpose, so that the service tries again -- and a retry arrives carrying THE SAME
+  //   delivery id. Claim it at the top of the function and that retry is refused as a replay, and
+  //   the note it was trying to rescue sits on "Joining" for ever with nothing to say why. That
+  //   is a worse outcome than the one being prevented, and `record_bot_phase` only ever moves a
+  //   note forwards, so replaying a phase event changes nothing anyway.
+  //
+  //   A RECORDING EVENT IS CLAIMED, because this branch answers 202 -- which the service reads as
+  //   success, so it never retries this one by itself. There is no legitimate second delivery to
+  //   protect, and a second one costs a download and an upload racing the first to write the
+  //   same file.
+  //
+  // What it does NOT cost is money: the service charges for the call, not for our fetching of it.
+  // This is about two copies of the same work, not about a bill.
+  if (event.deliveryId) {
+    const { data: firstTime, error: claimError } = await admin.rpc('claim_webhook', {
+      p_id: event.deliveryId,
+      p_source: 'bot',
+    });
+    if (!claimError && firstTime === false) {
+      console.error('bot webhook was a repeat of one already handled');
+      return reply({ ok: true, ignored: true });
+    }
+    // A claim that could not be written is let through. This is a guard against doing the same
+    // work twice, and it must not become a new way for a finished recording to be lost.
+  }
+
   const work = (async () => {
     const notes: SharedNote[] = [];
     for (const row of waiting) {

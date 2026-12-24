@@ -110,8 +110,28 @@ export type ProviderEvent =
       reason: string | null;
       /** The code the app turns into a way forward. Null unless the phase is 'failed'. */
       failureCode: FailureCode | null;
+      /** This delivery's own id. See the note on the recording_ready variant below. */
+      deliveryId?: string | null;
     }
-  | { kind: 'recording_ready'; externalId: string; noteId: string | null }
+  | {
+      kind: 'recording_ready';
+      externalId: string;
+      noteId: string | null;
+      /**
+       * THIS DELIVERY'S OWN ID, so the same one cannot be acted on twice.
+       *
+       * The service signs every delivery with an id, a timestamp and an HMAC, and Gyan has always
+       * checked all three -- but it never REMEMBERED the id, so inside the five-minute freshness
+       * window the same event could be sent again and again and each time be believed. The id was
+       * already in hand and already inside the signed string; there was simply nowhere to put it.
+       * Added 2026-12-22 by the second audit.
+       *
+       * It is read by `bot-webhook` for this event and DELIBERATELY NOT for a phase event: see
+       * the long note there, because getting that the wrong way round would leave a note stuck
+       * on "Joining" for ever.
+       */
+      deliveryId?: string | null;
+    }
   | { kind: 'ignore'; why: string };
 
 /** Where the finished recording can be fetched from, and how long it is. */
@@ -334,10 +354,17 @@ function domainOf(email: string | null | undefined): string | null {
  * nobody has seen before must be dropped quietly rather than turned into a failure.
  */
 export type CalendarWebhookEvent =
-  /** The events on this calendar have changed. Re-read everything changed since `since`. */
-  | { kind: 'sync'; externalId: string; since: string | null }
+  /**
+   * The events on this calendar have changed. Re-read everything changed since `since`.
+   *
+   * `deliveryId` is this delivery's own id, so the same one cannot start a second full sync --
+   * which would mean another page of events from the service and another booking call for every
+   * meeting that moved. Added 2026-12-22. See the note in `calendar-webhook` for why a `calendar`
+   * event deliberately does not carry one.
+   */
+  | { kind: 'sync'; externalId: string; since: string | null; deliveryId?: string | null }
   /** Something about the calendar itself changed -- usually that it has disconnected. */
-  | { kind: 'calendar'; externalId: string }
+  | { kind: 'calendar'; externalId: string; deliveryId?: string | null }
   | { kind: 'ignore'; why: string };
 
 export type MeetingBotProvider = {

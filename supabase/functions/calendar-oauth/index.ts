@@ -23,6 +23,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { pickKey } from '../_shared/guard.ts';
+// The same check `channels-oauth` uses, from the same file, rather than a second copy of a
+// regular expression that has to stay in step with it. Two escapers drifting apart is a mistake
+// this project has already made once (docs/security/audit-1.md, phase 3).
+import { safeReturnPath } from '../_shared/channels/oauth.ts';
 import { exchangeCode, readState } from '../_shared/calendar/oauth.ts';
 import { provider } from '../_shared/meeting-bot/index.ts';
 
@@ -39,10 +43,25 @@ Deno.serve(async (req) => {
   const appUrl = Deno.env.get('CALENDAR_APP_URL') ?? '';
   const sendTo = (path: string, outcome: string): Response => {
     const base = appUrl.replace(/\/+$/, '');
-    const sep = path.includes('?') ? '&' : '?';
+    // ONLY A PATH OF GYAN'S OWN, CHECKED HERE and not merely trusted from the signed state.
+    //
+    // Added 2026-12-22, and the reason is an asymmetry the second audit found rather than a hole
+    // it found. `channels-oauth` checks the path at the moment it USES it; this function instead
+    // relied on `calendar`'s own ALLOWED_RETURNS list at the moment it SIGNED it. Both are closed
+    // today -- a crafted state cannot be signed, and the list has two entries -- so neither half
+    // was reachable.
+    //
+    // It is fixed anyway because of what happened on 22 December: `channels` signed a whole
+    // address while `channels-oauth` put the site address in front of whatever came out, and each
+    // half was defensible on its own, which is exactly why nothing caught the pair. One lock at
+    // each end costs nothing and removes the chance of the same shape returning here -- on a page
+    // people reach by pressing Allow, which is the one moment somebody has been taught to expect
+    // to be sent onwards.
+    const safe = safeReturnPath(path);
+    const sep = safe.includes('?') ? '&' : '?';
     return new Response(null, {
       status: 302,
-      headers: { Location: `${base}${path}${sep}calendar=${encodeURIComponent(outcome)}` },
+      headers: { Location: `${base}${safe}${sep}calendar=${encodeURIComponent(outcome)}` },
     });
   };
 

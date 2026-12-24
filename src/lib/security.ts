@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/supabase';
+import { recordMyAction } from '@/lib/audit';
 
 /**
  * The Security settings, and the two-factor sign in.
@@ -181,6 +182,23 @@ export async function confirmTwoFactor(factorId: string, code: string): Promise<
   const digits = code.replace(/\D/g, '');
   if (digits.length !== 6) return { error: 'Type the 6 digits from your authenticator app.' };
 
+  // IS THIS SWITCHING IT ON, OR SIGNING IN WITH IT? Asked BEFORE the code is verified, because
+  // verifying is what changes the answer.
+  //
+  // This one function does both jobs -- the two are the same two steps, which is why it was
+  // written once -- so it cannot simply write "two-factor turned on" every time it succeeds, or
+  // every sign-in for the rest of that person's life would say they had just turned it on.
+  //
+  // A factor waiting to be confirmed is `unverified`, which is exactly what `getTwoFactor`
+  // already reports as `unfinished`. So the question is answerable here, inside the library, and
+  // no screen has to be told which of its two jobs it is doing. Added 2026-12-22.
+  let turningOn = false;
+  try {
+    turningOn = (await getTwoFactor()).unfinished.includes(factorId);
+  } catch {
+    /* if we cannot tell, nothing is written. A missing record beats a wrong one. */
+  }
+
   const challenge = await supabase.auth.mfa.challenge({ factorId });
   if (challenge.error || !challenge.data) return { error: friendlyTwoFactorError(challenge.error?.message) };
 
@@ -189,13 +207,22 @@ export async function confirmTwoFactor(factorId: string, code: string): Promise<
     challengeId: challenge.data.id,
     code: digits,
   });
-  return error ? { error: friendlyTwoFactorError(error.message) } : {};
+  if (error) return { error: friendlyTwoFactorError(error.message) };
+
+  // Only now, and only for an enrolment. Fire and forget, like every other entry the app writes:
+  // the record is worth having and is never worth stopping somebody from signing in over.
+  if (turningOn) await recordMyAction('two_factor_on');
+  return {};
 }
 
 /** Turns the authenticator app off again. */
 export async function stopTwoFactor(factorId: string): Promise<{ error?: string }> {
   const { error } = await getSupabase().auth.mfa.unenroll({ factorId });
-  return error ? { error: friendlyTwoFactorError(error.message) } : {};
+  if (error) return { error: friendlyTwoFactorError(error.message) };
+  // Turning it OFF is the half that matters most in a record of what happened: somebody who has
+  // taken a lock off an account is exactly what an owner reading their history is looking for.
+  await recordMyAction('two_factor_off');
+  return {};
 }
 
 /**

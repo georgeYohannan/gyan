@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Body } from '@/components/ui/body';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { HelpButton } from '@/components/help/help-button';
 import { GlassPanel } from '@/components/ui/glass-panel';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
@@ -337,9 +338,21 @@ export function ChannelSection({
 }) {
   if (!channels) return null;
   return (
+    /*
+     * `right` is the slot Section already documents for "one small button", so the help button
+     * goes there rather than anywhere new.
+     *
+     * THE `channels` HELP ENTRY HAS EXISTED SINCE PROMPT 22 AND NOTHING IN THE APP COULD OPEN IT
+     * -- 48 lines of help text and four generated screenshots that nobody could reach. Found by
+     * the second audit on 2026-12-22. `HelpButton` returns nothing at all for an id it does not
+     * know, which is also how `helpId="transcript"` pointed at a help entry that never existed
+     * for weeks before prompt 20 caught it: a mismatch is silent in both directions. There is
+     * now a test that every id in the app resolves to a real entry.
+     */
     <Section
       title="Post summaries to a channel"
       hint="When a note is ready, put its summary and to-dos into a Slack or Microsoft Teams channel. Nothing is posted without somebody pressing Post, unless the account owner turns automatic posting on."
+      right={<HelpButton helpId="channels" label="Help with Slack and Teams" />}
     >
       <View style={{ gap: Spacing.three }}>
         <SlackPanel settings={channels.slack} isOwner={channels.isOwner} onChanged={onChanged} />

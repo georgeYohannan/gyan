@@ -31,7 +31,19 @@ A non-technical founder who has never built a mobile app. Explain what you are d
 - Run tests: npm test (Jest with jest-expo). Watch mode: npm run test:watch
 - Type check: npm run typecheck
 - Run type check and tests together: npm run check. Run it before saying work is done
-- Lint: npm run lint (the Expo starter code has known lint warnings that are not fixed yet)
+- Is the live website up to date? npm run check:deployed. **Nothing connects GitHub to
+  gyan.expo.app** -- merging changes the live site not at all, and it is rebuilt by hand with
+  `EXPO_PUBLIC_GYAN_TEST_TOOLS=0 npx expo export -p web` then `npx eas-cli@latest deploy --prod`.
+  This has cost time four times, most recently on 2026-12-23. The command asks the live site for
+  every screen this code has and prints PRESENT or MISSING.
+- Lint: npm run lint. **It really runs as of 2026-12-22, and it did not before.** This line used
+  to say "the Expo starter code has known lint warnings that are not fixed yet", which was not
+  true: there was no eslint config and eslint was not installed, so nothing had ever looked. The
+  second audit found it. It now reports **178 problems (35 errors, 143 warnings)**, which is a
+  measured number rather than a claim. 35 are React's new compiler rules
+  (`react-hooks/set-state-in-effect` and its relatives) -- a round of work on their own, and not
+  bugs; the handful that were genuinely mechanical are fixed. **So `npm run lint` does not pass
+  today.** The gate before saying work is done is still `npm run check`.
 
 ## Folder map
 - src/app: screens. Each file is a route (Expo Router). _layout.tsx is the outer frame
