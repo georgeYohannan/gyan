@@ -97,7 +97,38 @@ In the gyan-prod dashboard:
  9. Authentication -> turn ON leaked password protection (paid plans only)
 10. Authentication -> Emails -> SMTP: point it at the gyan@gyantechai.com mailbox,
     the same settings the test project uses.
+
+11. Authentication -> URL Configuration -> Site URL:   https://gyan.gyantechai.com
+12. Authentication -> URL Configuration -> Redirect URLs, add all three:
+       https://gyan.gyantechai.com/**
+       https://gyan.expo.app/**
+       https://gyan--next.expo.app/**
 ```
+
+> **Steps 11 and 12 were missing from this list until 2026-12-30, and their absence broke the
+> very first sign-up on the live site.** A new Supabase project's Site URL is
+> `http://localhost:3000`. The founder signed up, got the email, clicked the link -- and landed
+> on **Open WebUI**, unrelated software that happened to be running on port 3000 of their own
+> computer. Nothing in Gyan was wrong. One box had never been filled in.
+>
+> **Both boxes matter, for different reasons.** Gyan asks to be sent back to whatever address
+> the person signed up from (`emailRedirectTo: window.location.origin`, `src/lib/auth.tsx`), and
+> Supabase honours that **only if the address is on the Redirect URLs list**. If it is not, it
+> falls back to the Site URL without saying so.
+>
+> `gyan--staging.expo.app` is deliberately NOT on that list: staging runs against the test
+> project, so its address belongs in the test project's settings.
+>
+> **How to check it rather than believe it**, with an invalid token, which creates nothing:
+>
+> ```
+> curl -s -o /dev/null -w '%{redirect_url}\n' \
+>   'https://<ref>.supabase.co/auth/v1/verify?token=invalid&type=signup' \
+>   -H 'apikey: <publishable key>'
+> ```
+>
+> It prints the Site URL. If that says `localhost`, no confirmation email on that project can
+> work for anybody.
 
 ### A4. Make a new key for every vendor — never reuse a test key
 

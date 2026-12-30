@@ -180,6 +180,17 @@ Not one key is shared between test and production. Each of these is a new one:
       `https://` in it twice, and a return address with the site's own name in it twice. Paste the
       whole line; do not assemble it.
 - [ ] **Password rules** in the dashboard: minimum 12 characters, to match what the app asks for.
+- [ ] **Site URL and Redirect URLs** in the dashboard, under Authentication → URL Configuration.
+      Site URL = `https://gyan.gyantechai.com`; Redirect URLs must list every address that runs
+      against THIS project — `https://gyan.gyantechai.com/**`, `https://gyan.expo.app/**` and
+      `https://gyan--next.expo.app/**`, but **not** `gyan--staging.expo.app`, which runs against
+      the test project. **A new Supabase project ships with Site URL `http://localhost:3000`**,
+      and on 2026-12-30 that sent the first real sign-up on the live site to **Open WebUI**
+      running on the founder's own machine. Gyan asks to be returned to the address the person
+      signed up from, and Supabase ignores that request unless the address is allow-listed —
+      falling back to the Site URL without a word. Check it, do not assume it:
+      `curl -s -o /dev/null -w '%{redirect_url}\n' 'https://<ref>.supabase.co/auth/v1/verify?token=invalid&type=signup' -H 'apikey: <publishable key>'`
+      prints the Site URL in use.
 - [ ] **`security_update_password_require_current_password`** — turn it on. Until it is on, the
       "current password" box on the Profile screen is a speed bump and not a lock. This was
       **tested, not assumed**: a change sent with a deliberately wrong current password succeeded.

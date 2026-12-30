@@ -1,4 +1,7 @@
-import { getSummary, listActionItems, setActionItemDone, startSummary, summaryToPlainText } from '@/lib/summaries';
+import fs from 'fs';
+import path from 'path';
+
+import { getSummary, listActionItems, startSummary, summaryToPlainText } from '@/lib/summaries';
 
 let mockResult: { data: unknown; error: unknown };
 const mockInvoke = jest.fn();
@@ -54,16 +57,28 @@ describe('reading a summary', () => {
   });
 });
 
-describe('ticking an action item', () => {
-  test('only the done column is changed', async () => {
-    mockResult = { data: null, error: null };
-    await setActionItemDone('i1', true);
-    expect(mockUpdate).toHaveBeenCalledWith({ done: true });
-  });
-
-  test('a problem is passed on', async () => {
-    mockResult = { data: null, error: { message: 'no' } };
-    await expect(setActionItemDone('i1', true)).rejects.toBeTruthy();
+describe('ticking an action item has moved, and this is the hole it left', () => {
+  /**
+   * THIS BLOCK USED TO TEST THE BUG AND PASS.
+   *
+   * It held `setActionItemDone`, which wrote `done` straight to the table, and its first test
+   * asserted exactly that: `expect(mockUpdate).toHaveBeenCalledWith({ done: true })`. On
+   * 2026-12-21 the migration revoked the column grant that call depended on, and ticking a to-do
+   * from the note screen began failing for every person on every note. This test went on passing
+   * the whole time, because the mock above answers `update` with whatever `mockResult` says and a
+   * mock has no permissions to refuse. The browser scripts missed it for the same reason.
+   *
+   * So the lesson is not "add a test for ticking" -- there was one. It is that a test which fakes
+   * the server cannot see a permission being taken away, and the thing that CAN see it is
+   * `__tests__/app-writes-no-tables-test.ts`, which reads the app's own source and refuses any
+   * direct write to a table. That one would have failed on 21 December.
+   *
+   * Ticking now lives in `src/lib/action-items.ts` as `tickActionItem`, and is tested in
+   * `__tests__/action-items-lib-test.ts` against the function the database actually grants.
+   */
+  test('summaries.ts no longer offers a way to write to a table', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src/lib/summaries.ts'), 'utf8');
+    expect(source).not.toMatch(/\.from\(['"]action_items['"]\)[\s\S]{0,80}\.update\(/);
   });
 });
 
