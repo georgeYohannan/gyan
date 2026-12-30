@@ -36,10 +36,22 @@ This is the one to know by heart. It is safe, it is fast, and it cannot lose any
 it only changes which already-built version of the website is being served.
 
 ```
-1.  npx eas-cli@latest deploy:list
+1.  Open  https://expo.dev/projects/21f7db10-69e0-432f-a915-2e5df2dd3c54/hosting/deployments
+
+    (That is the link `eas deploy` prints itself after every deploy. The long-hand
+     route is expo.dev -> kygeorge -> gyan -> Hosting -> Deployments.)
 ```
 
-You will see a list, newest first, each with an **id** like `or1170q9ix`.
+**There is no command that lists deployments. The dashboard is the list.** This page used to say
+`npx eas-cli@latest deploy:list`, and that command has never existed: the only hosting commands
+are `deploy`, `deploy:alias` and `deploy:delete`. Checked against eas-cli 28.5.0 on 2026-12-30.
+Step 3 below is correct and always was.
+
+**If you cannot reach the dashboard:** the id of every version was printed by the `eas deploy`
+command that made it, and step 8 of [Deploy a new version](#deploy-a-new-version) tells you to
+write it down. Look there, or scroll back in your terminal.
+
+You will see the deployments, newest first, each with an **id** like `or1170q9ix`.
 
 ```
 2.  Find the newest one from BEFORE the problem started. Copy its id.
@@ -84,7 +96,7 @@ is no way around this; it is how the builder works. The second build is not wast
     EXPO_PUBLIC_SUPABASE_KEY=the-test-public-key \
     EXPO_PUBLIC_GYAN_ENVIRONMENT=staging \
     EXPO_PUBLIC_GYAN_TEST_TOOLS=0 \
-    npx expo export -p web
+    npx expo export -p web --clear
 
 3.  node scripts/check-bundle.js test
 
@@ -107,7 +119,7 @@ stage 2.** If you change something, go back to stage 1.
     EXPO_PUBLIC_SUPABASE_KEY=the-live-public-key \
     EXPO_PUBLIC_GYAN_ENVIRONMENT=production \
     EXPO_PUBLIC_SENTRY_DSN=the-sentry-dsn \
-    npx expo export -p web
+    npx expo export -p web --clear
 
 7.  node scripts/check-bundle.js prod        <-- STOP IF THIS FAILS
 
@@ -126,6 +138,16 @@ Write down the **id** it prints. You need it in stage 3.
 
 Step 7 is the one that matters most. It reads the files that would be served and refuses if the
 test database's address is in there, if the live one is missing, or if any secret key crept in.
+
+**`--clear` is not optional, and this is why.** On 2026-12-30 stage 2 was built without it,
+immediately after stage 1, with every setting on the command line correct. Step 7 **refused the
+build**: the test project's address was in `entry-*.js` and `render.js`. The settings were right;
+the bundler's cache was not. Stage 1 builds against the test database and leaves that result
+cached, and stage 2 reuses part of it -- so the Supabase client pointed at production while the
+**content security policy still named the test project**. A policy pinned to the wrong database is
+a site that cannot talk to its own backend, and the only reason it was caught is that step 7 reads
+the built files rather than the settings that made them. Building these two stages back to back is
+the normal case, so assume the cache is dirty every time.
 
 ### Stage 3 — make it live
 

@@ -308,8 +308,12 @@ customer telling you — which is how the blank screen, the frozen More menu and
 you to the right page. The one worth knowing by heart:
 
 ```
-npx eas-cli@latest deploy:list
-npx eas-cli@latest deploy:alias --prod --id=THE-LAST-GOOD-ONE
+1. Open  https://expo.dev/accounts/kygeorge/projects/gyan/hosting  -> Deployments
+2. npx eas-cli@latest deploy:alias --prod --id=THE-LAST-GOOD-ONE
 ```
 
 Thirty seconds, and it cannot lose anybody's work.
+
+**Corrected 2026-12-30.** Step 1 used to read `npx eas-cli@latest deploy:list`. That command does
+not exist and never did -- eas-cli ships `deploy`, `deploy:alias` and `deploy:delete` only -- so
+the rollback would have failed at its first line, at the exact moment it was needed.

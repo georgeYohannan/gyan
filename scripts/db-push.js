@@ -44,6 +44,24 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 
+function readEnvFile(file) {
+  if (!fs.existsSync(file)) return {};
+  const values = {};
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (match) values[match[1]] = match[2].replace(/^["']|["']$/g, '');
+  }
+  return values;
+}
+
+/**
+ * Everything this script reads settings from: `.env.local` first, then the real shell on top,
+ * so a value typed on the command line always beats the file.
+ *
+ * THIS MUST BE BUILT BEFORE `REFS`, and that ordering is the whole point of it being here.
+ */
+const ENV = { ...readEnvFile(path.join(ROOT, '.env.local')), ...process.env };
+
 /**
  * The two project references, and why one is in the code and one is not.
  *
@@ -56,21 +74,18 @@ const ROOT = path.join(__dirname, '..');
  * The production one is read from the environment anyway, so that this file does not have to be
  * edited -- and so that a copy of this repository with no .env.local simply cannot address
  * production at all.
+ *
+ * FIXED 2026-12-30: these two lines used to read `process.env` directly, at module load, while
+ * `.env.local` was not opened until partway through main() -- AFTER the check that refuses to
+ * run without a reference. So `GYAN_SUPABASE_REF_PROD` in that file was never once seen, and
+ * `prod` could not be pushed at all: it died saying "There is no project reference for
+ * gyan-prod" while the reference sat in the file it named. `test` hid the bug for eight days,
+ * because it falls back to a hardcoded reference and therefore always worked.
  */
 const REFS = {
-  test: { ref: process.env.GYAN_SUPABASE_REF_TEST || 'ofnspnobzesxmyqjxzad', name: 'gyan-test' },
-  prod: { ref: process.env.GYAN_SUPABASE_REF_PROD || '', name: 'gyan-prod' },
+  test: { ref: ENV.GYAN_SUPABASE_REF_TEST || 'ofnspnobzesxmyqjxzad', name: 'gyan-test' },
+  prod: { ref: ENV.GYAN_SUPABASE_REF_PROD || '', name: 'gyan-prod' },
 };
-
-function readEnvFile(file) {
-  if (!fs.existsSync(file)) return {};
-  const values = {};
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (match) values[match[1]] = match[2].replace(/^["']|["']$/g, '');
-  }
-  return values;
-}
 
 function run(args, env) {
   return spawnSync('npx', ['supabase', ...args], {
@@ -135,7 +150,7 @@ async function main() {
     );
   }
 
-  const env = { ...process.env, ...readEnvFile(path.join(ROOT, '.env.local')), ...process.env };
+  const env = ENV;
 
   console.log('');
   console.log(`Pointing the command line at ${target.name} (${target.ref})...`);

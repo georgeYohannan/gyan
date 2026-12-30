@@ -141,6 +141,26 @@ Not one key is shared between test and production. Each of these is a new one:
       and their client ids — each needs its own app registration pointing at the production
       redirect address.
 
+> **CHECK WHAT ARRIVED. AN EMPTY SECRET UPLOADS SILENTLY.** On 2026-12-30 the founder filled in
+> six keys, ran `supabase secrets set --env-file`, and **all six arrived as empty strings** --
+> because the editor had not written the file to disk yet. The file was saved 33 seconds *after*
+> the upload ran. Nothing failed. Supabase accepts an empty secret without a murmur, and the
+> symptom would have appeared hours later as a note that never got a summary and a function
+> answering `server_not_set_up`.
+>
+> **Save the file, then upload, then verify.** Supabase publishes a SHA-256 of each value, so you
+> can check every secret without ever seeing one:
+>
+> ```
+> npx supabase secrets list --remote=<ref>
+> ```
+>
+> **`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` is the SHA-256 of an empty
+> string.** Any secret showing that digest did not upload, whatever the command printed. The same
+> digest compared against your local file also settles whether a quoted value had its quotes
+> stripped or stored -- `SMTP_PASSWORD` was quoted, correctly, because the password contains a
+> `#`, which would otherwise start a comment and silently truncate it.
+
 > **`CHANNEL_SECRET_KEY` is the one that cannot be lost.** It is the key the Slack and Teams
 > webhook addresses are encrypted with, and it is deliberately **not** in the database. Lose it
 > and every connected channel has to be reconnected by hand. Keep it where you keep things you

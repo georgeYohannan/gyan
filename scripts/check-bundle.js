@@ -32,8 +32,40 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 
-const TEST_REF = process.env.GYAN_SUPABASE_REF_TEST || 'ofnspnobzesxmyqjxzad';
-const PROD_REF = process.env.GYAN_SUPABASE_REF_PROD || '';
+/**
+ * Reads a .env file into a plain object. Same shape as the one in db-push.js, deliberately
+ * copied rather than shared: these two scripts are the last line of defence before a database
+ * change and before a deploy, and a helper they both import is a single thing that can break
+ * both at once.
+ */
+function readEnvFile(file) {
+  if (!fs.existsSync(file)) return {};
+  const values = {};
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (match) values[match[1]] = match[2].replace(/^["']|["']$/g, '');
+  }
+  return values;
+}
+
+/**
+ * `.env.local` first, then the real shell on top, so a value typed on the command line wins.
+ *
+ * FIXED 2026-12-30: the two lines below used to read `process.env` alone, and this file never
+ * opened `.env.local` at all -- while its own error message told you to put the value there.
+ * So `check-bundle.js prod` could not run: it died with "GYAN_SUPABASE_REF_PROD is not set"
+ * and named the file it was refusing to read. That is step 7 of the deploy in docs/runbook.md,
+ * the step marked STOP IF THIS FAILS, and the only thing standing between a production deploy
+ * and a bundle wired to the test database.
+ *
+ * Worse, `check-bundle.js test` did not fail. It printed "There is no production address set,
+ * so that half could not be checked" and exited 0, so half the check had been quietly skipped
+ * on every test build ever made. The same bug was in `scripts/db-push.js`; both are fixed.
+ */
+const ENV = { ...readEnvFile(path.join(ROOT, '.env.local')), ...process.env };
+
+const TEST_REF = ENV.GYAN_SUPABASE_REF_TEST || 'ofnspnobzesxmyqjxzad';
+const PROD_REF = ENV.GYAN_SUPABASE_REF_PROD || '';
 
 /** Every file in the build that could carry a string, including the server half. */
 function textFiles(dir) {

@@ -132,6 +132,83 @@ describe('a database change cannot land on the wrong project', () => {
     expect(dbPush.REFS.prod.name).toBe('gyan-prod');
   });
 
+  /**
+   * THE BUG THIS CATCHES, because the test above did not.
+   *
+   * Until 2026-12-30 `REFS` was built from `process.env` on a line near the top of the file,
+   * while `.env.local` was not opened until partway through main() -- after the check that
+   * refuses to run without a reference. So `GYAN_SUPABASE_REF_PROD` sitting in `.env.local` was
+   * never read, and `prod --check` died with "There is no project reference for gyan-prod"
+   * while naming the very file the reference was in. Production could not be pushed to at all.
+   *
+   * `test` hid it, because it falls back to a hardcoded reference and so always worked. And the
+   * test above hid it too: it asserted the SHAPE of REFS and the names, and never once that a
+   * reference actually arrives from the file it is documented to come from.
+   *
+   * This is deliberately a check on the source rather than on behaviour. The ordering is the
+   * bug, and ordering inside one module is not observable from outside it: `db-push.js` reads
+   * `.env.local` relative to its own folder, so a test cannot hand it a different file without
+   * rewriting the script to be injectable, which would be a larger change than the fix.
+   */
+  test('.env.local is read BEFORE the project references are built, not after', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'db-push.js'), 'utf8');
+
+    const envLine = source.indexOf('const ENV =');
+    const refsLine = source.indexOf('const REFS =');
+
+    expect(envLine).toBeGreaterThan(-1);
+    expect(refsLine).toBeGreaterThan(-1);
+    expect(envLine).toBeLessThan(refsLine);
+
+    // And REFS must resolve from that merged environment, never straight from process.env --
+    // which is exactly what it used to do.
+    const refsBlock = source.slice(refsLine, source.indexOf('};', refsLine));
+    expect(refsBlock).toContain('ENV.GYAN_SUPABASE_REF_PROD');
+    expect(refsBlock).not.toContain('process.env');
+  });
+
+  /**
+   * The same bug, in the other guard. `check-bundle.js` is step 7 of the deploy in
+   * docs/runbook.md -- the step marked STOP IF THIS FAILS -- and it read `process.env` alone
+   * while never opening `.env.local`, whose name its own error message printed. So
+   * `check-bundle.js prod` could not run at all, and `check-bundle.js test` quietly skipped
+   * half its work with "that half could not be checked" and still exited 0.
+   */
+  test('check-bundle.js reads .env.local BEFORE it resolves the project references', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'check-bundle.js'), 'utf8');
+
+    const envLine = source.indexOf('const ENV =');
+    const testRefLine = source.indexOf('const TEST_REF =');
+    const prodRefLine = source.indexOf('const PROD_REF =');
+
+    expect(envLine).toBeGreaterThan(-1);
+    expect(envLine).toBeLessThan(testRefLine);
+    expect(envLine).toBeLessThan(prodRefLine);
+
+    expect(source.slice(testRefLine, testRefLine + 120)).toContain('ENV.GYAN_SUPABASE_REF_TEST');
+    expect(source.slice(prodRefLine, prodRefLine + 120)).toContain('ENV.GYAN_SUPABASE_REF_PROD');
+    expect(source.slice(testRefLine, prodRefLine + 120)).not.toContain('process.env');
+  });
+
+  test('both guards agree on where settings come from', () => {
+    // If one of them ever stops reading .env.local again, this says so in one line rather than
+    // at two in the morning in the middle of a deploy.
+    for (const script of ['db-push.js', 'check-bundle.js']) {
+      const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', script), 'utf8');
+      expect(source).toContain("readEnvFile(path.join(ROOT, '.env.local'))");
+      expect(source).toContain('const ENV =');
+    }
+  });
+
+  test('the production reference has no hardcoded fallback, so an empty file cannot reach it', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'db-push.js'), 'utf8');
+    const refsLine = source.indexOf('const REFS =');
+    const refsBlock = source.slice(refsLine, source.indexOf('};', refsLine));
+
+    // gyan-test may fall back to its own reference; it is public and written down in this repo.
+    expect(refsBlock).toContain("ENV.GYAN_SUPABASE_REF_PROD || ''");
+  });
+
   test('THE WORD "production" IN SUPABASE\'S OWN TARGET LINE MEANS THE TEST PROJECT', () => {
     // This is the trap docs/launch-checklist.md warns about, written down as a test so that
     // nobody "tidies up" the check by matching on the word rather than on the project id.
