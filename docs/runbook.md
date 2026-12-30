@@ -353,6 +353,42 @@ properly needs a package with native code in it, every phone build has to be rem
 working in the way the app is run day to day — and a native package has already taken a screen down
 on both phones once here. It is a separate job with its own risk, and it is on the open list below.
 
+### The alert rule itself, and how to prove it still works
+
+**Set up and proved on 30 December 2026**, by sending a real error and receiving a real email.
+Until that day the alert had never been received by anybody, which is a belief rather than an alert.
+
+The rule lives in Sentry under **Monitors -> Alerts**. What it is set to, and why each part matters:
+
+| Setting | Value | Why |
+|---|---|---|
+| Source | Alert on all issues in selected projects | The Gyan project, id `4512658598068224` |
+| Filter Issues | `production` | Keeps laptop and staging noise out of your inbox |
+| WHEN | **A new issue is created**, and nothing else | The other triggers email you when *you* resolve something |
+| IF | empty | The environment filter above is already doing the filtering |
+| THEN | Notify on preferred channel -> Member -> you | **A rule with no action saves happily and does nothing** |
+| Throttling | Get notified on every trigger | Turn this down only once there is real traffic |
+
+**Two things that look like a broken alarm but are not:**
+
+1. **The same error twice does not email you twice.** Sentry groups identical errors into one
+   *issue*, and the rule fires on a *new* issue. A repeat of something already reported is silent
+   on purpose. So a test error must carry a word that has never been sent before, or it vanishes
+   into the previous issue and the alarm looks dead when it is working perfectly.
+2. **`production` is case-sensitive.** `Production` is a different environment and would not match.
+
+**To prove the alarm still works**, ask me to send a deliberate test error. Expect an email within a
+couple of minutes. If one does not come, the fault is almost always one of three settings rather
+than the code -- the THEN action is empty, the rule is on the wrong project, or your own Sentry
+notification settings have email switched off for alerts. The event itself will be in Sentry
+regardless, so open the issue there first: if the event is present and the email is not, the rule
+is the problem and the reporting is fine.
+
+**What would make this go quiet without telling you:** a deploy that forgets
+`EXPO_PUBLIC_GYAN_ENVIRONMENT=production` from stage 2 above. The website would then tag its errors
+`web` instead of `production`, every one of them would be excluded by the filter, and nothing
+anywhere would complain. `scripts/check-bundle.js` does not check this yet.
+
 ### Alerts that are not emergencies
 
 | What you see | What it is |
