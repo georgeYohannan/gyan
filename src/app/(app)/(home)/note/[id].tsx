@@ -74,11 +74,11 @@ import {
   type SpeakerNames,
 } from '@/lib/speaker-names';
 import { noteTitle } from '@/lib/notes';
+import { tickActionItem } from '@/lib/action-items';
 import {
   chooseNoteTemplate,
   getSummary,
   listActionItems,
-  setActionItemDone,
   startSummary,
   type ActionItem,
   type Summary,
@@ -411,7 +411,13 @@ export default function NoteDetailScreen() {
         : current,
     );
     try {
-      await setActionItemDone(item.id, !item.done);
+      // THE RPC, not a write to the table. The table's update permission was revoked on
+      // 2026-12-21 (`revoke update (done) on public.action_items from authenticated`) because
+      // `done`, `done_at` and `done_by` have to move together and a column grant cannot make
+      // three columns agree. This screen was not moved over with it, so every tick here failed
+      // for nine days while the same tick on the to-do hub worked. See the note in
+      // src/lib/summaries.ts where the old door used to be.
+      await tickActionItem(item.id, !item.done);
     } catch {
       setItemError(true);
       setLoad((current) =>

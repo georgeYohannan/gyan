@@ -9,7 +9,7 @@ const mockList = jest.fn();
 const mockStart = jest.fn();
 const mockGetSummary = jest.fn();
 const mockListItems = jest.fn();
-const mockSetDone = jest.fn();
+const mockTickItem = jest.fn();
 const mockStartSummary = jest.fn();
 const mockCopy = jest.fn();
 const mockChatList = jest.fn();
@@ -38,8 +38,20 @@ jest.mock('@/lib/summaries', () => ({
   ...jest.requireActual('@/lib/summaries'),
   getSummary: (...a: unknown[]) => mockGetSummary(...a),
   listActionItems: (...a: unknown[]) => mockListItems(...a),
-  setActionItemDone: (...a: unknown[]) => mockSetDone(...a),
   startSummary: (...a: unknown[]) => mockStartSummary(...a),
+}));
+/**
+ * Ticking moved here on 2026-12-30, and so did this mock.
+ *
+ * It used to stand in for `setActionItemDone` in `@/lib/summaries`, which wrote `done` straight
+ * to the table. The database took that permission away on 2026-12-21 and put it in
+ * `tick_action_item()`; this screen was not moved with it, so every tick failed in production
+ * for nine days while these tests went on passing -- a mock has no permissions to refuse.
+ * `__tests__/app-writes-no-tables-test.ts` is the check that would have caught it.
+ */
+jest.mock('@/lib/action-items', () => ({
+  ...jest.requireActual('@/lib/action-items'),
+  tickActionItem: (...a: unknown[]) => mockTickItem(...a),
 }));
 jest.mock('@/lib/clipboard', () => ({ copyText: (...a: unknown[]) => mockCopy(...a) }));
 jest.mock('@/lib/passages', () => ({
@@ -128,13 +140,13 @@ async function openTranscript() {
 }
 
 beforeEach(() => {
-  [mockReplace, mockGetNote, mockList, mockStart, mockGetSummary, mockListItems, mockSetDone, mockStartSummary, mockCopy].forEach(
+  [mockReplace, mockGetNote, mockList, mockStart, mockGetSummary, mockListItems, mockTickItem, mockStartSummary, mockCopy].forEach(
     (m) => m.mockReset(),
   );
   mockList.mockResolvedValue([]);
   mockGetSummary.mockResolvedValue(undefined);
   mockListItems.mockResolvedValue([]);
-  mockSetDone.mockResolvedValue(undefined);
+  mockTickItem.mockResolvedValue(undefined);
   mockCopy.mockResolvedValue(undefined);
   mockChatList.mockReset().mockResolvedValue([]);
   mockAsk.mockReset();
@@ -224,7 +236,7 @@ describe('<NoteDetailScreen /> Summary tab', () => {
     expect(box.props.accessibilityState).toMatchObject({ checked: false });
     await fireEvent.press(box);
     await act(async () => {});
-    expect(mockSetDone).toHaveBeenCalledWith('i1', true);
+    expect(mockTickItem).toHaveBeenCalledWith('i1', true);
     expect(screen.getByRole('checkbox', { name: 'Send the test plan' }).props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByText('2 of 2 done')).toBeTruthy();
   });
@@ -233,7 +245,7 @@ describe('<NoteDetailScreen /> Summary tab', () => {
     mockGetNote.mockResolvedValue(note());
     mockGetSummary.mockResolvedValue(summary);
     mockListItems.mockResolvedValue(items);
-    mockSetDone.mockRejectedValue(new Error('offline'));
+    mockTickItem.mockRejectedValue(new Error('offline'));
     await render(<NoteDetailScreen />);
 
     await fireEvent.press(await screen.findByRole('checkbox', { name: 'Send the test plan' }));
@@ -961,7 +973,7 @@ describe('<NoteDetailScreen /> translating', () => {
       fireEvent.press(await screen.findByRole('checkbox', { name: 'Enviar el plan de pruebas' }));
     });
     // The row shows Spanish, but it is still to-do i1 that gets ticked.
-    expect(mockSetDone).toHaveBeenCalledWith('i1', true);
+    expect(mockTickItem).toHaveBeenCalledWith('i1', true);
   });
 
   test('each tab keeps its own translation', async () => {

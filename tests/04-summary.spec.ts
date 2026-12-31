@@ -43,8 +43,27 @@ test('a person can tick an action item off, and only the tick is saved', async (
 
   await expect(page.getByRole('checkbox', { name: 'Send the test plan' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByText('2 of 3 done')).toBeVisible();
-  await expect.poll(() => recorder.updates.map((u) => u.table)).toContain('action_items');
-  expect(recorder.updates[0].body).toEqual({ done: true });
+
+  /**
+   * THIS SCRIPT USED TO ASSERT THE BUG, and passed for the nine days the feature was broken.
+   *
+   * It read:
+   *     await expect.poll(() => recorder.updates.map((u) => u.table)).toContain('action_items');
+   *     expect(recorder.updates[0].body).toEqual({ done: true });
+   *
+   * -- that is, it required the app to write `done` STRAIGHT TO THE TABLE. On 2026-12-21 the
+   * migration revoked that permission and moved ticking into `tick_action_item()`, because
+   * `done`, `done_at` and `done_by` have to move together. The app was not moved with it, so
+   * every tick from the note screen failed against the real database. This script went on
+   * passing, because the fake server it talks to has no permissions and cheerfully accepted a
+   * write the real one refuses.
+   *
+   * So it now asserts the function, AND that no direct write happens -- the second half is the
+   * part that would have gone red on 21 December.
+   */
+  await expect.poll(() => recorder.updates.map((u) => u.table)).toContain('tick_action_item');
+  expect(recorder.updates[0].body).toEqual({ p_id: 'a1', p_done: true });
+  expect(recorder.updates.map((u) => u.table)).not.toContain('action_items');
 });
 
 test('Copy puts the summary on the clipboard', async ({ page, context }) => {

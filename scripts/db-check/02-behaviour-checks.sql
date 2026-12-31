@@ -5148,3 +5148,67 @@ begin
   raise notice 'PASS: a member sees the account''s AI cost rows (% of them), which is on purpose', seen;
 end $$;
 reset role; reset request.jwt.claim.sub;
+
+-- ---------------------------------------------------------------------------
+-- 42. The recordings backup's three new public doors (2026-12-31)
+-- ---------------------------------------------------------------------------
+-- Why these exist at all: the backup function called them in the `private` schema, which the
+-- API does not serve, so it had never completed a run anywhere. The work stayed where it was and
+-- a thin public door was added for our own server to knock on -- see
+-- 20261231200000_the_backup_could_never_be_called.sql.
+--
+-- The danger in that fix is the whole reason for this section. `public` is the schema the API
+-- SERVES, so a door left open there is open to every person signed in to Gyan -- and between
+-- them these three list every file in the system, with its path and its size. The migration
+-- revokes them. This TURNS THE HANDLE instead of reading the lock.
+do $$
+declare
+  me uuid;
+  refused int := 0;
+begin
+  select id into me from auth.users limit 1;
+  perform set_config('request.jwt.claim.sub', me::text, true);
+  set local role authenticated;
+
+  begin
+    perform public.files_needing_backup(1);
+    raise notice 'FAIL: a signed-in person can list every file waiting for backup';
+  exception when insufficient_privilege then refused := refused + 1;
+  end;
+
+  begin
+    perform public.backup_health();
+    raise notice 'FAIL: a signed-in person can read the backup health numbers';
+  exception when insufficient_privilege then refused := refused + 1;
+  end;
+
+  begin
+    perform public.record_file_backup(gen_random_uuid(), 'x', 1, now(), null);
+    raise notice 'FAIL: a signed-in person can write a backup record';
+  exception when insufficient_privilege then refused := refused + 1;
+  end;
+
+  if refused = 3 then
+    raise notice 'PASS: all three backup doors refuse an ordinary signed-in person';
+  else
+    raise notice 'FAIL: only % of the 3 backup doors refused', refused;
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+-- And the server itself can walk through all three, or the backup is broken in the other
+-- direction -- which is exactly the fault this migration fixes, so it is worth proving both ways.
+do $$
+declare
+  waiting int;
+  health record;
+begin
+  set local role service_role;
+  select count(*) into waiting from public.files_needing_backup(5);
+  select * into health from public.backup_health();
+  raise notice 'PASS: the server can call all three doors (% waiting, % copied)',
+    waiting, health.files_copied;
+exception when others then
+  raise notice 'FAIL: the server cannot call its own backup doors: %', sqlerrm;
+end $$;
+reset role;

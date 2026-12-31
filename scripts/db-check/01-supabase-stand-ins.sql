@@ -54,6 +54,11 @@ create table storage.objects (
   name text,
   owner uuid,
   created_at timestamptz not null default now(),
+  -- The real storage.objects has this and this stand-in did not, which is the sort of gap that
+  -- makes a local check pass and the real push fail. Added 2026-12-23 when the recordings backup
+  -- needed to ask "has this file changed since it was copied?", a question only this column can
+  -- answer. A file replaced in place keeps its id and its created_at and gets a new updated_at.
+  updated_at timestamptz not null default now(),
   metadata jsonb
 );
 alter table storage.objects enable row level security;

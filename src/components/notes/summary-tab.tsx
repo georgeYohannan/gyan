@@ -366,7 +366,15 @@ export function SummaryTab({
         )}
         {itemError ? (
           <Body small color="danger" accessibilityRole="alert">
-            We could not save that tick. Check your internet and try again.
+            {/*
+              NOT "check your internet". That is what this said until 2026-12-30, and when the
+              real cause turned out to be the database refusing the write -- the note screen was
+              still writing to the table after the grant moved into a function on 21 December --
+              the sentence sent the founder to look at their wifi for a fault in the code. A
+              message naming the wrong culprit costs more than one naming none.
+              __tests__/action-items-lib-test.ts keeps it honest.
+            */}
+            Gyan could not save that tick. Try again, and tell us if it keeps happening.
           </Body>
         ) : null}
       </Section>

@@ -39,6 +39,53 @@ describe('help content file', () => {
     expect(words('newNote')).toMatch(/MP3/);
   });
 
+  // -------------------------------------------------------------------------------------
+  // The connecting instructions. Added after the founder connected Slack and Outlook by hand
+  // in production and found that the help explained what the integrations DO and never once
+  // explained how to connect one, or what to do when the button would not work.
+  // -------------------------------------------------------------------------------------
+  const words = (id: string) =>
+    [...HELP[id].sentences, ...(HELP[id].lists ?? []).flatMap((l) => [l.heading, ...l.items])].join(' ');
+
+  test('"settingsIntegrations" walks through connecting a calendar', () => {
+    const w = words('settingsIntegrations');
+    expect(w).toContain('Connect Google Calendar');
+    expect(w).toContain('Connect Outlook');
+    expect(w).toContain('Upcoming meetings');
+    expect(w).toMatch(/read-only/i);
+  });
+
+  test('"settingsIntegrations" explains a grey Connect button', () => {
+    const w = words('settingsIntegrations');
+    // The exact words the screen shows, so help and screen cannot drift apart.
+    expect(w).toContain('Meeting bot is switched off for this account.');
+    expect(w).toMatch(/nothing is broken/i);
+    // It must say what to actually do, not only what happened.
+    expect(w).toMatch(/ask (them|Gyan)/i);
+  });
+
+  test('"settingsIntegrations" says whose calendar is whose', () => {
+    const w = words('settingsIntegrations');
+    expect(w).toMatch(/anybody on the account can connect their own/i);
+    expect(w).toMatch(/includes the account owner/i);
+  });
+
+  test('"channels" walks through Slack and Teams, and covers admin approval', () => {
+    const w = words('channels');
+    expect(w).toContain('Press Connect Slack.');
+    expect(w).toMatch(/administrator/i);
+    expect(w).toMatch(/request has been sent/i);
+    // Teams: the four real steps, and how to tell a whole address from a cut-short one.
+    expect(w).toContain('Workflows');
+    expect(w).toContain('Send webhook alerts to a channel');
+    expect(w).toContain('powerplatform.com');
+    expect(w).toContain('logic.azure.com');
+  });
+
+  test('"channels" says connecting is owner-only, in the screen\u2019s own words', () => {
+    expect(words('channels')).toContain('Only the account owner can change this.');
+  });
+
   test('the design entry is marked for builders only', () => {
     expect(HELP.design.builderOnly).toBe(true);
   });

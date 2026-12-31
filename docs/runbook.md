@@ -1,0 +1,489 @@
+# The runbook
+
+**For: the founder, on a bad day.** Written to be followed while frightened, not read for
+interest. Every instruction is a numbered step with the exact thing to type.
+
+**Written 2026-12-23.**
+
+If something is on fire right now, go straight to the box below.
+
+---
+
+## IF SOMETHING IS BROKEN RIGHT NOW
+
+**1. Is it the website, or the database?**
+
+Open `https://gyan.gyantechai.com`.
+
+| What you see | What it is | Go to |
+|---|---|---|
+| Nothing loads at all, or an error page | The website | [Put the website back](#put-the-website-back-30-seconds) |
+| The app loads but says "Something went wrong" | Usually the database | [When the database is the problem](#when-the-database-is-the-problem) |
+| The app loads and one screen is wrong | A bug, not an outage | [Put the website back](#put-the-website-back-30-seconds) and tell me |
+| It all works | Believe the site, not the alert | See [Alerts that are not emergencies](#alerts-that-are-not-emergencies) |
+
+**2. Do the quickest safe thing first.** Putting the website back takes thirty seconds and cannot
+lose anything. Do that before investigating.
+
+**3. Do not touch the database to fix a website problem.** They are separate. A database restore
+takes the whole thing offline and throws away everything that happened since the backup.
+
+---
+
+## Put the website back (30 seconds)
+
+This is the one to know by heart. It is safe, it is fast, and it cannot lose any customer's work —
+it only changes which already-built version of the website is being served.
+
+```
+1.  Open  https://expo.dev/projects/21f7db10-69e0-432f-a915-2e5df2dd3c54/hosting/deployments
+
+    (That is the link `eas deploy` prints itself after every deploy. The long-hand
+     route is expo.dev -> kygeorge -> gyan -> Hosting -> Deployments.)
+```
+
+**There is no command that lists deployments. The dashboard is the list.** This page used to say
+`npx eas-cli@latest deploy:list`, and that command has never existed: the only hosting commands
+are `deploy`, `deploy:alias` and `deploy:delete`. Checked against eas-cli 28.5.0 on 2026-12-30.
+Step 3 below is correct and always was.
+
+**If you cannot reach the dashboard:** the id of every version was printed by the `eas deploy`
+command that made it, and step 8 of [Deploy a new version](#deploy-a-new-version) tells you to
+write it down. Look there, or scroll back in your terminal.
+
+You will see the deployments, newest first, each with an **id** like `or1170q9ix`.
+
+```
+2.  Find the newest one from BEFORE the problem started. Copy its id.
+
+3.  npx eas-cli@latest deploy:alias --prod --id=PUT-THE-ID-HERE
+
+4.  Open https://gyan.gyantechai.com and check.
+
+5.  Tell me what broke, and roughly when.
+```
+
+**If step 4 still looks wrong, wait two minutes and look again before doing anything else.** On
+23 December the deploy command said *"Promoted deployment to production"* and the live address
+served the old version for several more minutes. That is normal. Doing it a second time does not
+make it faster.
+
+**Why this works:** every version of the website ever deployed is kept, unchanged, for 90 days.
+Going back is not a rebuild — it is pointing the address at a version that already exists.
+
+---
+
+## Deploy a new version
+
+Three stages. The point of three is that **the exact thing tested is the exact thing that goes
+live** — stage 3 uploads nothing at all, it just points the live address at the version you
+already checked.
+
+### Why there are two builds of the same code
+
+The database address is baked into the website while it is being built. So a website built against
+the test database is permanently a test-database website and can never become the live one. There
+is no way around this; it is how the builder works. The second build is not waste, and
+`check:bundle` is what proves it came out right.
+
+### Stage 1 — staging (uses the test database, costs nothing)
+
+```
+1.  npm run check
+
+2.  EXPO_NO_DOTENV=1 \
+    EXPO_PUBLIC_SUPABASE_URL=https://TEST-REF.supabase.co \
+    EXPO_PUBLIC_SUPABASE_KEY=the-test-public-key \
+    EXPO_PUBLIC_GYAN_ENVIRONMENT=staging \
+    EXPO_PUBLIC_GYAN_TEST_TOOLS=0 \
+    npx expo export -p web --clear
+
+3.  node scripts/check-bundle.js test
+
+4.  npx eas-cli@latest deploy --alias staging
+
+5.  Open https://gyan--staging.expo.app and try the thing that changed.
+```
+
+Break whatever you like here. It is the test database, no customer is on it, and nothing you do
+costs money worth thinking about.
+
+### Stage 2 — the candidate (uses the LIVE database)
+
+Same code, built again with the live settings. **Do not change any file between stage 1 and
+stage 2.** If you change something, go back to stage 1.
+
+```
+6.  EXPO_NO_DOTENV=1 \
+    EXPO_PUBLIC_SUPABASE_URL=https://PROD-REF.supabase.co \
+    EXPO_PUBLIC_SUPABASE_KEY=the-live-public-key \
+    EXPO_PUBLIC_GYAN_ENVIRONMENT=production \
+    EXPO_PUBLIC_SENTRY_DSN=the-sentry-dsn \
+    EXPO_PUBLIC_GYAN_TEST_TOOLS=0 \
+    npx expo export -p web --clear
+
+7.  node scripts/check-bundle.js prod        <-- STOP IF THIS FAILS
+
+8.  npx eas-cli@latest deploy --alias next
+```
+
+Write down the **id** it prints. You need it in stage 3.
+
+**`EXPO_PUBLIC_GYAN_TEST_TOOLS=0` was missing from this stage until 2026-12-30**, while stage 1 had
+it. Step 7 checks that the builders-only switch is compiled out, so the gate would probably have
+caught it -- but a production build should not depend on being caught. Both stages set it now.
+
+**There is no command that lists deployments.** eas-cli 28.5.0 ships `deploy`, `deploy:alias` and
+`deploy:alias:delete`, and nothing else, so the id above cannot be recovered from the terminal once
+it scrolls away. If you lose it, the Hosting -> Deployments page in the Expo dashboard is the only
+place it exists. `--json` on step 8 prints it as `identifier`, which is worth doing.
+
+```
+9.  node scripts/check-headers.js https://gyan--next.expo.app https://PROD-REF.supabase.co
+
+10. node scripts/check-deployed.js https://gyan--next.expo.app
+
+11. GYAN_LIVE_URL=https://gyan--next.expo.app npm run e2e:live
+```
+
+Step 7 is the one that matters most. It reads the files that would be served and refuses if the
+test database's address is in there, if the live one is missing, or if any secret key crept in.
+
+**`--clear` is not optional, and this is why.** On 2026-12-30 stage 2 was built without it,
+immediately after stage 1, with every setting on the command line correct. Step 7 **refused the
+build**: the test project's address was in `entry-*.js` and `render.js`. The settings were right;
+the bundler's cache was not. Stage 1 builds against the test database and leaves that result
+cached, and stage 2 reuses part of it -- so the Supabase client pointed at production while the
+**content security policy still named the test project**. A policy pinned to the wrong database is
+a site that cannot talk to its own backend, and the only reason it was caught is that step 7 reads
+the built files rather than the settings that made them. Building these two stages back to back is
+the normal case, so assume the cache is dirty every time.
+
+### Stage 3 — make it live
+
+```
+12. npx eas-cli@latest deploy:alias --prod --id=THE-ID-FROM-STEP-8
+
+13. node scripts/check-headers.js https://gyan.gyantechai.com https://PROD-REF.supabase.co
+
+14. node scripts/check-deployed.js https://gyan.gyantechai.com
+
+15. Open https://gyan.gyantechai.com and look at it yourself.
+```
+
+Nothing is uploaded in step 12. It points the live address at the version you tested in stage 2.
+
+**If step 15 looks wrong: [Put the website back](#put-the-website-back-30-seconds).** Do that
+first and work out why afterwards.
+
+---
+
+## Change the database
+
+**Read this whole section before you start.** This is the half that a thirty-second rollback does
+not cover. There is no "put it back" for a database change — undoing one means a restore, and a
+restore takes the whole thing offline and throws away everything customers did since the backup.
+
+That is why there are three gates and why the last one makes you type a sentence you have to mean.
+
+### Gate 1 — on your own computer, free, about two minutes
+
+```
+1.  npm run check:db
+```
+
+This builds a brand new empty database on your machine, applies every file in order, and runs 411
+checks on the rules. It needs Docker running. **This is the gate that catches a file that will not
+apply to an empty database — which is exactly what the live one was on day one.**
+
+### Gate 2 — the test project
+
+```
+2.  node scripts/db-push.js test --check     (shows you what would go, changes nothing)
+3.  npm run db:push:test
+4.  Use the app against https://gyan--staging.expo.app and check the thing that changed.
+```
+
+### Gate 3 — the live project
+
+```
+5.  Check today's backup exists. See "Check the backup" below. WRITE DOWN ITS TIME.
+
+6.  node scripts/db-push.js prod --check     (shows you what would go, changes nothing)
+
+7.  Read what it printed. Read the Target line. It must say the LIVE project's id.
+
+8.  GYAN_I_MEAN_PRODUCTION=1 node scripts/db-push.js prod --go
+```
+
+**About that Target line.** Supabase labels every project's only environment `production`, so the
+*test* project's line also says `production`. The word tells you nothing. **The project id is the
+only thing that identifies which one you are pointed at.** The script checks this for you and
+refuses if it does not match, but read it anyway.
+
+---
+
+## When the database is the problem
+
+### First: is it actually broken, or just unreachable?
+
+```
+1.  Open https://supabase.com/dashboard and look at the live project.
+2.  Is it paused? (It should never be — the paid plan prevents that.)
+3.  Is there an incident on https://status.supabase.com ?
+```
+
+If Supabase is having an incident, there is nothing to do but wait and tell customers. Do not
+restore anything.
+
+### Restore from a backup — the last resort
+
+**Read all of this before doing any of it.**
+
+**What a restore costs you:**
+
+- **The whole project goes offline while it runs.** How long depends on the size of the database.
+- **Everything that happened after the backup is gone.** Every note anybody made this morning.
+- **The recordings do not come back.** Supabase say so themselves: *"Database backups do not
+  include objects you store via the Storage API."* A restore brings back the row saying a
+  recording exists and leaves the recording deleted. That is what the separate recordings backup
+  below is for, and restoring those is a separate job.
+
+**The steps:**
+
+```
+1.  STOP MAKING IT WORSE. If a script or a migration is running, stop it.
+
+2.  Decide what you are actually trying to get back, and from when.
+    A restore replaces everything. "Undo one deleted note" and "go back to last night"
+    are the same action with the same cost.
+
+3.  RESTORE INTO A NEW PROJECT FIRST, NOT OVER THE LIVE ONE.
+    Supabase say this in so many words: "To preserve your current data, restore to a
+    new project first." Then copy out only the rows you actually wanted.
+    Restoring in place throws away everything since the restore point.
+
+4.  Dashboard -> Database -> Backups. Pick the closest backup made BEFORE
+    the moment things went wrong.
+
+5.  Wait. The project is unreachable while this happens.
+
+6.  Afterwards, by hand:
+      - reset any custom database role passwords (backups do not carry them)
+      - re-create any replication subscriptions
+    Realtime's own slot is handled for you.
+
+7.  The recordings are still not back. See "Put a recording back" below.
+```
+
+### What the plan actually gives you
+
+| | |
+|---|---|
+| How often | **Once a day**, automatically |
+| Kept for | **7 days** |
+| Covers | The database: notes, summaries, accounts, settings |
+| Does NOT cover | **The recordings and uploaded files.** Every one of them. |
+| Downloadable | Yes on the paid plan (not on free) |
+
+**Point-in-Time Recovery is not switched on**, deliberately. It costs $100/month and Supabase
+recommend it *"if you expect your database size to be > 4 GB"*. Gyan is nowhere near that. It
+would let you go back to any minute rather than to last night, with about two minutes of worst-case
+loss. **Worth buying the day you take money from somebody.** Note that switching it on **stops**
+the daily backups rather than adding to them.
+
+---
+
+## The recordings, which Supabase does not back up
+
+This is the gap that `docs/launch-checklist.md` called the only item on the whole list that cannot
+be fixed afterwards. It is now filled, and here is how to check it and how to use it.
+
+### Check the backup
+
+Run this in the Supabase SQL editor on the live project:
+
+```sql
+select * from private.backup_health();
+```
+
+You get six numbers. The ones to look at:
+
+- **`files_waiting`** — how many recordings have no copy yet. **A small number is fine** (today's
+  new ones, which tonight's run will take). A number that grows every day means it has stopped
+  working.
+- **`last_copy_at`** — when it last copied anything. **If this is more than two days ago,
+  something is wrong.**
+
+### Make it run
+
+**It runs nightly ONLY IF the cron job below exists. Check before you believe it.**
+
+```sql
+select jobname, schedule, active from cron.job;
+```
+
+There should be a row called `gyan-backup-files-nightly`. **On 31 December there was not**, in
+either project: nothing in the database files creates that job and no checklist asked for it, so
+"it runs on its own, nightly" was written here on 23 December and was never true of anywhere. If
+the row is missing, make it -- the key is read from the Vault each night rather than written into
+the job, because a cron job's command is plain text anybody with dashboard access can read
+(audit-2, finding S2):
+
+```sql
+select cron.schedule(
+  'gyan-backup-files-nightly',
+  '17 3 * * *',
+  $$
+  select net.http_post(
+    url := 'https://adotbrpocokagswkekur.supabase.co/functions/v1/backup-files',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (
+        select decrypted_secret from vault.decrypted_secrets where name = 'gyan_service_key')),
+    body := '{"confirm": true}'::jsonb,
+    timeout_milliseconds := 300000
+  );
+  $$
+);
+```
+
+To make it run now, by hand, from the SQL editor -- the same statement with `body` set to `'{}'`
+reports what it WOULD copy and copies nothing:
+
+```
+Supabase dashboard -> Edge Functions -> backup-files -> and send:
+  {"confirm": true}
+```
+
+**Which key.** `gyan-prod` is new enough that the functions hold a `sb_secret_...` key, not the
+legacy `service_role` JWT the dashboard still shows under Legacy API keys. Both look equally
+plausible and one of them is refused with `not_allowed` and no clue as to why; this cost an
+evening on 31 December. Project Settings -> API Keys -> **Secret keys**, the one named `default`.
+
+Sending `{}` instead tells you what it *would* do and copies nothing.
+
+### Put a recording back
+
+There is deliberately **no button for this**. Restoring a file is a thing a person does on purpose
+after reading, not something a nightly job can do.
+
+```
+1.  Open the Cloudflare R2 bucket.
+2.  Find the file. The path is the same as it was in Supabase:
+    notes-files/<account>/<note>/<file>
+3.  Download it.
+4.  Upload it into the Supabase notes-files bucket at the SAME path.
+5.  Open the note in Gyan. The player will work again.
+```
+
+---
+
+## When something breaks and nobody has told you
+
+Sentry emails you. If you get one:
+
+```
+1.  Open the email. It says which screen, and what the error was.
+2.  Open https://gyan.gyantechai.com and see if you can make it happen.
+3.  If customers are affected: Put the website back (30 seconds). Then tell me.
+4.  If it is one person and one screen: tell me, and nothing else.
+```
+
+**What Sentry never sees, so do not go looking for it there:** nobody's transcript, summary, chat
+question or email address, and never a share link. Gyan sends the *shape* of the address —
+`/note/[id]`, never the actual note. That is on purpose: a share link's characters **are** the
+password to somebody's meeting, and sending them would put live ones in a third party's logs.
+
+**The phones are not watched.** Only the website and the server functions are. Doing phones
+properly needs a package with native code in it, every phone build has to be remade, and it stops
+working in the way the app is run day to day — and a native package has already taken a screen down
+on both phones once here. It is a separate job with its own risk, and it is on the open list below.
+
+### The alert rule itself, and how to prove it still works
+
+**Set up and proved on 30 December 2026**, by sending a real error and receiving a real email.
+Until that day the alert had never been received by anybody, which is a belief rather than an alert.
+
+The rule lives in Sentry under **Monitors -> Alerts**. What it is set to, and why each part matters:
+
+| Setting | Value | Why |
+|---|---|---|
+| Source | Alert on all issues in selected projects | The Gyan project, id `4512658598068224` |
+| Filter Issues | `production` | Keeps laptop and staging noise out of your inbox |
+| WHEN | **A new issue is created**, and nothing else | The other triggers email you when *you* resolve something |
+| IF | empty | The environment filter above is already doing the filtering |
+| THEN | Notify on preferred channel -> Member -> you | **A rule with no action saves happily and does nothing** |
+| Throttling | Get notified on every trigger | Turn this down only once there is real traffic |
+
+**Two things that look like a broken alarm but are not:**
+
+1. **The same error twice does not email you twice.** Sentry groups identical errors into one
+   *issue*, and the rule fires on a *new* issue. A repeat of something already reported is silent
+   on purpose. So a test error must carry a word that has never been sent before, or it vanishes
+   into the previous issue and the alarm looks dead when it is working perfectly.
+2. **`production` is case-sensitive.** `Production` is a different environment and would not match.
+
+**To prove the alarm still works**, ask me to send a deliberate test error. Expect an email within a
+couple of minutes. If one does not come, the fault is almost always one of three settings rather
+than the code -- the THEN action is empty, the rule is on the wrong project, or your own Sentry
+notification settings have email switched off for alerts. The event itself will be in Sentry
+regardless, so open the issue there first: if the event is present and the email is not, the rule
+is the problem and the reporting is fine.
+
+**What would make this go quiet without telling you:** a deploy that forgets
+`EXPO_PUBLIC_GYAN_ENVIRONMENT=production` from stage 2 above. The website would then tag its errors
+`web` instead of `production`, every one of them would be excluded by the filter, and nothing
+anywhere would complain. `scripts/check-bundle.js` does not check this yet.
+
+### Alerts that are not emergencies
+
+| What you see | What it is |
+|---|---|
+| "Too many tries. Wait a few minutes." | Supabase refuses a second confirmation email to the same address inside 60 seconds. **Not a fault.** |
+| No sign-up emails for an hour | The project may send 30 auth emails an hour. **Not a fault.** |
+| A 429 from a vendor | A rate limit, working. **Not a fault.** |
+| `files_waiting` is a few dozen | Tonight's backup run has not happened yet. **Fine.** |
+
+---
+
+## Keeping an eye on the bill
+
+**What is set up for you:** Supabase's spend cap (on by default on the paid plan), and Expo's
+usage budget.
+
+**What only you can set, by hand, in each vendor's own console:**
+
+| Vendor | Where |
+|---|---|
+| Anthropic (Claude) | console.anthropic.com -> Settings -> Limits |
+| OpenAI | platform.openai.com -> Settings -> Limits |
+| Deepgram | console.deepgram.com -> Settings -> Billing |
+| Recall (meeting bot) | Their dashboard |
+
+**What to set them to.** The most expensive hour of meeting Gyan can possibly buy is about
+**$2.09** with everything used once. The limits inside Gyan bound a single account at roughly
+**$34 an hour** at the very worst. So set an alert somewhere above the first number and below the
+second — a monthly alert at **$50** will tell you something odd is happening long before it
+matters.
+
+---
+
+## What is still not covered, said plainly
+
+A runbook that only listed solved problems would be the whole problem with runbooks.
+
+1. **The phones are not watched for errors.** See above. Needs `@sentry/react-native` and a fresh
+   build of both apps.
+2. **Nobody here has ever run a restore.** The steps above are read off Supabase's own pages and
+   are correct as far as reading goes. **A backup nobody has restored is a belief, not a backup.**
+   Rehearse it once into a throwaway project before you need it.
+3. **Gyan cannot take money.** There is no payments SDK and no webhook. Upgrade is greyed out.
+4. **DKIM is not set up** on gyantechai.com. Email still passes its checks because SPF does, so
+   this is not a hole anybody can walk through — it is the difference between landing in the inbox
+   and landing nowhere. A DNS change and an afternoon.
+5. **A fuller set of live checks.** `npm run e2e:live` is about twenty checks. The ~1,300 local
+   ones cannot run against the live site: they work by answering every network call with invented
+   data, which is what makes them free and repeatable. Making them run live would mean rewriting
+   all of them, paying for AI on every run, and writing test rows into the live database. If that
+   is ever wanted, it is its own round.

@@ -27,6 +27,7 @@ import { AnimatedSplashOverlay } from '@/components/splash-overlay';
 import { Colors, FontFamily } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { peekInviteToken, rememberInviteToken, tokenFromUrl } from '@/lib/invite-link';
+import { startWatching } from '@/lib/monitoring';
 import { ProfileProvider } from '@/lib/profile';
 
 SplashScreen.preventAutoHideAsync();
@@ -46,6 +47,23 @@ const GyanTheme: Theme = {
 };
 
 export default function TabLayout() {
+  /**
+   * Start watching for errors, before anything else can throw one.
+   *
+   * It is here rather than deeper in because the two things it listens for -- an unhandled
+   * exception and a failed promise nobody was waiting on -- are reported by the browser itself,
+   * not by any particular screen, so there is nothing below this to attach them to.
+   *
+   * On a phone `startWatching` does nothing at all, on purpose. See src/lib/monitoring.ts for
+   * why, which is a real decision and not an omission.
+   *
+   * An empty dependency list, and no state is set, so this is not one of the effects React's
+   * new compiler rules complain about.
+   */
+  useEffect(() => {
+    startWatching();
+  }, []);
+
   const [fontsLoaded, fontError] = useFonts({
     [FontFamily.heading]: SchibstedGrotesk_700Bold,
     [FontFamily.body]: IBMPlexSans_400Regular,

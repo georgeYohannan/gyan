@@ -1883,20 +1883,52 @@ export const HELP: Record<string, HelpEntry> = {
     ],
     lists: [
       {
-        heading: 'Slack',
+        heading: 'Connecting Slack, step by step',
         items: [
-          'Press Connect Slack. Slack asks you which channel, on its own screen.',
-          'gyan asks Slack for one permission and it is write-only. It cannot read a message, list your channels, or see who is in one.',
+          'Open Settings, then Integrations, and scroll down to Post summaries to a channel.',
+          'Press Connect Slack. Gyan sends you to Slack\u2019s own screen.',
+          'Sign in to the workspace you want, if Slack asks you to.',
+          'Slack shows you the one permission it is being asked for, and a box to choose a channel. Pick the channel you want notes posted into.',
+          'Press Allow. You come back to Gyan and the channel is named on the page. That is the whole thing.',
+          'The permission is write-only. Gyan cannot read a message, list your channels, or see who is in one.',
           'The post appears under gyan\u2019s own name.',
         ],
       },
       {
-        heading: 'Microsoft Teams',
+        heading: 'If Slack asks your administrator first',
         items: [
-          'Teams takes a few more steps, because Microsoft switched off the simple way of doing this in May 2026.',
-          'In Teams open Workflows, pick "Send webhook alerts to a channel", choose your channel, and copy the address it gives you.',
-          'Paste that address into gyan.',
+          'Many workspaces only let an administrator approve a new app. Slack says your request has been sent, and you come back to Gyan with nothing connected.',
+          'That is not an error, and pressing Connect Slack again will not move it along.',
+          'Somebody who administers your Slack workspace has to approve the request. Once they have, press Connect Slack again and pick your channel.',
+        ],
+      },
+      {
+        heading: 'Connecting Microsoft Teams, step by step',
+        items: [
+          'Teams takes four steps where Slack takes one, because Microsoft switched off the simple way of doing this in May 2026.',
+          'In Teams, open Workflows from the apps down the left.',
+          'Search for "Send webhook alerts to a channel" and choose it.',
+          'Pick the team and the channel you want notes posted into, then press Save.',
+          'Teams gives you a long web address. Copy all of it.',
+          'Back in Gyan, paste it into "Paste the address from Teams", give the channel a name you will recognise, and press Save.',
           'In Teams the post shows under Microsoft\u2019s own Workflows name rather than gyan\u2019s. That is Microsoft\u2019s rule, not a setting.',
+        ],
+      },
+      {
+        heading: 'Checking you copied the whole Teams address',
+        items: [
+          'It is long, it starts with https:// and it has powerplatform.com in the middle of it.',
+          'There is a question mark near the end with a great deal after it. All of that is part of the address.',
+          'If what you pasted stops at the question mark, it is cut short and will not work. Copy it again.',
+          'Some workspaces give an address on logic.azure.com instead, because Microsoft never moved them. Gyan takes either one.',
+        ],
+      },
+      {
+        heading: 'Who can connect a channel',
+        items: [
+          'Only the account owner. Everybody else sees the channel and the line "Only the account owner can change this."',
+          'One channel for each service: one Slack channel and one Teams channel for the whole account.',
+          'Disconnecting stops Gyan posting, and leaves the workflow in Teams and the app in Slack. Remove those there if you want them gone.',
         ],
       },
       {
@@ -2050,6 +2082,34 @@ export const HELP: Record<string, HelpEntry> = {
       'By default nothing is recorded until you turn that meeting on yourself.',
     ],
     lists: [
+      {
+        heading: 'Connecting your calendar, step by step',
+        items: [
+          'Open Settings, then Integrations.',
+          'Press Connect Google Calendar or Connect Outlook.',
+          'Google or Microsoft asks you to sign in, then shows exactly what Gyan is asking for. It is read-only: there is nothing in the request that could change your calendar.',
+          'Say yes. You come back to Gyan with the calendar named on the page.',
+          'Open Upcoming meetings. Your next four weeks are listed, and every one of them is switched off.',
+          'Turn on the meeting you want a notetaker at. Nothing is recorded until you do.',
+        ],
+      },
+      {
+        heading: 'If the Connect buttons are grey',
+        items: [
+          'The page says "Meeting bot is switched off for this account." Nothing you can press will change that, and nothing is broken.',
+          'Sending a notetaker into a meeting records everybody in it, so it is switched on for an account deliberately rather than by whoever finds the page first.',
+          'If you are not the account owner, ask them. If you are, ask Gyan to turn it on for your account.',
+          'Everything else on this page still works while it is off, including Slack and Microsoft Teams.',
+        ],
+      },
+      {
+        heading: 'Who can do what',
+        items: [
+          'A calendar belongs to the person who connected it. Anybody on the account can connect their own.',
+          'Nobody can see or use anybody else\u2019s calendar, and that includes the account owner.',
+          'A Slack or Teams channel is the other way round: only the account owner can connect one, and the whole account shares it.',
+        ],
+      },
       {
         heading: 'When Gyan joins by itself',
         items: [

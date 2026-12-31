@@ -124,11 +124,30 @@ export async function listActionItems(meetingId: string): Promise<ActionItem[]> 
   return (data ?? []) as ActionItem[];
 }
 
-/** Ticks an action item on or off. This is the only thing the app itself may change here. */
-export async function setActionItemDone(id: string, done: boolean): Promise<void> {
-  const { error } = await getSupabase().from('action_items').update({ done }).eq('id', id);
-  if (error) throw error;
-}
+/**
+ * TICKING LIVES IN `src/lib/action-items.ts` NOW -- `tickActionItem`.
+ *
+ * There used to be a `setActionItemDone` here that wrote `done` straight to the table, and the
+ * comment above it said "this is the only thing the app itself may change here". That was true
+ * until 2026-12-21, when `20261221100000_channels_and_action_items.sql` revoked the column
+ * grant it depended on:
+ *
+ *     revoke update (done) on public.action_items from authenticated;
+ *     drop policy if exists "Tick action items of own meetings" on public.action_items;
+ *
+ * for a good reason, written out in that file: `done`, `done_at` and `done_by` have to move
+ * together, and a column grant cannot make three columns agree. `tick_action_item` sets all
+ * three in one place.
+ *
+ * The migration moved the door. This function was not moved with it, and nothing noticed,
+ * because the browser scripts answer every call with invented data and a fake has no
+ * permissions to refuse. So ticking a to-do from the note screen failed for every person on
+ * every note from 21 to 30 December, while the same tick on the to-do hub -- which already
+ * used the function -- worked perfectly.
+ *
+ * It is deleted rather than left delegating, so there is no second way to do this that could
+ * drift again. If you are looking for it, you want `tickActionItem`.
+ */
 
 /**
  * Changes which template this note will be written with. The summary itself is NOT rewritten
