@@ -119,6 +119,7 @@ stage 2.** If you change something, go back to stage 1.
     EXPO_PUBLIC_SUPABASE_KEY=the-live-public-key \
     EXPO_PUBLIC_GYAN_ENVIRONMENT=production \
     EXPO_PUBLIC_SENTRY_DSN=the-sentry-dsn \
+    EXPO_PUBLIC_GYAN_TEST_TOOLS=0 \
     npx expo export -p web --clear
 
 7.  node scripts/check-bundle.js prod        <-- STOP IF THIS FAILS
@@ -127,6 +128,15 @@ stage 2.** If you change something, go back to stage 1.
 ```
 
 Write down the **id** it prints. You need it in stage 3.
+
+**`EXPO_PUBLIC_GYAN_TEST_TOOLS=0` was missing from this stage until 2026-12-30**, while stage 1 had
+it. Step 7 checks that the builders-only switch is compiled out, so the gate would probably have
+caught it -- but a production build should not depend on being caught. Both stages set it now.
+
+**There is no command that lists deployments.** eas-cli 28.5.0 ships `deploy`, `deploy:alias` and
+`deploy:alias:delete`, and nothing else, so the id above cannot be recovered from the terminal once
+it scrolls away. If you lose it, the Hosting -> Deployments page in the Expo dashboard is the only
+place it exists. `--json` on step 8 prints it as `identifier`, which is worth doing.
 
 ```
 9.  node scripts/check-headers.js https://gyan--next.expo.app https://PROD-REF.supabase.co
