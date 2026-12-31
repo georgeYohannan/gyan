@@ -143,8 +143,32 @@ place it exists. `--json` on step 8 prints it as `identifier`, which is worth do
 
 10. node scripts/check-deployed.js https://gyan--next.expo.app
 
-11. GYAN_LIVE_URL=https://gyan--next.expo.app npm run e2e:live
+11. (nothing here -- see below. The live checks CANNOT pass against the candidate.)
 ```
+
+**Step 11 used to say `GYAN_LIVE_URL=https://gyan--next.expo.app npm run e2e:live`, and that is a
+test that cannot pass.** Found on 2026-12-31, the first time anybody ran it. The server functions
+answer browsers from **one** origin, `GYAN_APP_URL`, which is `https://gyan.gyantechai.com`. Asked
+directly, production returns `access-control-allow-origin` for that address and **nothing at all**
+for `gyan--next.expo.app` or `gyan--staging.expo.app`. So on the candidate every
+`functions.invoke` is thrown away by the browser, `notes.ts` swallows it and leaves the note
+**Queued**, and the suite times out waiting for a summary that was never asked for. The build was
+fine; the address could never work.
+
+**Do not fix this by adding the alias to `GYAN_APP_URL`.** That widens production's CORS to a
+preview address for ever, to make one test pass once.
+
+So the live suite runs **after** stage 3, against the real domain:
+
+```
+11. (after step 12) GYAN_LIVE_URL=https://gyan.gyantechai.com npm run e2e:live
+```
+
+It needs `GYAN_LIVE_SUPABASE_URL` and `GYAN_LIVE_SUPABASE_SERVICE_KEY` as well, and the key is the
+`sb_secret_...` one. **It signs up a real throwaway account in the live database and spends real
+money** at Claude, so it is a deliberate act, not part of every deploy. The candidate is still
+worth checking at steps 9 and 10 -- headers, policy, and every screen -- which need no login and
+no function call.
 
 Step 7 is the one that matters most. It reads the files that would be served and refuses if the
 test database's address is in there, if the live one is missing, or if any secret key crept in.

@@ -123,12 +123,20 @@ test.describe('a brand new person', () => {
     // at "check your email" -- no script can read an inbox, which is why the account the rest
     // of these checks use is made a different way. See throwaway-account.ts.
     const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    await page.getByLabel('Full name').fill('Smoke Check');
+    // CORRECTED 2026-12-31, the first time this ever ran. It asked for a `Full name` box and a
+    // `Create account` button, and neither has ever existed: the screen is Email, Password and a
+    // button called `Sign up`, and "Full name" appears nowhere in src/. This file was written on
+    // 24 December against a production site that did not exist yet, so every selector in it was a
+    // guess until something ran it. The submit button is taken by testID rather than by name,
+    // because `Sign up` is also the name of the link that got us here.
     await page.getByLabel('Email').fill(`gyan-smoke-signup-${stamp}@gyan-smoke.invalid`);
     await page.getByLabel('Password', { exact: true }).fill(`Smoke-${stamp}-aaaa!`);
-    await page.getByRole('button', { name: 'Create account' }).click();
+    await page.getByTestId('auth-submit').click();
 
-    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible({ timeout: 60_000 });
+    // The real wording, and it lives in exactly one place: auth-form.tsx:133.
+    await expect(page.getByText('Almost done. We sent a link to your email.')).toBeVisible({
+      timeout: 60_000,
+    });
   });
 });
 
