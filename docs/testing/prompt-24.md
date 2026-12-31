@@ -99,11 +99,38 @@ In the gyan-prod dashboard:
     the same settings the test project uses.
 
 11. Authentication -> URL Configuration -> Site URL:   https://gyan.gyantechai.com
-12. Authentication -> URL Configuration -> Redirect URLs, add all three:
+12. Authentication -> URL Configuration -> Redirect URLs, add all FIVE:
        https://gyan.gyantechai.com/**
        https://gyan.expo.app/**
        https://gyan--next.expo.app/**
+       gyan://**
+       exp://**
 ```
+
+> **The last two were missing until 2026-12-30, and they are the phone half of this.**
+> `gyan://` is how a store or development build comes back from Google, and `exp://` is how
+> Expo Go does. Without them, signing in with Google ON A PHONE against the live project
+> works right up to the end and then drops the person on the WEBSITE instead of back in the
+> app -- the exact failure of 2026-12-15. It is invisible on the web, because the address the
+> web comes back to is the Site URL anyway. The test project has had both for weeks; the live
+> project was made from this list, and this list did not say.
+>
+> `exp://**` is a wildcard over every address Expo Go can have, because that address is the
+> laptop's address on the local network and changes. Expo's own documentation calls it
+> "neither stable nor predictable" and says to use a development build when a stable address
+> is needed. Keep `exp://**` for as long as you test in Expo Go and no longer.
+>
+> **How to check it rather than believe it**, with an invalid token, which creates nothing:
+>
+> ```
+> curl -s -o /dev/null -w '%{redirect_url}\n' \
+>   'https://<ref>.supabase.co/auth/v1/verify?token=invalid&type=signup&redirect_to=gyan%3A%2F%2F' \
+>   -H 'apikey: <publishable key>'
+> ```
+>
+> It must print an address starting `gyan:`. If it prints the website address instead, the
+> entry is not on the list -- Supabase throws an address it does not recognise away silently
+> and falls back to the Site URL, which is why nothing ever LOOKS wrong.
 
 > **Steps 11 and 12 were missing from this list until 2026-12-30, and their absence broke the
 > very first sign-up on the live site.** A new Supabase project's Site URL is
