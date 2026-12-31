@@ -69,6 +69,15 @@ A non-technical founder who has never built a mobile app. Explain what you are d
 7. Translated text is always labeled "Translated by AI" and has a "Show original" toggle.
 8. Never record or join a meeting without a clear consent notice for the people in it.
 
+## Screens
+- Any new screen, or a change to an existing screen's layout, goes through Sleek first. Design it there, then build the code to match it.
+- The Sleek project is the record of what each screen looks like. When a screen changes in code, update Sleek too, so the 2 never drift apart.
+- Every Sleek design must follow the brand in the Design section of this file: the dark navy background, glass panels, the blue glow, Schibsted Grotesk and IBM Plex Sans, and the colours listed there. A design that ignores the brand is wrong even if it looks good.
+- Reuse the existing components from the design system. Sleek decides the layout, not a new set of buttons.
+- The SLEEK_API_KEY lives in .env and stays on the server. Never put it in app code, in GitHub, or in chat.
+- Small changes inside an existing component, such as wording, a spacing fix, or a colour already in the tokens file, do not need a Sleek round trip.
+- If Sleek cannot be reached, tell me before designing the screen another way.
+
 ## Design
 - Dark navy theme. Use the design tokens in the code, not loose color values.
 - Background #0B1220. Panels #0F172A. Glass is white at 6% to 14% opacity with a 14% white border.

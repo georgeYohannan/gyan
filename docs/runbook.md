@@ -317,12 +317,49 @@ You get six numbers. The ones to look at:
 
 ### Make it run
 
-It runs on its own, nightly. To make it run now:
+**It runs nightly ONLY IF the cron job below exists. Check before you believe it.**
+
+```sql
+select jobname, schedule, active from cron.job;
+```
+
+There should be a row called `gyan-backup-files-nightly`. **On 31 December there was not**, in
+either project: nothing in the database files creates that job and no checklist asked for it, so
+"it runs on its own, nightly" was written here on 23 December and was never true of anywhere. If
+the row is missing, make it -- the key is read from the Vault each night rather than written into
+the job, because a cron job's command is plain text anybody with dashboard access can read
+(audit-2, finding S2):
+
+```sql
+select cron.schedule(
+  'gyan-backup-files-nightly',
+  '17 3 * * *',
+  $$
+  select net.http_post(
+    url := 'https://adotbrpocokagswkekur.supabase.co/functions/v1/backup-files',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (
+        select decrypted_secret from vault.decrypted_secrets where name = 'gyan_service_key')),
+    body := '{"confirm": true}'::jsonb,
+    timeout_milliseconds := 300000
+  );
+  $$
+);
+```
+
+To make it run now, by hand, from the SQL editor -- the same statement with `body` set to `'{}'`
+reports what it WOULD copy and copies nothing:
 
 ```
 Supabase dashboard -> Edge Functions -> backup-files -> and send:
   {"confirm": true}
 ```
+
+**Which key.** `gyan-prod` is new enough that the functions hold a `sb_secret_...` key, not the
+legacy `service_role` JWT the dashboard still shows under Legacy API keys. Both look equally
+plausible and one of them is refused with `not_allowed` and no clue as to why; this cost an
+evening on 31 December. Project Settings -> API Keys -> **Secret keys**, the one named `default`.
 
 Sending `{}` instead tells you what it *would* do and copies nothing.
 

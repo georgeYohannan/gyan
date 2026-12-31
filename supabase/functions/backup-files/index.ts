@@ -107,12 +107,16 @@ Deno.serve(async (req) => {
 
   try {
     // Where things stand before this run, so the answer is readable on its own.
-    const { data: healthRows } = await admin.schema('private').rpc('backup_health');
+    const { data: healthRows, error: healthError } = await admin.rpc('backup_health');
+    // Said out loud rather than swallowed. This error was being ignored, which is why the
+    // 31 December failure surfaced one call later than it happened and looked like a fault in
+    // `files_needing_backup` rather than in every call this function makes.
+    if (healthError) throw new Error(`backup_health_failed: ${healthError.message}`);
     const health = Array.isArray(healthRows) ? healthRows[0] : healthRows;
 
-    const { data: waitingRows, error: waitingError } = await admin
-      .schema('private')
-      .rpc('files_needing_backup', { p_limit: limit });
+    const { data: waitingRows, error: waitingError } = await admin.rpc('files_needing_backup', {
+      p_limit: limit,
+    });
     if (waitingError) throw new Error(`files_needing_backup_failed: ${waitingError.message}`);
     const waiting = (waitingRows ?? []) as Waiting[];
 
@@ -157,7 +161,7 @@ Deno.serve(async (req) => {
 
       // 3. Write it down IMMEDIATELY, one file at a time. See the note on DEFAULT_LIMIT: a run
       //    that is killed after this line has still made progress.
-      const { error: recordError } = await admin.schema('private').rpc('record_file_backup', {
+      const { error: recordError } = await admin.rpc('record_file_backup', {
         p_object_id: file.object_id,
         p_path: file.path,
         p_size: file.size,
@@ -175,7 +179,7 @@ Deno.serve(async (req) => {
       bytes += file.size;
     }
 
-    const { data: afterRows } = await admin.schema('private').rpc('backup_health');
+    const { data: afterRows } = await admin.rpc('backup_health');
     const after = Array.isArray(afterRows) ? afterRows[0] : afterRows;
 
     return reply({
