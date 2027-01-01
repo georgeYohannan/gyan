@@ -51,6 +51,34 @@ export function friendlyAuthError(error: { code?: string; message?: string; stat
   return 'Something went wrong. Please try again.';
 }
 
+/**
+ * What to say when Google sends somebody back without signing them in.
+ *
+ * The raw text is Supabase's, and it is not the same from one cause to the next: a trigger that
+ * refuses a new account may arrive as the database's own word, `access_code_required`, or
+ * wrapped in GoTrue's generic `Database error saving new user`. Both mean the same thing here,
+ * and neither is a sentence anybody should be shown.
+ *
+ * THE SECOND CASE NAMES A REASON WITHOUT CLAIMING IT. "If you were signing up with an access
+ * code" is a condition, not an assertion: the person may have been logging in, and telling
+ * somebody their code was wrong when they never typed one would send them looking for a fault
+ * that is not there. But a new account refused by the database, while Gyan is invite-only, is
+ * overwhelmingly the email box and the Google account not matching -- and that is the one thing
+ * they can do something about.
+ */
+export function friendlyGoogleReturn(raw: string): string {
+  if (/access_code/i.test(raw)) {
+    return 'That code was not for this email address. Use the address you typed, or ask for a new code.';
+  }
+  if (/database error|unexpected_failure|server_error/i.test(raw)) {
+    return 'Google sent you back, but no account was made. If you were signing up with an access code, the email box has to hold the same address as the Google account you pick.';
+  }
+  if (/access_denied|cancel/i.test(raw)) {
+    return 'That sign in was cancelled. Try again, or use your email and password.';
+  }
+  return 'Google sent you back without signing you in. Try again, or use your email and password.';
+}
+
 /** Basic email shape check, so people get a quick hint before we ask the server. */
 export function looksLikeEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());

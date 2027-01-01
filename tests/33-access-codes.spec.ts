@@ -532,6 +532,94 @@ test('inviting somebody from the waitlist says a code is on its way', async ({ p
 });
 
 // ---------------------------------------------------------------------------
+// What Google says on the way back
+// ---------------------------------------------------------------------------
+
+/**
+ * THE REGRESSION TESTS FOR THE SILENT GOOGLE FAILURE, 1 January 2027.
+ *
+ * The founder signed up with Google using a good code, then could not log in: *"it takes a
+ * second, flashes it and goes back to the sign-in screen. No logins happening."* No account had
+ * ever been made. The code was held against the address in the EMAIL box and Google handed back
+ * a different one, so the database refused the new account -- correctly, and exactly as designed.
+ *
+ * What was wrong was that nobody was ever told. On the web the page comes back from Google to
+ * `/` with the reason in the address, `(auth)/index.tsx` redirects to `/log-in`, and the
+ * client-side navigation replaced the address and took the reason with it. The app had been told
+ * precisely what happened and threw it away before it could be read.
+ */
+test('a failed Google sign-up says why, even after the redirect to Log in', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true });
+
+  // WARMED FIRST, AND THE REASON IS WORTH KNOWING. `gotoApp` reloads the page if the app did
+  // not build -- and the app TAKES the error out of the address as soon as it has read it, so
+  // that a refresh does not say it twice and a copied link does not carry somebody's failed
+  // sign in. A reload therefore arrives with the address already clean, and the check fails for
+  // a reason that has nothing to do with the app. So the bundle is built by an ordinary visit
+  // first, and the address below is then loaded exactly once.
+  await gotoApp(page, '/log-in');
+
+  // The address Supabase really comes back to when a trigger refuses the new account: the bare
+  // root, which then redirects, which is the half that used to lose it.
+  await page.goto('/#error=server_error&error_description=Database+error+saving+new+user');
+
+  await expect(page).toHaveURL(/log-in/);
+  await expect(shown(page.getByText('no account was made', { exact: false }))).toBeVisible();
+  await expect(shown(page.getByText('the same address as the Google account'))).toBeVisible();
+});
+
+test("the database's own word gets the sentence written for it", async ({ page }) => {
+  await installFakes(page, { inviteRequired: true });
+  await gotoApp(page, '/log-in'); // build the bundle first; see the test above for why
+  await page.goto('/log-in#error=server_error&error_description=access_code_required');
+
+  await expect(
+    shown(page.getByText('That code was not for this email address', { exact: false })),
+  ).toBeVisible();
+});
+
+test('somebody who closed the Google window is not told something went wrong', async ({ page }) => {
+  await installFakes(page, {});
+  await gotoApp(page, '/log-in'); // build the bundle first; see the test above for why
+  await page.goto('/log-in#error=access_denied&error_description=The+user+denied+the+request');
+
+  await expect(shown(page.getByText('That sign in was cancelled'))).toBeVisible();
+});
+
+test('an ordinary visit to Log in says nothing at all', async ({ page }) => {
+  await installFakes(page, {});
+  await gotoApp(page, '/log-in');
+
+  await expect(page.getByTestId('auth-screen-log-in')).toBeVisible();
+  await expect(shown(page.getByText('Google sent you back', { exact: false }))).toHaveCount(0);
+  await expect(shown(page.getByText('was cancelled', { exact: false }))).toHaveCount(0);
+});
+
+test('the sign-up screen says which Google account to pick, while the gate is on', async ({
+  page,
+}) => {
+  // The sentence that stops the whole thing happening. The hold is against the address in the
+  // email box, and nothing on the screen used to say so.
+  await installFakes(page, { inviteRequired: true });
+  await gotoApp(page, '/sign-up');
+
+  await expect(page.getByTestId('auth-google-match')).toBeVisible();
+  await expect(
+    page.getByTestId('auth-google-match').getByText('email address above', { exact: false }),
+  ).toBeVisible();
+});
+
+test('with sign up open there is no Google account line, because there is nothing to match', async ({
+  page,
+}) => {
+  await installFakes(page, { inviteRequired: false });
+  await gotoApp(page, '/sign-up');
+
+  await expect(page.getByTestId('auth-access-code')).toHaveCount(0);
+  await expect(page.getByTestId('auth-google-match')).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------------------
 // Phone width
 // ---------------------------------------------------------------------------
 

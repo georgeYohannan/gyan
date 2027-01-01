@@ -16,7 +16,8 @@ import {
   MESSAGES as CODE_MESSAGES,
 } from '@/lib/access-codes';
 import { useAuth } from '@/lib/auth';
-import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
+import { friendlyGoogleReturn, looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
+import { authReturn, clearAuthReturn } from '@/lib/auth-return';
 
 type Mode = 'sign-up' | 'log-in';
 
@@ -116,7 +117,30 @@ export function AuthForm({
   // Google's own problems are kept APART from the form's. They belong under the button they
   // are about: shown in the panel, "Signing in with Google is not switched on yet" sits above
   // the Sign up button and reads as a reason that button will not work.
-  const [googleError, setGoogleError] = useState<string>();
+  /**
+   * SAY WHAT GOOGLE SAID, which until 1 January nothing did.
+   *
+   * On the web the page goes to Google and comes back to `/`, and when the sign in failed the
+   * reason is in the address. `_layout.tsx` reads it at the first moment of the page, before
+   * Supabase or the redirect can wipe it; this is where it reaches somebody's eyes. Without it
+   * the whole of the failure was a flash and the same screen again, saying nothing -- which is
+   * what happened to the founder with a code whose email did not match the Google account he
+   * picked.
+   *
+   * IN THE INITIAL VALUE, not in an effect, for the same two reasons as `gateOn` below: there
+   * is nothing to settle, and setting state from an effect is the rule
+   * `react-hooks/set-state-in-effect` exists to stop. It READS rather than takes -- this screen
+   * mounts twice on the way back from Google, once at `/` and again after the redirect, and a
+   * value handed over once goes to whichever mount asked first. `clearAuthReturn` in the two
+   * submit paths below is what eventually forgets it.
+   *
+   * It runs on both screens. Somebody who was signing up lands back on Log in, because that is
+   * where `/` goes, so it has to be said wherever they end up rather than where they started.
+   */
+  const [googleError, setGoogleError] = useState<string | undefined>(() => {
+    const said = authReturn();
+    return said === undefined ? undefined : friendlyGoogleReturn(said);
+  });
   const passwordBox = useRef<ComponentRef<typeof TextInput>>(null);
 
   // THE CODE BOX, and only on Sign up. Somebody logging in already has an account, so a gate on
@@ -175,6 +199,8 @@ export function AuthForm({
   async function submit() {
     setFormError(undefined);
     setNotice(undefined);
+    // Forgotten for good: whatever Google said last time is not about this attempt.
+    clearAuthReturn();
     setGoogleError(undefined);
     setCodeError(undefined);
     const emailProblem = emailFault(email);
@@ -201,6 +227,7 @@ export function AuthForm({
   async function withGoogle() {
     setFormError(undefined);
     setNotice(undefined);
+    clearAuthReturn();
     setGoogleError(undefined);
     setCodeError(undefined);
     setGoogleBusy(true);
@@ -414,6 +441,17 @@ export function AuthForm({
           </Body>
           <View style={{ flex: 1, height: 1, backgroundColor: Colors.glassBorder }} />
         </View>
+        {/* THE ONE SENTENCE THAT PREVENTS THE FAILURE ABOVE. The hold left by the code box is
+            against the address in the email field, and the database checks it against whichever
+            address Google hands back -- so if they differ the account is refused, and the only
+            place that can be explained is before somebody leaves the page. Shown only while the
+            gate is on, because with sign-up open there is nothing to match. */}
+        {gateOn === true && mode === 'sign-up' ? (
+          <Body testID="auth-google-match" small color="textSecondary">
+            Pick the Google account for the email address above. A code is held for that address
+            and no other.
+          </Body>
+        ) : null}
         <Button
           testID="auth-google"
           label="Continue with Google"
