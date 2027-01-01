@@ -40,13 +40,15 @@ npm run db:push:test          # actually applies it
 **I could not run this for you.** The tool asks for a confirmation it will not take from an agent,
 so it stopped and changed nothing. Everything else in this round is already done and checked.
 
-**What you should see:** two migrations applied, `20261231220000_access_codes_and_grants.sql`
-and `20270101120000_admin_list_grants_email_type.sql`.
+**What you should see:** three migrations applied — `20261231220000_access_codes_and_grants.sql`,
+`20270101120000_admin_list_grants_email_type.sql` and
+`20270101140000_a_code_cannot_be_born_expired.sql`.
 
-> **If you already pushed once on 1 January, push again.** The second file is a fix found while
-> you were on step 4: the Live grants panel could not load, which made the whole admin screen
-> look empty and hid the plan buttons. Running `npm run db:push:test` again applies only the new
-> file -- Supabase remembers which ones it has already done, so nothing is repeated.
+> **If you already pushed on 1 January, push again.** Two of those files came out of that
+> morning: one fixed the Live grants panel, which could not load and made the whole admin screen
+> look empty; the other came with the new Expires box. Running `npm run db:push:test` again
+> applies only the files it has not done yet — Supabase remembers the rest, so nothing is
+> repeated.
 
 ### 3. Deploy the two new server functions (two minutes, free)
 
@@ -72,8 +74,13 @@ this:
 | Plan | Pro |
 | Free months | 24 |
 | Uses per code | 50 |
-| Expires | **leave empty** |
+| Expires in (days) | **leave empty** |
 | What is this batch for | App Store and Play review |
+
+**Leaving the Expires box empty is the important one.** Empty means the code never expires, and a
+reviewer code that dies on its own is how an app gets rejected weeks after you forgot about it.
+Put a number in only for a code you want to stop working by itself — a tester batch good for a
+fortnight, say. The box takes a number of days from today, up to 730, and nothing else.
 
 Press **Make codes**, and **copy the code straight away** — it is shown as a block to copy once.
 

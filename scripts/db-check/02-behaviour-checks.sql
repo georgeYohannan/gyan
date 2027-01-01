@@ -5845,3 +5845,56 @@ begin
   update public.profiles set is_admin = false where id = me;
 end $$;
 reset role; reset request.jwt.claim.sub;
+
+\echo '--- 43m. a code cannot be born already expired ---'
+
+-- The admin screen's expiry box asks for a whole number of DAYS from today, so it cannot send a
+-- date that has gone by. This is the rule in the database, for everything that is not the screen.
+-- A code refused the moment it is handed over is worse than no code at all: the person typing it
+-- is told only that it did not work, which is exactly what a guess is told.
+do $$
+declare
+  me uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  made text;
+  when_it_dies timestamptz;
+  refused boolean := false;
+begin
+  update public.profiles set is_admin = true where id = me;
+  perform set_config('request.jwt.claim.sub', me::text, true);
+  set local role authenticated;
+
+  select c.code, c.expires_at into made, when_it_dies
+  from public.admin_create_codes(1, 'access', null, null, 1, now() + interval '30 days', '43m') c;
+  if made is not null and when_it_dies > now() then
+    raise notice 'PASS: a code with an expiry 30 days out is made and carries the date';
+  else
+    raise notice 'FAIL: a code with a future expiry was not made properly';
+  end if;
+
+  begin
+    perform public.admin_create_codes(1, 'access', null, null, 1, now() - interval '1 day', '43m');
+  exception when others then
+    refused := sqlerrm = 'expiry_in_the_past';
+    if not refused then raise notice 'FAIL: refused for the wrong reason: %', sqlerrm; end if;
+  end;
+  if refused then
+    raise notice 'PASS: a code dated in the past is refused, and says why';
+  else
+    raise notice 'FAIL: a code dated in the past was made anyway';
+  end if;
+
+  -- And the expiry really bites: the same code, aged by hand, stops working. The role goes back
+  -- first -- `authenticated` has no grant on access_codes at all, which is the design, so the
+  -- update has to be made as the owner of the database rather than as the founder.
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true);
+  update public.access_codes set expires_at = now() - interval '1 minute' where code = made;
+  if not public.reserve_access_code(made, 'too-late-43m@example.com') then
+    raise notice 'PASS: once the date has gone by the code is refused';
+  else
+    raise notice 'FAIL: an expired code still let somebody in';
+  end if;
+
+  update public.profiles set is_admin = false where id = me;
+end $$;
+reset role; reset request.jwt.claim.sub;

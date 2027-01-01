@@ -21,7 +21,45 @@ export const MESSAGES = {
   badCount: 'Choose between 1 and 200 codes.',
   grantNeedsPlan: 'A code that gives a plan needs a plan and a number of months.',
   accessGrantsNothing: 'A sign-up-only code does not give a plan, so leave those empty.',
+  badExpiry: 'Expires in days has to be a whole number between 1 and 730. Leave it empty for a code that never expires.',
 } as const;
+
+/** The longest a code may be given, in days. Two years. The reason is in expiryFromDays. */
+export const MOST_DAYS = 730;
+
+/**
+ * Turns "30" into the moment the code stops working, and "" into no expiry at all.
+ *
+ * DAYS, NOT A DATE, and that is the whole point. A date box needs a format, and a format typed
+ * wrong on a phone is an error message about formats rather than about codes. A number of days
+ * cannot be typed in the wrong order and reads the same everywhere in the world.
+ *
+ * TWO YEARS IS THE CEILING because the mistake this guards against is a year typed into a days
+ * box -- "2027" would quietly make a code that works for five and a half years. A code meant to
+ * outlive that has a plainer way to say so: leave the box empty, which means never. So a number
+ * too large is a slip rather than an intention, and it is answered rather than honoured.
+ */
+export function expiryFromDays(typed: string): string | undefined {
+  const trimmed = typed.trim();
+  if (trimmed === '') return undefined;
+  // Digits only. Number('30 ') and Number('3e2') both parse, and neither is what was meant.
+  if (!/^\d+$/.test(trimmed)) throw new Error(MESSAGES.badExpiry);
+  const days = Number(trimmed);
+  if (days < 1 || days > MOST_DAYS) throw new Error(MESSAGES.badExpiry);
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * What a code's expiry says in the list: "never expires", "expires 30 June", or -- once the day
+ * has gone by -- "expired 30 June". The past tense matters: a founder scanning the list for a
+ * code to send somebody needs to see at a glance which ones are already dead, and "expires" in
+ * front of a date from last month reads as though it still works.
+ */
+export function expiryWords(expiresAt: string | undefined, sayDate: (at: string) => string): string {
+  if (expiresAt === undefined) return 'never expires';
+  const gone = new Date(expiresAt).getTime() <= Date.now();
+  return `${gone ? 'expired' : 'expires'} ${sayDate(expiresAt)}`;
+}
 
 export type CodeKind = 'access' | 'access_grant' | 'grant';
 
@@ -140,6 +178,10 @@ export async function createCodes(input: {
     if (why.includes('bad_count')) throw new Error(MESSAGES.badCount);
     if (why.includes('grant_needs_plan_and_months')) throw new Error(MESSAGES.grantNeedsPlan);
     if (why.includes('access_code_grants_nothing')) throw new Error(MESSAGES.accessGrantsNothing);
+    // The database refuses a date that has already gone by. The screen cannot send one -- it
+    // asks for days from today -- so this is for anything that is not the screen, and it says
+    // the same sentence rather than showing the founder a word from Postgres.
+    if (why.includes('expiry_in_the_past')) throw new Error(MESSAGES.badExpiry);
     throw fail(error, MESSAGES.makeProblem);
   }
   return ((data ?? []) as Raw[]).map((row) => text(row.code)).filter((c) => c !== '');

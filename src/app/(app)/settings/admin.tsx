@@ -16,6 +16,8 @@ import { Colors, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 import {
   amIAdmin,
   createCodes,
+  expiryFromDays,
+  expiryWords,
   grantablePlans,
   inviteFromWaitlist,
   listCodes,
@@ -115,6 +117,7 @@ export default function AdminScreen() {
   const [planId, setPlanId] = useState<string>();
   const [months, setMonths] = useState('3');
   const [maxUses, setMaxUses] = useState('1');
+  const [expiresDays, setExpiresDays] = useState('');
   const [note, setNote] = useState('');
   const [making, setMaking] = useState(false);
   const [madeCodes, setMadeCodes] = useState<string[]>([]);
@@ -190,6 +193,10 @@ export default function AdminScreen() {
         planId: kind === 'access' ? undefined : planId,
         months: kind === 'access' ? undefined : Number(months) || 0,
         maxUses: Number(maxUses) || 1,
+        // Inside the try on purpose: a number that makes no sense as days raises, and the same
+        // catch below puts the reason under the button rather than next to the box. One place
+        // to look for "why did that not work".
+        expiresAt: expiryFromDays(expiresDays),
         note: note.trim() === '' ? undefined : note.trim(),
       });
       setMadeCodes(made);
@@ -308,6 +315,24 @@ export default function AdminScreen() {
           </View>
         </View>
 
+        {/* ITS OWN FULL-WIDTH ROW, which is what Sleek drew rather than a third box squeezed
+            into the row above: three number boxes side by side are each too narrow to read at
+            390 pixels. Empty means never, and the hint says so rather than leaving it to be
+            guessed -- a blank box that quietly means "forever" is the kind of thing somebody
+            discovers a year later. */}
+        <View style={{ gap: Spacing.one }}>
+          <TextField
+            testID="admin-expires-days"
+            label="Expires in (days)"
+            value={expiresDays}
+            onChangeText={setExpiresDays}
+            keyboardType="number-pad"
+          />
+          <Body small color="textSecondary">
+            Leave empty and it never expires.
+          </Body>
+        </View>
+
         <View style={{ gap: Spacing.one }}>
           <Body small color="textSecondary">
             What the code does
@@ -363,7 +388,7 @@ export default function AdminScreen() {
           value={note}
           onChangeText={setNote}
           placeholder="App Store review, February testers, …"
-          hint="Only you ever sees this. It is here so a code makes sense in a month."
+          hint="Only you ever see this. It is here so a code makes sense in a month."
         />
 
         {makeError ? (
@@ -454,7 +479,7 @@ export default function AdminScreen() {
                   </Body>
                   <Body small color="textSecondary">
                     {c.usesUsed} of {c.maxUses} used ·{' '}
-                    {c.expiresAt ? `expires ${formatNoteDate(c.expiresAt)}` : 'never expires'}
+                    {expiryWords(c.expiresAt, formatNoteDate)}
                     {c.note ? ` · ${c.note}` : ''}
                   </Body>
                   {c.usedBy.length > 0 ? (

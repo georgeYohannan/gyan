@@ -8,13 +8,36 @@ before any of them was built. This folder is the record.
 holds Gyan's navy-and-glass look. So all three runs sent **no style direction and no
 `referenceId`**, because a reference carries a full style guide of its own and would overwrite it.
 
-## The three runs
+## The four runs
 
 | Run | What was asked for | Target |
 |---|---|---|
 | 1 | Two new screens: Waitlist (with its submitted state) and Admin | none — Sleek decomposed it |
 | 2 | Add the access code field to the existing Sign Up screen | `screenId pPeC9HJzCaI` |
 | 3 | Add the grant panel and the "Have a code?" box to Plan and billing | `screenId 7Rr1Upd5ie7` |
+| 4 | Add the "Expires in (days)" box to Admin's make-codes panel | `screenId KBWr3NfKdmo` |
+
+### Run 4, on 1 January 2027
+
+The founder was working through `docs/testing/prompt-22-5.md` and found step 4 describing an
+**Expires** field that did not exist: the database had carried expiry since the first migration,
+the code list already said "never expires", and the form had no box to set one. Given the choice
+between deleting the row from the checklist and building the field, the founder chose to build it,
+and chose **a number of days** over a date.
+
+Sleek put the box on **its own full-width row** under How many / Uses per code rather than making
+a third column of the row above — three number boxes side by side are each too narrow to read at
+390 pixels. The hint under it, *"Leave empty and it never expires"*, is Sleek's wording and is
+kept word for word: a blank box that quietly means "forever" is the kind of thing somebody
+discovers a year later.
+
+**One thing taken from run 4 that was not asked for.** Sleek drew the code list saying
+*"0 of 5 used · **expired** 1 Jun"* in the past tense for a code whose date has gone by, where the
+built screen said "expires" for every code whatever its date. That is better and is now in the
+code: "expires" in front of last month's date reads as though the code still works, and the list
+is what the founder scans when looking for a code to send somebody. The renders are
+`admin-expires-user.png` and `admin-expires-review.png`, and the component HTML at version 2 is
+`admin-v2.html`.
 
 Run 1 also made a variant for the waitlist's submitted state; runs 2 and 3 each made a variant for
 an error or near-expiry state. Those are the `*-sent`, `*-wrong-code` and `*-ending-soon` files.

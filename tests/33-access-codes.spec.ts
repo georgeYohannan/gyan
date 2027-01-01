@@ -445,6 +445,64 @@ test('making a batch hands the codes back to copy', async ({ page }) => {
   expect((made!.body as { p_kind: string }).p_kind).toBe('access');
 });
 
+test('an expiry is sent as a date, counted from today', async ({ page }) => {
+  const recorder = await installFakes(page, { isGyanAdmin: true });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  await page.getByTestId('admin-expires-days').fill('30');
+  await page.getByTestId('admin-make').click();
+  await expect(shown(page.getByText('GYAN-MADE000001'))).toBeVisible();
+
+  // The SCREEN counts the days. The database is handed a moment, not a number, because a number
+  // of days means nothing once it has been stored.
+  const made = recorder.functionCalls.find((c) => c.name === 'admin_create_codes');
+  const sent = (made!.body as { p_expires_at: string }).p_expires_at;
+  const days = (new Date(sent).getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+  expect(days).toBeGreaterThan(29.9);
+  expect(days).toBeLessThan(30.1);
+});
+
+test('an empty expiry box sends no date at all', async ({ page }) => {
+  const recorder = await installFakes(page, { isGyanAdmin: true });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  // Left alone, which is what the reviewer code needs: one that never expires until revoked.
+  await page.getByTestId('admin-make').click();
+  await expect(shown(page.getByText('GYAN-MADE000001'))).toBeVisible();
+
+  const made = recorder.functionCalls.find((c) => c.name === 'admin_create_codes');
+  expect((made!.body as { p_expires_at: string | null }).p_expires_at).toBeNull();
+});
+
+test('a year typed into the days box is refused before the server is asked', async ({ page }) => {
+  const recorder = await installFakes(page, { isGyanAdmin: true });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  await page.getByTestId('admin-expires-days').fill('2027');
+  await page.getByTestId('admin-make').click();
+
+  await expect(shown(page.getByText('Expires in days has to be a whole number'))).toBeVisible();
+  // Nothing was made. A code quietly good for five and a half years is the mistake this catches.
+  expect(recorder.functionCalls.find((c) => c.name === 'admin_create_codes')).toBeUndefined();
+});
+
+test('the code list says expired in the past tense, and never expires when there is no date', async ({
+  page,
+}) => {
+  await installFakes(page, { isGyanAdmin: true });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  const codes = page.getByTestId('admin-code-list');
+  // The fixture holds one code with a date still to come, one with none, and one whose date has
+  // gone by. "expires" in front of last month's date reads as though the code still works.
+  await expect(codes.getByText('never expires')).toBeVisible();
+  await expect(codes.getByText('expired', { exact: false })).toBeVisible();
+});
+
 test('a sign-up-only code asks for no plan, and a granting one does', async ({ page }) => {
   await installFakes(page, { isGyanAdmin: true });
   await signIn(page);
