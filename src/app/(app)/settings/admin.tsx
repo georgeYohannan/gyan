@@ -23,6 +23,7 @@ import {
   listWaitlist,
   revokeCode,
   signupGateOn,
+  MESSAGES,
   type AccessCode,
   type CodeKind,
   type LiveGrant,
@@ -36,6 +37,26 @@ const KINDS: { value: CodeKind; label: string }[] = [
   { value: 'access_grant', label: 'Sign up, and a plan free for some months' },
   { value: 'grant', label: 'An existing account gets a plan free for some months' },
 ];
+
+/** The four reads that can fail on their own, in the founder's words rather than the database's. */
+type Part = 'codes' | 'waitlist' | 'grants' | 'plans';
+
+const PART_WORDS: Record<Part, string> = {
+  codes: 'the codes',
+  waitlist: 'the waitlist',
+  grants: 'the live grants',
+  plans: 'the plans',
+};
+
+/** "the codes and the plans", never "codes,plans". */
+function inWords(parts: Part[]): string {
+  const words = parts.map((part) => PART_WORDS[part]);
+  if (words.length <= 1) return words[0] ?? '';
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+/** What a panel says instead of its empty state when its own read did not come back. */
+const COULD_NOT_READ = 'Gyan could not read this just now.';
 
 function kindWords(kind: CodeKind, planName?: string, months?: number): string {
   if (kind === 'access') return 'Lets somebody sign up';
@@ -85,6 +106,8 @@ export default function AdminScreen() {
   const [grants, setGrants] = useState<LiveGrant[]>([]);
   const [plans, setPlans] = useState<{ id: string; name: string }[]>([]);
   const [loadError, setLoadError] = useState<string>();
+  /** Which of the five reads did not come back, so each panel can say so where it stands. */
+  const [broken, setBroken] = useState<Part[]>([]);
 
   // The make-codes form.
   const [howMany, setHowMany] = useState('10');
@@ -101,25 +124,52 @@ export default function AdminScreen() {
   const [inviting, setInviting] = useState<string>();
   const [inviteNote, setInviteNote] = useState<string>();
 
+  /**
+   * ONE BROKEN READ MUST NOT BLANK THE OTHER FOUR, and this used to be `Promise.all`.
+   *
+   * On 1 January `admin_list_grants` was broken -- it promised `owner_email text` and handed
+   * back auth.users.email, which Supabase declares varchar(255). `Promise.all` rejects on the
+   * first failure, so not one of the five setters ran: the screen showed "No codes yet" and
+   * "0 people waiting" when there were neither, the plan buttons never appeared at all, and the
+   * only clue was one sentence that did not say which part had failed. The screen LIED, and the
+   * lie is worse than the error.
+   *
+   * `allSettled` keeps what came back, names what did not, and each panel below says so in its
+   * own place rather than quietly reading as empty.
+   */
   const refresh = useCallback(async () => {
-    setLoadError(undefined);
-    try {
-      const [c, w, g, p, gate] = await Promise.all([
-        listCodes(),
-        listWaitlist(),
-        listGrants(),
-        grantablePlans(),
-        signupGateOn(),
-      ]);
-      setCodes(c);
-      setWaiting(w);
-      setGrants(g);
-      setPlans(p);
-      setGateOn(gate);
-      setPlanId((current) => current ?? p[0]?.id);
-    } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Something went wrong.');
-    }
+    const [c, w, g, p, gate] = await Promise.allSettled([
+      listCodes(),
+      listWaitlist(),
+      listGrants(),
+      grantablePlans(),
+      signupGateOn(),
+    ]);
+
+    const missed: Part[] = [];
+    const whys: string[] = [];
+    const note = (r: PromiseRejectedResult, part: Part) => {
+      missed.push(part);
+      whys.push(r.reason instanceof Error ? r.reason.message : '');
+    };
+
+    if (c.status === 'fulfilled') setCodes(c.value);
+    else note(c, 'codes');
+    if (w.status === 'fulfilled') setWaiting(w.value);
+    else note(w, 'waitlist');
+    if (g.status === 'fulfilled') setGrants(g.value);
+    else note(g, 'grants');
+    if (p.status === 'fulfilled') {
+      setPlans(p.value);
+      setPlanId((current) => current ?? p.value[0]?.id);
+    } else note(p, 'plans');
+    // signupGateOn answers false rather than raising, so there is nothing to catch.
+    if (gate.status === 'fulfilled') setGateOn(gate.value);
+
+    setBroken(missed);
+    if (missed.length === 0) setLoadError(undefined);
+    else if (whys.includes(MESSAGES.notAdmin)) setLoadError(MESSAGES.notAdmin);
+    else setLoadError(`Gyan could not read ${inWords(missed)} just now. The rest did load.`);
   }, []);
 
   useEffect(() => {
@@ -281,6 +331,11 @@ export default function AdminScreen() {
             <Body small color="textSecondary">
               Plan
             </Body>
+            {broken.includes('plans') ? (
+              <Body color="danger" accessibilityRole="alert">
+                {COULD_NOT_READ}
+              </Body>
+            ) : null}
             <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
               {plans.map((p) => (
                 <Button
@@ -351,7 +406,11 @@ export default function AdminScreen() {
       {/* ---------------------------------------------------------------- The code list */}
       <GlassPanel testID="admin-code-list">
         <Heading level={3}>Existing codes</Heading>
-        {codes.length === 0 ? (
+        {broken.includes('codes') ? (
+          <Body color="danger" accessibilityRole="alert">
+            {COULD_NOT_READ}
+          </Body>
+        ) : codes.length === 0 ? (
           <Body color="textSecondary">No codes yet.</Body>
         ) : (
           <View style={{ gap: Spacing.three }}>
@@ -413,15 +472,21 @@ export default function AdminScreen() {
       {/* ---------------------------------------------------------------- The waitlist */}
       <GlassPanel testID="admin-waitlist">
         <Heading level={3}>Waitlist</Heading>
-        <Body small color="textSecondary">
-          {waiting.filter((w) => !w.invitedAt).length} people waiting
-        </Body>
+        {broken.includes('waitlist') ? null : (
+          <Body small color="textSecondary">
+            {waiting.filter((w) => !w.invitedAt).length} people waiting
+          </Body>
+        )}
         {inviteNote ? (
           <Body small color="success" accessibilityRole="alert">
             {inviteNote}
           </Body>
         ) : null}
-        {waiting.length === 0 ? (
+        {broken.includes('waitlist') ? (
+          <Body color="danger" accessibilityRole="alert">
+            {COULD_NOT_READ}
+          </Body>
+        ) : waiting.length === 0 ? (
           <Body color="textSecondary">Nobody is waiting.</Body>
         ) : (
           <View style={{ gap: Spacing.three }}>
@@ -470,7 +535,11 @@ export default function AdminScreen() {
         <Body small color="textSecondary">
           Accounts on a free paid plan, soonest ending first.
         </Body>
-        {grants.length === 0 ? (
+        {broken.includes('grants') ? (
+          <Body color="danger" accessibilityRole="alert">
+            {COULD_NOT_READ}
+          </Body>
+        ) : grants.length === 0 ? (
           <Body color="textSecondary">Nobody is on a free paid plan.</Body>
         ) : (
           <View style={{ gap: Spacing.three }}>
@@ -500,9 +569,22 @@ export default function AdminScreen() {
         testIDPrefix="admin-revoke-confirm"
         onCancel={() => setRevoking(undefined)}
         onConfirm={async () => {
-          if (revoking) await revokeCode(revoking.id);
+          // CAUGHT, because this is the escape hatch. Revoking is how a code that has leaked is
+          // shut off, and a revoke that silently did nothing would leave the founder believing
+          // a live code was dead. Without this the rejection went nowhere and the dialog simply
+          // closed.
+          let failed: string | undefined;
+          try {
+            if (revoking) await revokeCode(revoking.id);
+          } catch (e) {
+            failed = e instanceof Error ? e.message : MESSAGES.loadProblem;
+          }
           setRevoking(undefined);
+          // The message is set AFTER the refresh, not before. refresh() clears loadError when
+          // its five reads come back, so a message written first would be wiped by the very
+          // next line and the failure would show for no time at all.
           await refresh();
+          if (failed !== undefined) setLoadError(failed);
         }}
       />
     </Screen>

@@ -319,6 +319,64 @@ test('the admin screen opens for the founder and shows the four panels', async (
   await expectNoSideScroll(page);
 });
 
+/**
+ * THE REGRESSION TEST FOR 1 JANUARY 2027.
+ *
+ * `admin_list_grants` promised `owner_email text` and handed back auth.users.email, which
+ * Supabase declares varchar(255), so every call to it failed. The screen used `Promise.all`,
+ * which rejects on the first failure and ran none of its five setters -- so the founder was
+ * shown "No codes yet" and "0 people waiting" when there were both, no plan buttons at all, and
+ * one sentence that did not say which part had gone wrong. Everything on the screen was wrong
+ * except the part that was actually broken.
+ *
+ * The database bug is fixed in 20270101120000. This is about the screen: one failed read must
+ * cost exactly one panel.
+ */
+test('one broken admin read costs one panel and the rest still load', async ({ page }) => {
+  await installFakes(page, { isGyanAdmin: true, brokenAdminReads: ['admin_list_grants'] });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  // The four panels that did come back are all there, with their real contents.
+  await expect(page.getByTestId('admin-code-list').getByText('GYAN-7QX4M2KP9D')).toBeVisible();
+  await expect(page.getByTestId('admin-waitlist').getByText('ada@example.com')).toBeVisible();
+  await expect(page.getByTestId('admin-make-codes')).toBeVisible();
+
+  // And the plan buttons are drawn, which is the symptom the founder reported second.
+  await page.getByTestId('admin-kind-access_grant').click();
+  await expect(page.getByTestId('admin-plan-Pro')).toBeVisible();
+
+  // The one that failed says so in its own place, rather than reading as "nobody".
+  await expect(
+    page.getByTestId('admin-grants').getByText('Gyan could not read this just now.'),
+  ).toBeVisible();
+  await expect(
+    page.getByTestId('admin-grants').getByText('Nobody is on a free paid plan.'),
+  ).toHaveCount(0);
+
+  // And the banner names the part, instead of saying "that".
+  await expect(shown(page.getByText('Gyan could not read the live grants just now.'))).toBeVisible();
+});
+
+test('two broken admin reads are named together, and the plan buttons say so too', async ({
+  page,
+}) => {
+  await installFakes(page, {
+    isGyanAdmin: true,
+    brokenAdminReads: ['admin_list_codes', 'admin_list_grants'],
+  });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  await expect(
+    shown(page.getByText('Gyan could not read the codes and the live grants just now.')),
+  ).toBeVisible();
+  await expect(
+    page.getByTestId('admin-code-list').getByText('Gyan could not read this just now.'),
+  ).toBeVisible();
+  await expect(page.getByTestId('admin-waitlist').getByText('ada@example.com')).toBeVisible();
+});
+
 test('the reviewer warning is shown only while sign up is closed', async ({ page }) => {
   await installFakes(page, { isGyanAdmin: true, inviteRequired: true });
   await signIn(page);
@@ -349,6 +407,25 @@ test('a revoked code is dimmed and struck through, not hidden', async ({ page })
   // now "this code stopped working" and "this code never existed" are different questions.
   await expect(shown(page.getByText('GYAN-2KDP6SNW7E'))).toBeVisible();
   await expect(shown(page.getByText('Revoked'))).toBeVisible();
+});
+
+test('a revoke that fails says so instead of closing quietly', async ({ page }) => {
+  // Revoking is the escape hatch: it is how a code that has leaked is shut off. The confirm
+  // dialog used to `await revokeCode(...)` with nothing around it, so a failure went nowhere --
+  // the dialog closed, the list reloaded unchanged, and the founder would have believed a live
+  // code was dead.
+  await installFakes(page, { isGyanAdmin: true, brokenAdminReads: ['admin_revoke_code'] });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  await page.getByTestId('admin-revoke-GYAN-7QX4M2KP9D').click();
+  await page.getByTestId('admin-revoke-confirm-confirm').click();
+
+  await expect(shown(page.getByText('Gyan could not read that just now.'))).toBeVisible();
+  // And THAT code is really still live, which is the thing that matters. Checked by its own
+  // Revoke button still being there -- a revoked row shows the word "Revoked" instead, and the
+  // fixture deliberately holds one already-revoked code, so counting the word proves nothing.
+  await expect(page.getByTestId('admin-revoke-GYAN-7QX4M2KP9D')).toBeVisible();
 });
 
 test('making a batch hands the codes back to copy', async ({ page }) => {

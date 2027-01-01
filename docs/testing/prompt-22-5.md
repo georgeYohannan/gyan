@@ -40,7 +40,13 @@ npm run db:push:test          # actually applies it
 **I could not run this for you.** The tool asks for a confirmation it will not take from an agent,
 so it stopped and changed nothing. Everything else in this round is already done and checked.
 
-**What you should see:** one migration applied, `20261231220000_access_codes_and_grants.sql`.
+**What you should see:** two migrations applied, `20261231220000_access_codes_and_grants.sql`
+and `20270101120000_admin_list_grants_email_type.sql`.
+
+> **If you already pushed once on 1 January, push again.** The second file is a fix found while
+> you were on step 4: the Live grants panel could not load, which made the whole admin screen
+> look empty and hid the plan buttons. Running `npm run db:push:test` again applies only the new
+> file -- Supabase remembers which ones it has already done, so nothing is repeated.
 
 ### 3. Deploy the two new server functions (two minutes, free)
 

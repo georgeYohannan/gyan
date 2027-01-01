@@ -5511,18 +5511,35 @@ begin
     raise notice 'PASS: an ordinary person is not an admin';
   end if;
 
-  begin perform public.admin_list_codes(10); exception when others then refused := refused + 1; end;
-  begin perform public.admin_list_waitlist(10); exception when others then refused := refused + 1; end;
-  begin perform public.admin_list_grants(); exception when others then refused := refused + 1; end;
-  begin perform public.admin_revoke_code(gen_random_uuid()); exception when others then refused := refused + 1; end;
+  -- `exception when others` USED TO BE HERE AND IT HID A REAL BUG. `admin_list_grants` was
+  -- broken -- it promised `owner_email text` and handed back auth.users.email, which Supabase
+  -- declares varchar(255) -- so every call to it raised, and a block that counts any raise as a
+  -- refusal counted the broken function as proof the lock worked. 438 checks were green and the
+  -- screen would not load. The reason now has to be `not_admin`, the word assert_admin raises,
+  -- and anything else is reported as the failure it is. Section 43l then opens all six.
+  begin perform public.admin_list_codes(10);
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_list_codes refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_list_waitlist(10);
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_list_waitlist refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_list_grants();
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_list_grants refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_revoke_code(gen_random_uuid());
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_revoke_code refused for the wrong reason: %', sqlerrm; end if; end;
   begin perform public.admin_create_codes(1, 'access', null, null, 1, null, 'x');
-  exception when others then refused := refused + 1; end;
-  begin perform public.admin_signup_gate(); exception when others then refused := refused + 1; end;
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_create_codes refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_signup_gate();
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_signup_gate refused for the wrong reason: %', sqlerrm; end if; end;
 
   if refused = 6 then
-    raise notice 'PASS: all six admin doors refuse an ordinary signed-in person';
+    raise notice 'PASS: all six admin doors refuse an ordinary signed-in person, and say not_admin';
   else
-    raise notice 'FAIL: only % of the 6 admin doors refused', refused;
+    raise notice 'FAIL: only % of the 6 admin doors refused with not_admin', refused;
   end if;
 end $$;
 reset role; reset request.jwt.claim.sub;
@@ -5702,3 +5719,129 @@ begin
     raise notice 'FAIL: these are callable by anon: %', array_to_string(open_to_anon, ', ');
   end if;
 end $$;
+
+\echo '--- 43l. every admin door really OPENS for an admin, with rows behind it ---'
+
+-- THIS CHECK EXISTS BECAUSE 438 GREEN CHECKS SHIPPED A SCREEN THAT COULD NOT LOAD, on 2027-01-01.
+--
+-- `admin_list_grants` promised `owner_email text` and selected `auth.users.email`, which Supabase
+-- declares `varchar(255)`. Postgres refuses that with 42804, "structure of query does not match
+-- function result type". The stand-in in 01-supabase-stand-ins.sql has said `varchar(255)` since
+-- the reminders sweep died of the same thing on 22 December, so this database WAS telling the
+-- truth -- but the only calls to the function sat inside 43f, which was trying to prove the door
+-- was shut and counted `when others` as a refusal. A broken function looked like a working lock.
+--
+-- So: the checks proved six doors were shut and never once proved they opened. This section opens
+-- every one of them, as a real admin, with rows behind them, and reads what comes back. A door
+-- that refuses an admin fails here; a door that refuses everybody still fails in 43f.
+do $$
+declare
+  me uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  my_account uuid;
+  pro_id uuid;
+  the_code text;
+  code_id uuid;
+  the_grant uuid;
+  rows_back int;
+  made text[];
+begin
+  select id into my_account from public.accounts where owner_id = me;
+  select id into pro_id from public.plans where name = 'Pro';
+
+  -- Something for each list to find, so none of them is checked only against emptiness.
+  the_code := private.new_access_code();
+  insert into public.access_codes (code, kind, grant_plan_id, grant_months, max_uses, note)
+  values (the_code, 'access_grant', pro_id, 3, 5, 'check 43l')
+  returning id into code_id;
+  insert into public.access_code_reservations (code_id, email, expires_at, consumed_at)
+  values (code_id, 'a@example.com', now() + interval '30 minutes', now());
+  insert into public.waitlist (email, reason) values ('waiting-43l@example.com', 'to be checked')
+  on conflict (email) do nothing;
+  the_grant := private.start_grant(my_account, pro_id, 3, code_id, null);
+
+  update public.profiles set is_admin = true where id = me;
+  perform set_config('request.jwt.claim.sub', me::text, true);
+  set local role authenticated;
+
+  if public.am_i_admin() then
+    raise notice 'PASS: an admin is reported as an admin';
+  else
+    raise notice 'FAIL: an admin is not reported as an admin';
+  end if;
+
+  -- `select count(*) from`, never `perform`. The return type of a set-returning function is
+  -- checked when its rows are actually built, so a call whose rows nobody asks for can hide the
+  -- very mismatch this section is here to catch.
+  select count(*) into rows_back from public.admin_list_codes(200);
+  if rows_back > 0 then
+    raise notice 'PASS: admin_list_codes opens and returns % codes', rows_back;
+  else
+    raise notice 'FAIL: admin_list_codes opened but returned nothing';
+  end if;
+
+  select count(*) into rows_back from public.admin_list_waitlist(500);
+  if rows_back > 0 then
+    raise notice 'PASS: admin_list_waitlist opens and returns % waiting', rows_back;
+  else
+    raise notice 'FAIL: admin_list_waitlist opened but returned nothing';
+  end if;
+
+  select count(*) into rows_back from public.admin_list_grants();
+  if rows_back > 0 then
+    raise notice 'PASS: admin_list_grants opens and returns % live grants', rows_back;
+  else
+    raise notice 'FAIL: admin_list_grants opened but returned nothing';
+  end if;
+
+  -- The one the founder saw: the email column, read back and compared.
+  if exists (select 1 from public.admin_list_grants() g where g.owner_email = 'a@example.com') then
+    raise notice 'PASS: and the grant names the owner by email';
+  else
+    raise notice 'FAIL: admin_list_grants did not name the owner';
+  end if;
+
+  if public.admin_signup_gate() is not null then
+    raise notice 'PASS: admin_signup_gate opens and answers';
+  else
+    raise notice 'FAIL: admin_signup_gate answered nothing';
+  end if;
+
+  -- Making and revoking, which are the two that write.
+  select array_agg(c.code) into made
+  from public.admin_create_codes(2, 'access', null, null, 1, null, 'check 43l batch') c;
+  if cardinality(made) = 2 and made[1] <> made[2] then
+    raise notice 'PASS: admin_create_codes opens and hands back 2 different codes';
+  else
+    raise notice 'FAIL: admin_create_codes did not hand back two distinct codes';
+  end if;
+
+  -- Read back through the admin door, not off the table: `authenticated` has no grant on
+  -- access_codes at all, which is the point of the design, so reading it here would fail for a
+  -- reason that has nothing to do with revoking.
+  perform public.admin_revoke_code(code_id);
+  if exists (select 1 from public.admin_list_codes(200) c
+             where c.code = the_code and c.revoked_at is not null) then
+    raise notice 'PASS: admin_revoke_code opens and revokes';
+  else
+    raise notice 'FAIL: admin_revoke_code did not revoke';
+  end if;
+
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true);
+
+  -- The nightly sweep's reader has the same shape and the same bug, and nobody would ever have
+  -- seen it fail: it runs at 3am with no screen in front of it. Checked here as the owner of the
+  -- database, because it is granted to service_role alone.
+  update public.plan_grants set ends_at = now() + interval '7 days' where id = the_grant;
+  select count(*) into rows_back from public.grants_needing_warning(array[7, 0]);
+  if rows_back > 0 then
+    raise notice 'PASS: grants_needing_warning opens and finds % grant(s) to warn about', rows_back;
+  else
+    raise notice 'FAIL: grants_needing_warning found nothing 7 days out';
+  end if;
+
+  -- Put everything back, so later runs and later sections see the database they expect.
+  delete from public.plan_grants where id = the_grant;
+  update public.profiles set is_admin = false where id = me;
+end $$;
+reset role; reset request.jwt.claim.sub;

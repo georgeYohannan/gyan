@@ -228,6 +228,15 @@ export type FakeData = {
   adminWaitlist: Row[];
   /** The live grants the admin screen lists. */
   adminGrants: Row[];
+  /**
+   * Admin reads that answer with a server error instead of rows.
+   *
+   * This exists because of a real morning: `admin_list_grants` was broken, the screen used
+   * `Promise.all`, and one failed read blanked all five panels -- so the founder was told there
+   * were no codes and nobody waiting when there were both, and the plan buttons never drew.
+   * Naming a read here makes exactly that happen on purpose.
+   */
+  brokenAdminReads: string[];
   /** The team, exactly as list_team hands it back. */
   team: Row;
   /** A plain message the team server function answers with instead of inviting. */
@@ -1465,6 +1474,7 @@ export const DEFAULTS: FakeData = {
   adminCodes: ADMIN_CODES,
   adminWaitlist: ADMIN_WAITLIST,
   adminGrants: ADMIN_GRANTS,
+  brokenAdminReads: [],
 };
 
 /** Everything the scripts can ask about after the fact: which calls the app made. */
@@ -2765,6 +2775,20 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       ) {
         if (!data.isGyanAdmin) return json(route, { message: 'not_admin', code: 'P0001' }, 400);
         recorder.functionCalls.push({ name: fn, body });
+
+        // The 42804 a returns-table function gives when a column's type does not match what it
+        // promised. Word for word what the real project answered on 1 January.
+        if (data.brokenAdminReads.includes(fn)) {
+          return json(
+            route,
+            {
+              code: '42804',
+              message: 'structure of query does not match function result type',
+              details: 'Returned type character varying(255) does not match expected type text',
+            },
+            400,
+          );
+        }
 
         if (fn === 'admin_list_codes') return json(route, data.adminCodes);
         if (fn === 'admin_list_waitlist') return json(route, data.adminWaitlist);
