@@ -60,6 +60,18 @@ export function noteAuthReturn(): void {
     if (where === undefined || where === null || typeof where.hash !== 'string') return;
     held = errorIn(where.hash) ?? errorIn(where.search);
     if (held === undefined) return;
+    // PUT THE RAW WORDS SOMEWHERE A HUMAN CAN STILL FIND THEM.
+    //
+    // What the person is shown is a plain sentence, and it has to be: Supabase's own text names
+    // internals and is written for somebody who already knows the system. But the plain sentence
+    // is also, by design, the same sentence for several different causes -- and twice now the
+    // raw text has been the only thing that would have said which one, and twice it had already
+    // been thrown away by the time anybody went looking.
+    //
+    // The console is the right place for it. It is the person's own failed sign-in, in their own
+    // browser, visible only to somebody who opens the developer tools on purpose, and it is
+    // gone on the next page load. Nothing is sent anywhere.
+    console.warn('[gyan] Google sent you back with:', held);
     // Take it out of the address so a refresh does not say it a second time, and so nobody
     // copies a link with somebody else's failed sign in attached to it.
     const history = (globalThis as { history?: { replaceState?: (a: null, b: string, c: string) => void } })
