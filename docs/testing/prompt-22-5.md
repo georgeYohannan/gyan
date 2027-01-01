@@ -37,20 +37,30 @@ npm run db:push:test:check    # shows what would happen, changes nothing
 npm run db:push:test          # actually applies it
 ```
 
-**I could not run this for you.** The tool asks for a confirmation it will not take from an agent,
-so it stopped and changed nothing. Everything else in this round is already done and checked.
+**I could not run this for you, and the reason is deliberate.** `scripts/db-push.js` needs
+`SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`, and neither is in `.env.local`. So nothing I
+do can reach either of your real projects. Everything else in this round is already done and
+checked on a throwaway database.
 
-**What you should see:** three migrations applied — `20261231220000_access_codes_and_grants.sql`,
-`20270101120000_admin_list_grants_email_type.sql` and
-`20270101140000_a_code_cannot_be_born_expired.sql`.
+**What you should see:** four migrations applied — `20261231220000_access_codes_and_grants.sql`,
+`20270101120000_admin_list_grants_email_type.sql`,
+`20270101140000_a_code_cannot_be_born_expired.sql` and `20270102100000_born_locked.sql`.
 
-> **If you already pushed on 1 January, push again.** Two of those files came out of that
-> morning: one fixed the Live grants panel, which could not load and made the whole admin screen
-> look empty; the other came with the new Expires box. Running `npm run db:push:test` again
-> applies only the files it has not done yet — Supabase remembers the rest, so nothing is
-> repeated.
+> **If you already pushed, push again.** Three of those files came out of you testing it: one
+> fixed the Live grants panel, which could not load and made the whole admin screen look empty;
+> one came with the new Expires box; and `born_locked` is the one that makes "type a code, press
+> Continue with Google" work. Running `npm run db:push:test` again applies only the files it has
+> not done yet — Supabase remembers the rest, so nothing is repeated.
+
+> **`born_locked` cannot lock you out.** Its second statement admits every account that already
+> exists, before it replaces a single function that could refuse one. That is checked rather
+> than claimed: `npm run check:db`, section 43q.
 
 ### 3. Deploy the two new server functions (two minutes, free)
+
+> **Deploy `access-code` again even if you did it on 31 December.** It changed on 2 January: the
+> email address is now optional, so the code box can be used with Continue with Google on its
+> own. Without this redeploy the sign-up screen will say a perfectly good code did not work.
 
 ```sh
 npx supabase functions deploy access-code --no-verify-jwt
@@ -148,21 +158,39 @@ account made. At step 11, the account is created and you land on Home.
 
 ---
 
-## Part C — the Google hole (3 minutes, steps 12 to 14)
+## Part C — Continue with Google, with no email address at all (3 minutes, steps 12 to 14)
 
-**This is the part most worth your time, because it is the one an obvious design gets wrong.**
+**This is the part most worth your time, and it is the part that went wrong on you twice.**
 
-12. Still in a private window with the switch on, go to Sign up.
-13. Put a **good, unused code** in the box and an email address in the Email box, then press
-    **Continue with Google** and pick a Google account **with a different address**.
-14. Try again, this time signing in with Google using **the same address you typed**.
+12. Still in a private window with the switch on, go to **Sign up**.
+13. Put a **good, unused code** in the code box. **Leave Email and Password completely empty.**
+    Press **Continue with Google** and pick any Google account you like.
+14. When Gyan comes back, you should simply be **in** — on Home, with your notes, on whatever
+    plan the code carried.
 
-**What you should see:** step 13 is refused. Step 14 works.
+**What you should see:** no code screen, no error, no second step. Straight in.
 
-**Why this matters:** Google never touches Gyan's sign-up form. If the code were only checked by
-that form, pressing Continue with Google would walk straight round it — the form was never
-submitted, so nothing checked anything. The real gate is in the database, on the moment an
-account is created, so both ways in go through it.
+**Why it is built this way, and what it cost.** Google never touches Gyan's sign-up form: the
+page goes to Google, Google hands the account to Supabase, and Supabase creates it. At that
+moment the only thing Gyan's database can see about you is your email address — there is no way
+to carry a code through. So until 2 January the code was held against whatever you typed in the
+Email box and then checked against whichever Google account you picked. **Two strings that had
+to match**, and `george.k@gmail.com` and `georgek@gmail.com` are one inbox and two strings.
+
+Now the account is made and left **locked**, and the code you typed is carried across in the
+browser and spent the instant you land. You never see it happen.
+
+**To see the locked state on purpose (optional, step 14b):** sign up with Google in another
+private window and **leave the code box empty**. You will get in, and be met by a screen saying
+**"One last step"** with a code box, and nothing else — no tabs, no notes, no settings. Type a
+good code there and it lets you in. That account also appears in **Waiting for a code** at the
+bottom of the admin screen until it does.
+
+> **The honest cost of this.** With the switch on, anybody with a Google account can now leave a
+> locked, empty account behind. Before 2 January they could create nothing at all. They can do
+> nothing with it — no notes, no recording, no chat, no bot, no team — and you can see every one
+> of them on the admin screen. Removing one is a Supabase dashboard job, not something the app
+> can do. This is the trade you chose in exchange for a sign-up that works.
 
 ---
 
@@ -255,6 +283,13 @@ cannot load anything.
   SQL is in `docs/runbook.md`.
 - **21 help pictures are still generated and shown in no help entry** (from prompt 23). Still
   waiting on you.
+- **I could not run any of this against your test project**, and that is worth being plain
+  about. `scripts/db-push.js` needs `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`, and
+  neither is in `.env.local` — by design. So the proof behind this round is **474 checks on a
+  throwaway Postgres with your real migration files**, which tries every door on a locked
+  account rather than reading the code, plus 3,783 unit tests and 55 browser scripts on these screens. What no
+  test here can reach is Google itself: there is no real Google in any of them. **Part C is the
+  part only you can do.**
 
 ---
 
@@ -269,8 +304,19 @@ function is not deployed. If the function cannot be reached the screen deliberat
 — it fails **open**, because hiding the box from somebody who has a code is the worse mistake, and
 the gate still holds either way.
 
-**Sign up fails with something vague after a good code.** You have half an hour from putting the
-code in to finishing. After that the hold expires and you start again.
+**Sign up fails with something vague after a good code.** On the **email and password** path you
+have half an hour from putting the code in to finishing; after that the hold expires and you
+start again. On the **Google** path there is no half hour and no hold — the code is carried in
+the browser and spent when you land.
+
+**You signed in with Google and landed on "One last step" when you had typed a code.** The
+browser did not keep it. That happens in a private window that blocks storage, or if you
+finished in a *different* browser from the one you started in. Type the code on that screen; it
+does exactly the same thing.
+
+**"That code did not work" on the sign-up screen for a code you know is good.** Deploy the
+`access-code` function again (step 3). It changed on 2 January to let the email box be empty,
+and the old copy answers a different question.
 
 **You locked yourself out.** You cannot. The gate only runs when an account is created, so your
 own account is untouched. If you have no account in that project at all, turn the switch off in
@@ -281,14 +327,17 @@ the SQL editor.
 ## How to check these claims yourself, without me
 
 ```sh
-npm run check        # 3,729 unit tests and the typecheck
-npm run check:db     # 435 checks on a throwaway database, including 22 for this round
+npm run check        # 3,783 unit tests and the typecheck
+npm run check:db     # 474 checks on a throwaway database, including 61 in section 43 for access codes and the gate
 npm run e2e          # every browser script, including tests/33-access-codes.spec.ts
 ```
 
-`npm run check:db` is the one that really proves the gate. It creates accounts, is refused without
-a code, gets in with one, watches a grant raise the limit and then end, and counts the notes
-afterwards. It needs Docker running and throws the database away when it finishes.
+`npm run check:db` is the one that really proves the gate. It creates accounts, checks that one
+made without a code comes out **locked**, then tries every door on it in turn -- making a note,
+asking the chat, adding a person, recording, sending a bot -- and is turned away at all five. It
+then uses a code, watches the same account come to life, watches a grant raise the limit and
+then end, and counts the notes afterwards. It needs Docker running and throws the database away
+when it finishes.
 
 **What none of them answers:** whether a real email arrives in a real inbox, and whether Apple or
 Google accept the review notes. Those are Parts A and E, and only you can do them.

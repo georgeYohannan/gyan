@@ -648,8 +648,31 @@ update public.security_settings set switched_on = true where kind = 'invite_requ
 update public.security_settings set switched_on = false where kind = 'invite_required';
 ```
 
-**Closing the door locks nobody out who already has an account.** The gate is a trigger that runs
-when an account is created, and it never runs again for somebody who already has one.
+**Closing the door locks nobody out who already has an account.** The gate runs when an account
+is created and never again for somebody who already has one.
+
+**What closing it actually does, since 2 January.** It no longer REFUSES anybody. An account
+made with no code is created and left **locked**: it can sign in and can do nothing -- no notes,
+no recording, no chat, no bot, no team -- until a code is typed on the screen the app puts in
+front of everything else. That change is what makes "type a code, press Continue with Google"
+possible at all; `docs/decisions.md` (2027-01-02) says why, and what it costs.
+
+**So while the door is closed, watch the "Waiting for a code" panel** at the bottom of the admin
+screen. Anybody with a Google account can leave a locked, empty account behind. They can do
+nothing with it, but they are not nothing: if that list grows in a way you did not expect,
+somebody has found the sign-up page.
+
+```sql
+-- The same list, without opening the app.
+select a.id, u.email, a.created_at
+from public.accounts a join auth.users u on u.id = a.owner_id
+where a.admitted_at is null
+order by a.created_at desc;
+```
+
+**Removing one is a dashboard job, deliberately.** Deleting an account means deleting an
+`auth.users` row, which needs the service key, and the app is not given a door that can delete
+people. Authentication -> Users in the Supabase dashboard.
 
 **Before you close it, make a reviewer code and put it in the review notes.** See
 `docs/store/submission-notes.md`. The admin screen shows a standing warning about this whenever

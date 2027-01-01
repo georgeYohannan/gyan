@@ -5,10 +5,10 @@ before any of them was built. This folder is the record.
 
 **Project:** `tWmySNLIkTd` ("Gyan"), the one made on 2026-11-18 — not a new one, for the reason
 `prompt-22/README.md` gives: a Sleek project holds **one style direction**, and this one already
-holds Gyan's navy-and-glass look. So all three runs sent **no style direction and no
+holds Gyan's navy-and-glass look. So every run sent **no style direction and no
 `referenceId`**, because a reference carries a full style guide of its own and would overwrite it.
 
-## The four runs
+## The six runs
 
 | Run | What was asked for | Target |
 |---|---|---|
@@ -16,6 +16,8 @@ holds Gyan's navy-and-glass look. So all three runs sent **no style direction an
 | 2 | Add the access code field to the existing Sign Up screen | `screenId pPeC9HJzCaI` |
 | 3 | Add the grant panel and the "Have a code?" box to Plan and billing | `screenId 7Rr1Upd5ie7` |
 | 4 | Add the "Expires in (days)" box to Admin's make-codes panel | `screenId KBWr3NfKdmo` |
+| 5 | A new screen: Enter your access code, with its wrong-code state | none, then `screenId CeW2HNsLJ1T` |
+| 6 | Add the "Waiting for a code" panel to Admin | `screenId KBWr3NfKdmo` |
 
 ### Run 4, on 1 January 2027
 
@@ -41,6 +43,30 @@ is what the founder scans when looking for a code to send somebody. The renders 
 
 Run 1 also made a variant for the waitlist's submitted state; runs 2 and 3 each made a variant for
 an error or near-expiry state. Those are the `*-sent`, `*-wrong-code` and `*-ending-soon` files.
+
+### Runs 5 and 6, on 2 January 2027
+
+The gate moved. An account with no code is no longer refused; it is born locked, and a new
+screen stands in front of the whole app asking for one. `docs/decisions.md` has the reasoning;
+the short version is that a code cannot be carried through a Google round trip, but an account
+can be left locked on the other side of one.
+
+**Run 5 took two goes, and the first was wrong in a way worth recording.** Sleek drew the screen
+with the field and the button loose on the navy background, with no panel at all. It looked fine
+on its own and was wrong in context: it would have been the only screen in Gyan with no glass
+panel on it, and next to the Sign Up screen — which it sits a few seconds after — it read as a
+different app. The second message asked for the field, its error and the button to go inside a
+glass panel, with the heading and the wordmark staying above it, exactly as Sign Up does. That
+is the version that was built.
+
+**Sleek kept the tone right without being asked twice.** The brief said this is not an error
+screen — these are invited people who have not typed their code yet, and some of them are App
+Store reviewers — and "One last step" with the line under it does that better than anything in
+the brief. The wording on the screen is Sleek's and is kept word for word.
+
+**Run 6** put "Waiting for a code" at the bottom, below Live grants, so the make-codes panel did
+not move. The empty state is Sleek's and is the one worth having: *"Nobody is waiting. Everybody
+who signed in had a code."* — which says what a zero MEANS, rather than just showing a zero.
 
 ## What is in here
 

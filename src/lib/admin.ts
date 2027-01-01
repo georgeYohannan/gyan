@@ -99,6 +99,17 @@ export type LiveGrant = {
   fromCode?: string;
 };
 
+/**
+ * An account that exists but cannot be used: made while Gyan was invite-only, with no code
+ * spent on it. See 20270102100000_born_locked.sql for why these can exist at all.
+ */
+export type LockedAccount = {
+  accountId: string;
+  ownerEmail: string;
+  displayName?: string;
+  createdAt: string;
+};
+
 type Raw = Record<string, unknown>;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -260,4 +271,28 @@ export async function grantablePlans(): Promise<{ id: string; name: string }[]> 
   return ((data ?? []) as Raw[])
     .map((row) => ({ id: text(row.id), name: text(row.name) }))
     .filter((p) => p.id !== '' && p.name !== 'Free');
+}
+
+/**
+ * The accounts waiting on a code.
+ *
+ * THESE WOULD OTHERWISE BE INVISIBLE, which is the only reason this exists. Since 2 January,
+ * signing up with Google while the gate is on always works -- the account is simply born locked.
+ * That is what makes "type a code, press Continue with Google" possible, and the price of it is
+ * that anybody with a Google account can leave an empty locked account behind. Nothing in Gyan
+ * would ever have mentioned them.
+ *
+ * Read only, deliberately. Removing one means deleting an auth user, which needs the service
+ * key, and handing the app a door that can delete people is a far bigger thing than the problem
+ * it solves. It is a dashboard job.
+ */
+export async function listLocked(): Promise<LockedAccount[]> {
+  const { data, error } = await getSupabase().rpc('admin_list_locked', { p_limit: 200 });
+  if (error) throw fail(error, MESSAGES.loadProblem);
+  return ((data ?? []) as Raw[]).map((row) => ({
+    accountId: text(row.account_id),
+    ownerEmail: text(row.owner_email),
+    displayName: maybe(row.display_name),
+    createdAt: text(row.created_at),
+  }));
 }

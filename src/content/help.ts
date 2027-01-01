@@ -2371,8 +2371,9 @@ export const HELP: Record<string, HelpEntry> = {
       {
         heading: 'If you are signing up with Google',
         items: [
-          'Put the code in first, and put the SAME email address in the Email box that you will use with Google.',
-          'Then tap Continue with Google. If you pick a different Google account, Gyan will not let you in.',
+          'Put the code in the box, then tap Continue with Google. You do not need to fill in Email or Password at all.',
+          'Pick any Google account you like. The code is not tied to one particular address.',
+          'If you tap Continue with Google without a code, you will be signed in and then asked for the code on a screen of its own. Typing it there does exactly the same thing.',
         ],
       },
     ],

@@ -18,6 +18,7 @@ import {
 import { useAuth } from '@/lib/auth';
 import { friendlyGoogleReturn, looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 import { authReturn, clearAuthReturn } from '@/lib/auth-return';
+import { rememberAccessCode } from '@/lib/held-code';
 
 type Mode = 'sign-up' | 'log-in';
 
@@ -232,21 +233,33 @@ export function AuthForm({
     setCodeError(undefined);
     setGoogleBusy(true);
 
-    // THE CODE IS CHECKED BEFORE GOOGLE IS OPENED, which is the whole reason the email box
-    // matters on this path. Google hands back whichever address the person picks, and the hold
-    // was left against the address typed here -- so if those differ the database refuses, and
-    // the only place that can be explained is before they leave.
+    // THE EMAIL BOX IS NOT ASKED FOR ON THIS PATH, AND THAT IS THE FIX.
+    //
+    // It used to be. The code was held against whatever was typed here, and the database then
+    // checked that hold against whichever address Google handed back. Two strings that had to
+    // match, typed and chosen minutes apart by one person who had no reason to think it
+    // mattered -- and `george.k@gmail.com` and `georgek@gmail.com` are one inbox and two
+    // strings. The founder lost an evening to it on 1 January, twice.
+    //
+    // So now the code is only CHECKED here, to catch a typo before a round trip to Google, and
+    // then REMEMBERED. Google makes the account; it comes back locked; the gate screen on the
+    // other side spends the remembered code and lets them in, usually before anybody sees it.
+    // See src/lib/held-code.ts and 20270102100000_born_locked.sql.
     if (gateOn === true) {
-      const emailProblem = emailFault(email);
-      setEmailError(emailProblem);
-      if (emailProblem) {
+      if (code.trim() === '') {
+        setCodeError(CODE_MESSAGES.wrongCode);
         setGoogleBusy(false);
         return;
       }
-      if (!(await codeAccepted())) {
+      const checked = await checkAccessCode(code);
+      if (!checked.ok) {
+        setCodeError(checked.message);
         setGoogleBusy(false);
         return;
       }
+      // Put away BEFORE the page is handed to Google, because after that there is no more code
+      // running here to put anything anywhere.
+      await rememberAccessCode(code);
     }
 
     const result = await signInWithGoogle();
@@ -441,15 +454,14 @@ export function AuthForm({
           </Body>
           <View style={{ flex: 1, height: 1, backgroundColor: Colors.glassBorder }} />
         </View>
-        {/* THE ONE SENTENCE THAT PREVENTS THE FAILURE ABOVE. The hold left by the code box is
-            against the address in the email field, and the database checks it against whichever
-            address Google hands back -- so if they differ the account is refused, and the only
-            place that can be explained is before somebody leaves the page. Shown only while the
-            gate is on, because with sign-up open there is nothing to match. */}
+        {/* "Pick the Google account for the email address above" STOOD HERE and is gone.
+            It was true for one day. The code no longer goes against a typed address, so there
+            is no longer a pair that has to match, and telling somebody to match two things that
+            do not have to match is worse than saying nothing. What replaces it says the one
+            thing that IS still true on this path: the email box is not needed. */}
         {gateOn === true && mode === 'sign-up' ? (
           <Body testID="auth-google-match" small color="textSecondary">
-            Pick the Google account for the email address above. A code is held for that address
-            and no other.
+            Your code works with Google too. You do not need to fill in the boxes above.
           </Body>
         ) : null}
         <Button

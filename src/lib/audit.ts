@@ -74,7 +74,11 @@ export type AuditAction =
   | 'grant_start'
   | 'grant_end'
   | 'waitlist_join'
-  | 'waitlist_invite';
+  | 'waitlist_invite'
+  // An account that was made while Gyan was invite-only, with no code, and was therefore born
+  // locked -- and has now typed one. Separate from access_code_use, which says a code was spent:
+  // this one says a locked account became a working one, which is the event worth finding later.
+  | 'account_admitted';
 
 export type AuditEntry = {
   id: number;
@@ -172,6 +176,8 @@ export function sentenceFor(entry: AuditEntry): string {
       return 'Somebody joined the waitlist';
     case 'waitlist_invite':
       return `${who} invited somebody from the waitlist`;
+    case 'account_admitted':
+      return 'This account was let in with an access code';
     default:
       return `${who} did something`;
   }

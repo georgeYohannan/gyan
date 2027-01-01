@@ -2198,3 +2198,75 @@ describe('the Supabase stand-ins match the real thing where it bites', () => {
     expect(fix).toMatch(/email text/);
   });
 });
+
+/**
+ * Born locked (20270102100000).
+ *
+ * These read the migration as text. That is the weaker half on purpose: the strong half is
+ * `npm run check:db` sections 43n to 43s, which build a real Postgres, sign somebody up with no
+ * code, and then try every door. What a text test is good for is the handful of lines whose
+ * absence would be catastrophic and silent, and which a behaviour check can only catch AFTER
+ * somebody has already been hurt by it.
+ */
+describe('born locked migration', () => {
+  const file = fs.readFileSync(path.join(dir, '20270102100000_born_locked.sql'), 'utf8');
+
+  test('THE BACKFILL: every account that already exists is admitted', () => {
+    // The fear, and the only line in this file that cannot be undone by a later migration
+    // without somebody first being locked out of their own notes. It must also come BEFORE the
+    // functions that can refuse, so there is no window in which an existing account is locked.
+    const backfill = file.indexOf('update public.accounts set admitted_at');
+    const firstGate = file.indexOf('not private.is_admitted');
+    expect(backfill).toBeGreaterThan(-1);
+    expect(file).toMatch(/admitted_at = coalesce\(admitted_at, created_at, now\(\)\)/);
+    expect(backfill).toBeLessThan(firstGate);
+  });
+
+  test('it only adds things. It drops no table, column or row of data', () => {
+    expect(file).not.toMatch(/drop table|drop column|delete from|truncate/i);
+    // `drop constraint if exists` and `drop function` are how a CHECK list and a function body
+    // are replaced in Postgres; neither loses data. Nothing else may drop.
+    const drops = file.match(/drop \w+/gi) ?? [];
+    for (const drop of drops) {
+      expect(drop.toLowerCase()).toMatch(/^drop (constraint|function)$/);
+    }
+  });
+
+  test('the gate no longer refuses anybody', () => {
+    // The whole point. If this raise ever comes back, signing up with Google breaks again and
+    // the only symptom is a sign-in that flashes and returns.
+    expect(file).toContain('create or replace function public.handle_new_user()');
+    expect(file).not.toMatch(/raise exception 'access_code_required'/);
+  });
+
+  test('all five enforcement points ask whether the account is admitted', () => {
+    for (const fn of [
+      'private.assert_under_limit',
+      'private.chat_questions_left',
+      'private.over_meeting_limit',
+      'private.seats_allowed',
+      'private.assert_bot_allowed',
+    ]) {
+      const body = file.slice(file.indexOf(`function ${fn}`));
+      expect(body.slice(0, body.indexOf('$$;'))).toContain('private.is_admitted');
+    }
+  });
+
+  test('the new doors are shut to signed-out visitors, and one is shut to the app as well', () => {
+    expect(file).toContain('revoke execute on function public.am_admitted() from public, anon;');
+    expect(file).toContain(
+      'revoke execute on function public.admit_with_code(text) from public, anon;',
+    );
+    // validate_access_code is reached ONLY through the server function, because only that knows
+    // the caller's IP -- which is the thing standing between it and unlimited code guessing.
+    expect(file).toMatch(
+      /revoke execute on function public\.validate_access_code\(text, text\)\s*\n?\s*from public, anon, authenticated;/,
+    );
+  });
+
+  test('every function in it pins the search path', () => {
+    const definers = file.match(/security definer/g) ?? [];
+    const pinned = file.match(/set search_path = ''/g) ?? [];
+    expect(pinned.length).toBeGreaterThanOrEqual(definers.length);
+  });
+});

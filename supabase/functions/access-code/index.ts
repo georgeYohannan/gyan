@@ -37,6 +37,26 @@ const MESSAGES = {
   problem: 'Something went wrong at our end. Try again in a moment.',
 } as const;
 
+/**
+ * Who is asking, for counting purposes only.
+ *
+ * A code checked WITHOUT an email address has nothing else to count attempts against, and an
+ * unlimited "is this code good?" is a guessing machine. So those are counted per IP.
+ *
+ * THIS IS A WEAK IDENTIFIER AND IS NOT TREATED AS ANYTHING MORE. A whole office shares one
+ * address and anybody determined can change theirs; `x-forwarded-for` is a header and headers
+ * can be written by hand. It is a speed bump, and the real protection is still that a code is
+ * forty-nine bits of randomness. It is hashed in the database and never stored.
+ *
+ * The FIRST entry is the one taken. Supabase's edge appends as it forwards, so the left-most is
+ * the original caller.
+ */
+function callerIp(req: Request): string | null {
+  const forwarded = req.headers.get('x-forwarded-for') ?? '';
+  const first = forwarded.split(',')[0]?.trim() ?? '';
+  return first === '' ? null : first;
+}
+
 /** Is this shaped like an email address at all? The real check is the database's. */
 function looksLikeEmail(value: string): boolean {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim());
@@ -78,18 +98,35 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   // ---------------------------------------------------------------------
-  // "check": is this code good, and hold it for half an hour.
+  // "check": is this code good? And, IF an address was given, hold it for half an hour.
   // ---------------------------------------------------------------------
+  // TWO SHAPES, AND THE DIFFERENCE IS THE ADDRESS.
+  //
+  //   With an email -- signing up with a password. The address is known before the account is
+  //     made, so the code is RESERVED against it, and public.handle_new_user finds that hold.
+  //   Without one  -- Continue with Google. There is no address to reserve against: Google
+  //     hands one back only after the account has already been created. So the code is only
+  //     CHECKED here, the app remembers it across the round trip, and the account comes back
+  //     locked until that code is redeemed. See 20270102100000_born_locked.sql.
+  //
+  // The second shape is why the sign up screen no longer makes anybody type their address
+  // before pressing Continue with Google. Asking for it was the cause of the whole problem: the
+  // hold went against the typed address and Google handed back a different one.
   if (action === 'check') {
     const code = typeof body.code === 'string' ? body.code : '';
     const email = typeof body.email === 'string' ? body.email : '';
-    if (!looksLikeEmail(email)) return reply({ ok: false, message: MESSAGES.badEmail });
     if (code.trim().length === 0) return reply({ ok: false, message: MESSAGES.wrongCode });
 
-    const { data, error } = await admin.rpc('reserve_access_code', {
-      p_code: code,
-      p_email: email,
-    });
+    // An address that was offered has to be a real one. An address that was NOT offered is the
+    // Google path and is fine; only a typed-but-wrong one is an error worth saying.
+    if (email !== '' && !looksLikeEmail(email)) {
+      return reply({ ok: false, message: MESSAGES.badEmail });
+    }
+
+    const { data, error } =
+      email === ''
+        ? await admin.rpc('validate_access_code', { p_code: code, p_ip: callerIp(req) })
+        : await admin.rpc('reserve_access_code', { p_code: code, p_email: email });
 
     if (error) {
       if (String(error.message ?? '').includes('rate_limited')) {

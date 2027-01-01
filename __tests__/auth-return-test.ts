@@ -102,18 +102,27 @@ describe('takeAuthReturn', () => {
 });
 
 describe('friendlyGoogleReturn', () => {
-  test("the database's own word gets the sentence written for it", () => {
-    expect(friendlyGoogleReturn('server_error access_code_required')).toContain(
-      'not for this email address',
-    );
+  test('NOTHING here mentions access codes any more, and that is the point', () => {
+    // These two sentences used to say the code was for a different email address, because the
+    // database refused to make the account at all when the held address and the Google address
+    // disagreed. 20270102100000_born_locked.sql removed that refusal: signing up with Google
+    // always works now, and the screen on the OTHER side asks for the code, where the person
+    // can do something about it. A sentence about codes here would now be a guess about a cause
+    // that no longer exists, read by somebody looking at a genuine fault.
+    for (const raw of [
+      'server_error access_code_required',
+      'server_error Database error saving new user',
+      'access_denied x',
+      'mystery',
+    ]) {
+      expect(friendlyGoogleReturn(raw)).not.toMatch(/code/i);
+    }
   });
 
-  test("GoTrue's wrapper means the same thing and names the same reason", () => {
+  test('a real database fault is still worth its own sentence', () => {
     const said = friendlyGoogleReturn('server_error Database error saving new user');
-    expect(said).toContain('no account was made');
-    // A CONDITION, NOT A CLAIM. They may have been logging in, and telling somebody their code
-    // was wrong when they never typed one sends them hunting for a fault that is not there.
-    expect(said).toContain('If you were signing up');
+    expect(said).toContain('something went wrong at our end');
+    expect(said).toContain('Try again in a moment');
   });
 
   test('somebody who changed their mind is not told something went wrong', () => {

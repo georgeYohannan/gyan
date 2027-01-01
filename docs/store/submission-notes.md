@@ -35,9 +35,14 @@ Gyan is invite-only while it is in testing, so the sign-up screen asks for an ac
 
 Access code: GYAN-REVIEW-XXXXXX
 
-Put it in the "Access code" box at the top of the sign-up screen, then sign up with any email
-address and password. The code does not expire and can be used more than once, so it will still
-work if you need to start again.
+Put it in the "Access code" box at the top of the sign-up screen, then either sign up with any
+email address and password, or simply press "Continue with Google" -- the code works with both,
+and with Google you do not need to fill in the email or password boxes at all. The code does not
+expire and can be used more than once, so it will still work if you need to start again.
+
+If you sign in with Google WITHOUT a code, the app will let you in and then show one screen
+asking for the code. Nothing else is reachable until it is entered. Enter the code above on that
+screen and you will have the full app.
 
 This code also puts the account on our Pro plan free of charge, so that every feature is
 available to review. No payment is taken at any point and nothing is purchased.
@@ -57,7 +62,13 @@ a meeting announces itself. You can see this on the New note and Record meeting 
 Instructions:
 1. Open the app and tap "Sign up".
 2. In the "Access code" box at the top, enter: GYAN-REVIEW-XXXXXX
-3. Enter any email address and a password of at least 12 characters, then tap Sign up.
+3. Either enter any email address and a password of at least 12 characters and tap Sign up, or
+   just tap "Continue with Google" -- the code works with either, and with Google the email and
+   password boxes can be left empty.
+
+If you sign in with Google without entering the code first, the app lets you in and then shows a
+single screen asking for the code, with nothing else reachable. Entering the code there gives
+you the full app.
 
 The code does not expire and can be used more than once. It also places the account on our Pro
 plan free of charge so that all features can be reviewed. No payment is taken.
@@ -71,12 +82,12 @@ access code:
 
 Access code: GYAN-REVIEW-XXXXXX
 
-Enter the code in the "Access code" box on the sign-up screen, enter the same email address you
-intend to use with Google, and then choose "Continue with Google".
+Enter the code in the "Access code" box on the sign-up screen and then choose "Continue with
+Google". You do not need to fill in the email or password boxes, and you may sign in with any
+Google account you like -- the code is not tied to a particular address.
 
-IMPORTANT: use the same email address in the box as the Google account you sign in with. The code
-is held against the address you type, so signing in with a different Google account will be
-refused.
+If you choose "Continue with Google" without entering the code first, you will be signed in and
+shown a single screen asking for the code. Entering it there has exactly the same effect.
 ```
 
 ---

@@ -54,27 +54,28 @@ export function friendlyAuthError(error: { code?: string; message?: string; stat
 /**
  * What to say when Google sends somebody back without signing them in.
  *
- * The raw text is Supabase's, and it is not the same from one cause to the next: a trigger that
- * refuses a new account may arrive as the database's own word, `access_code_required`, or
- * wrapped in GoTrue's generic `Database error saving new user`. Both mean the same thing here,
- * and neither is a sentence anybody should be shown.
+ * THIS GOT MUCH SHORTER ON 2 JANUARY, and the reason is worth keeping.
  *
- * THE SECOND CASE NAMES A REASON WITHOUT CLAIMING IT. "If you were signing up with an access
- * code" is a condition, not an assertion: the person may have been logging in, and telling
- * somebody their code was wrong when they never typed one would send them looking for a fault
- * that is not there. But a new account refused by the database, while Gyan is invite-only, is
- * overwhelmingly the email box and the Google account not matching -- and that is the one thing
- * they can do something about.
+ * It used to carry two sentences about access codes, because the database refused to create an
+ * account at all when no code had been held against the address Google handed back. That was
+ * the whole of the founder's 1 January evening: a correct refusal that nothing explained.
+ *
+ * `20270102100000_born_locked.sql` removed the refusal. Signing up with Google now always
+ * works; an account with no code is created and left locked, and the screen that asks for the
+ * code says so in its own words, on the other side, where the person can actually do something
+ * about it. So a sentence about access codes HERE would now be a guess about a cause that no
+ * longer exists -- and would be read by somebody who is looking at a genuine fault.
+ *
+ * What is left is the small set of things Google itself can say.
  */
 export function friendlyGoogleReturn(raw: string): string {
-  if (/access_code/i.test(raw)) {
-    return 'That code was not for this email address. Use the address you typed, or ask for a new code.';
-  }
-  if (/database error|unexpected_failure|server_error/i.test(raw)) {
-    return 'Google sent you back, but no account was made. If you were signing up with an access code, the email box has to hold the same address as the Google account you pick.';
-  }
   if (/access_denied|cancel/i.test(raw)) {
     return 'That sign in was cancelled. Try again, or use your email and password.';
+  }
+  // Still worth its own sentence: a database fault during sign up is now a REAL fault rather
+  // than the gate doing its job, and "try again in a moment" is the right advice for it.
+  if (/database error|unexpected_failure|server_error/i.test(raw)) {
+    return 'Google sent you back, but something went wrong at our end. Try again in a moment, or use your email and password.';
   }
   return 'Google sent you back without signing you in. Try again, or use your email and password.';
 }

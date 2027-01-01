@@ -1768,3 +1768,76 @@ What makes it safe is how little it can do — three actions, no others. It answ
 yes or no about one code, and adds one row to the waitlist. It can read no note, list nothing and
 name no person. **It cannot create an account**: the most it does is leave a reservation, which is
 worth nothing on its own, because the gate is the database trigger.
+
+## 2027-01-02 — An account with no code is born locked, not refused
+
+**This undoes, two days later, the strongest part of the design of 2026-12-31.** That matters
+enough to write down properly, because the first version was not wrong — it was unusable with
+Google, which is a different thing and is only discoverable by using it.
+
+### What the gate was
+
+`handle_new_user` refused. With `invite_required` on, an insert into `auth.users` with no live
+reservation raised, and no account was made. One gate, no second door, nothing to keep in step.
+
+### Why that could not survive Google
+
+Signing up with Google does not pass through Gyan's form. The page goes to Google; Google hands
+the account to Supabase; Supabase creates it. At the moment the trigger runs, the **only** thing
+it can see about the person is their email address. Nothing can be carried through that round
+trip — not a code, not a ticket, not a session.
+
+So the code had to be reserved against an address typed into a box **before** leaving, and then
+matched against whichever address the person picked at Google. Two strings, entered minutes
+apart, by one person with no reason to think it mattered. `george.k@gmail.com` and
+`georgek@gmail.com` are one inbox and two strings.
+
+The founder hit it on 1 January with a Team code, then again with a Pro code, and was then
+locked out of logging in as well — because every Google login was another attempt to create the
+account that kept being refused. Checked against the test project rather than guessed at: all
+codes read **0 used**, no grants, gate on. No account had ever been made.
+
+### What it is now
+
+The gate moved from *may this account exist* to *may this account do anything*.
+
+| | |
+|---|---|
+| gate off | admitted |
+| gate on, reservation held | admitted, code spent, grant applied — unchanged |
+| gate on, no reservation | **the account is made and left locked** |
+
+A locked account can sign in and do nothing: five functions refuse it — `assert_under_limit`
+(which is every creation door in Gyan, all fourteen), `chat_questions_left`, `seats_allowed`,
+`over_meeting_limit` and `assert_bot_allowed`. `public.admit_with_code` is the only way out, and
+`AdmissionGate` puts that screen in front of everything else.
+
+### What it costs, and it is a real cost
+
+**Anybody with a Google account can now create a locked, empty account.** Before this they could
+create nothing. That was taken deliberately, with the founder's agreement, in exchange for a
+sign-up that works. They can do nothing, `admin_list_locked` makes them visible on the admin
+screen, and none of it applies once `invite_required` is off.
+
+### Three decisions inside the decision
+
+1. **One rule for both sign-up paths, no provider sniffing.** It would be narrower to keep the
+   hard refusal for email-and-password and soften it only for Google, by reading
+   `raw_app_meta_data ->> 'provider'`. What GoTrue puts in that field at INSERT time for a
+   Google sign-up cannot be verified from here, and a gate that turns on an unverified field
+   fails silently and is found out months later. One rule is a rule that can be tested.
+2. **The refusal is in the five gates, not in `private.entitlement`.** Entitlement is one place
+   instead of five and was the obvious choice. It is also the **display** read —
+   `get_plan_and_usage` and `meeting_minutes_allowed` both call it — and a display read that
+   raises hands somebody a broken screen instead of the screen asking for their code. Two of the
+   five return **zero** rather than raising, for the same reason.
+3. **Belonging to any admitted account is enough.** This also fixes something that was simply
+   broken: `accept_invite` runs *after* a normal sign-up, so with the gate on an invited team
+   member could not sign up at all unless they also had an access code — which nobody would ever
+   have sent them.
+
+### The thing worth remembering
+
+`MESSAGES.wrongEmailForCode` was written for the exact failure above, on the day the failure was
+designed in, and was **defined and referenced nowhere**. It could never have reached anybody. A
+message with no caller is not a message. If one is added, something must use it the same day.

@@ -20,15 +20,20 @@ export const MESSAGES = {
   badEmail: 'That does not look like an email address. Check it and try again.',
   problem: 'Something went wrong at our end. Try again in a moment.',
   notOwner: 'Only the account owner can use a code.',
-  /**
-   * Shown when sign up itself was refused while the gate is on. It is the one case where the
-   * person needs more than "that did not work": they got here by signing in with a Google
-   * address other than the one they put the code against, and nothing on the screen would
-   * otherwise tell them that.
-   */
-  wrongEmailForCode:
-    'That code was not for this email address. Use the address you typed, or ask for a new code.',
 } as const;
+
+/**
+ * `wrongEmailForCode` USED TO LIVE HERE and is deliberately gone.
+ *
+ * It said: *"That code was not for this email address. Use the address you typed, or ask for a
+ * new code."* It described the failure that 20270102100000_born_locked.sql removed -- a code
+ * held against a typed address and then checked against whichever Google account was picked.
+ * Nobody types an address on that path any more, so there is no longer a pair to disagree.
+ *
+ * It is written down rather than simply deleted because it was, for its whole life, **defined
+ * and referenced nowhere**. A sentence written for the one case that needed explaining, which
+ * could never reach anybody. If a message is added here, something must use it the same day.
+ */
 
 type Raw = Record<string, unknown>;
 
@@ -62,19 +67,27 @@ export async function inviteRequired(): Promise<boolean> {
 }
 
 /**
- * Check a code and hold it for this address for half an hour.
+ * Check a code. With an address, also hold it for that address for half an hour.
  *
- * It is called BEFORE sign up, not after, so somebody with a bad code is told at the code box
- * rather than after typing a password. The hold is what the database trigger looks for when the
- * account is really made -- including when that happens through Google, which never touches
- * this screen.
+ * It is called BEFORE sign up either way, so somebody with a bad code is told at the code box
+ * rather than after typing a password -- or, on the Google path, rather than after a round trip
+ * to Google and back.
+ *
+ * THE ADDRESS IS OPTIONAL AND THAT IS THE WHOLE POINT.
+ *
+ *   Given one  -- email and password. A hold is left, and public.handle_new_user finds it when
+ *     the account is made. Unchanged from the day this shipped.
+ *   Given none -- Continue with Google. Nothing is held, because there is nothing to hold it
+ *     against: Google only names the address after the account already exists. The caller
+ *     remembers the code instead (see rememberAccessCode) and the account comes back locked
+ *     until admitWithCode spends it.
  */
 export async function checkAccessCode(
   code: string,
-  email: string,
+  email?: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const { data, error } = (await getSupabase().functions.invoke('access-code', {
-    body: { action: 'check', code, email },
+    body: { action: 'check', code, email: email ?? '' },
   })) as { data: Raw | null; error: { message?: string } | null };
 
   if (error) return { ok: false, message: messageFrom(data, MESSAGES.problem) };
@@ -147,4 +160,58 @@ export async function grantBoxAllowed(isWeb: boolean): Promise<boolean> {
   } catch {
     return true;
   }
+}
+
+/* ------------------------------------------------------------------------ *
+ * Getting in after Google has already made the account.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Am I allowed to use Gyan at all?
+ *
+ * False means the account exists and is LOCKED: it was made while Gyan was invite-only and no
+ * code was spent on it. The app draws one screen and nothing else until this turns true.
+ *
+ * FAILS OPEN, and unlike most things in here that is the cautious direction rather than the
+ * reckless one. The real gate is in the database -- five functions that refuse a locked account
+ * at every door -- so somebody wrongly let past this point still cannot do anything. Getting it
+ * wrong the other way would lock a paying customer out of their own notes because a single
+ * network call failed.
+ */
+export async function amAdmitted(): Promise<boolean> {
+  try {
+    const { data, error } = await getSupabase().rpc('am_admitted');
+    if (error) return true;
+    return data !== false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Spend a code on a locked account. Owner only.
+ *
+ * Answers `ok: true` when the account is already in, rather than an error, because the gate
+ * screen redeems a remembered code the instant it loads and two copies of that screen must not
+ * turn the second attempt into something somebody has to read.
+ */
+export async function admitWithCode(
+  code: string,
+): Promise<{ ok: true; planName?: string; endsAt?: string } | { ok: false; message: string }> {
+  const { data, error } = await getSupabase().rpc('admit_with_code', { p_code: code }).single();
+
+  if (error) {
+    const text = error.message ?? '';
+    if (text.includes('rate_limited')) return { ok: false, message: MESSAGES.tooMany };
+    if (text.includes('not_owner')) return { ok: false, message: MESSAGES.notOwner };
+    return { ok: false, message: MESSAGES.problem };
+  }
+
+  const row = (data ?? {}) as Raw;
+  if (row.ok !== true) return { ok: false, message: MESSAGES.wrongCode };
+  return {
+    ok: true,
+    planName: typeof row.plan_name === 'string' ? row.plan_name : undefined,
+    endsAt: typeof row.ends_at === 'string' ? row.ends_at : undefined,
+  };
 }

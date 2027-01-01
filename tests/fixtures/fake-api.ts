@@ -229,6 +229,18 @@ export type FakeData = {
   /** The live grants the admin screen lists. */
   adminGrants: Row[];
   /**
+   * The accounts waiting for a code: signed in, but born locked.
+   *
+   * These can exist at all because of 20270102100000_born_locked.sql. Signing up with Google
+   * while the gate is on always works now; an account with no code is simply let in and locked.
+   */
+  adminLocked: Row[];
+  /**
+   * False means THIS person's account is one of those: locked, and shown the code screen in
+   * front of the whole app.
+   */
+  amAdmitted: boolean;
+  /**
    * Admin reads that answer with a server error instead of rows.
    *
    * This exists because of a real morning: `admin_list_grants` was broken, the screen used
@@ -990,6 +1002,28 @@ export const ADMIN_WAITLIST: Row[] = [
   },
 ];
 
+/**
+ * Accounts that exist and cannot be used: signed in with Google while Gyan was invite-only, and
+ * no code spent on them. See 20270102100000_born_locked.sql.
+ */
+export const ADMIN_LOCKED: Row[] = [
+  {
+    account_id: 'l0000000-0000-4000-8000-000000000001',
+    owner_email: 'ada.okafor@example.com',
+    display_name: 'Ada Okafor',
+    created_at: '2026-12-28T09:00:00Z',
+  },
+  {
+    // No name: Google does not always hand one back.
+    account_id: 'l0000000-0000-4000-8000-000000000002',
+    owner_email: 'tomas.reyes.consulting@example.com',
+    display_name: null,
+    // Deliberately not today's date: "Waiting" is counted against the real clock, and a fixture
+    // timed a few hours into the future reads as a negative age and renders nothing at all.
+    created_at: '2026-12-31T06:00:00Z',
+  },
+];
+
 export const ADMIN_GRANTS: Row[] = [
   {
     id: 'g0000000-0000-4000-8000-000000000001',
@@ -1474,6 +1508,10 @@ export const DEFAULTS: FakeData = {
   adminCodes: ADMIN_CODES,
   adminWaitlist: ADMIN_WAITLIST,
   adminGrants: ADMIN_GRANTS,
+  adminLocked: ADMIN_LOCKED,
+  // Admitted by default, because almost every script in the suite is about something else and
+  // a gate in front of the whole app would stop all of them.
+  amAdmitted: true,
   brokenAdminReads: [],
 };
 
@@ -1748,6 +1786,13 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
       }
 
       if (asked.action === 'check') {
+        // THE EMAIL IS OPTIONAL SINCE 2 JANUARY, and which shape was used is recorded so a
+        // script can prove the Google path asks for no address at all. With one, the real
+        // server holds the code for that address; without one, it only says yes or no.
+        recorder.functionCalls.push({
+          name: 'access-code:check',
+          body: { code: asked.code, withEmail: String(asked.email ?? '') !== '' },
+        });
         const tidied = String(asked.code ?? '').trim().toUpperCase();
         const known = data.accessCodes[tidied.startsWith('GYAN-') ? tidied : `GYAN-${tidied}`];
         // Good only if it is known AND has no state against it. One sentence for every other
@@ -2771,7 +2816,8 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         fn === 'admin_list_grants' ||
         fn === 'admin_create_codes' ||
         fn === 'admin_revoke_code' ||
-        fn === 'admin_invite_from_waitlist'
+        fn === 'admin_invite_from_waitlist' ||
+        fn === 'admin_list_locked'
       ) {
         if (!data.isGyanAdmin) return json(route, { message: 'not_admin', code: 'P0001' }, 400);
         recorder.functionCalls.push({ name: fn, body });
@@ -2793,6 +2839,7 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
         if (fn === 'admin_list_codes') return json(route, data.adminCodes);
         if (fn === 'admin_list_waitlist') return json(route, data.adminWaitlist);
         if (fn === 'admin_list_grants') return json(route, data.adminGrants);
+        if (fn === 'admin_list_locked') return json(route, data.adminLocked);
 
         if (fn === 'admin_create_codes') {
           const asked = (body ?? {}) as { p_how_many?: number };
@@ -2821,6 +2868,41 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
           w.id === asked.p_id ? { ...w, invited_at: '2026-12-31T12:00:00Z', invited_code: 'GYAN-INVITED001' } : w,
         );
         return json(route, [{ email: row?.email ?? 'someone@example.com', code: 'GYAN-INVITED001' }]);
+      }
+
+      // --- born locked (2 January) ---
+
+      if (fn === 'am_admitted') return json(route, data.amAdmitted !== false);
+
+      if (fn === 'admit_with_code') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = (body ?? {}) as { p_code?: string };
+        const tidied = String(asked.p_code ?? '').trim().toUpperCase();
+        const known = data.accessCodes[tidied.startsWith('GYAN-') ? tidied : `GYAN-${tidied}`];
+        const no = { ok: false, plan_name: null, ends_at: null };
+
+        // ALREADY IN IS A YES, not an error. The gate screen spends a remembered code the
+        // instant it loads, and two copies of it must not turn the second into something to
+        // read. The real admit_with_code answers the same way.
+        if (data.amAdmitted !== false) {
+          const yes = { ok: true, plan_name: null, ends_at: null };
+          return json(route, wantsOne ? yes : [yes]);
+        }
+
+        // Only the two kinds that are a way IN. A 'grant' code tops up an account that is
+        // already in and must not open the door.
+        if (!known || known.state || known.kind === 'grant') {
+          return json(route, wantsOne ? no : [no]);
+        }
+
+        data.amAdmitted = true;
+        if (known.kind === 'access_grant') data.planAndUsage = PLAN_GRANTED;
+        const answer = {
+          ok: true,
+          plan_name: known.kind === 'access_grant' ? (known.planName ?? 'Pro') : null,
+          ends_at: known.kind === 'access_grant' ? '2027-03-31T00:00:00Z' : null,
+        };
+        return json(route, wantsOne ? answer : [answer]);
       }
 
       if (fn === 'redeem_grant_code') {

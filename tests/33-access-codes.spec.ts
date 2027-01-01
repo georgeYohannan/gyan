@@ -15,6 +15,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
+  FAKE_USER,
   gotoApp,
   installFakes,
   PLAN_GRANTED,
@@ -294,7 +295,7 @@ test('the admin screen refuses an ordinary account', async ({ page }) => {
   await expect(shown(page.getByText('ada@example.com'))).toHaveCount(0);
 });
 
-test('the admin screen opens for the founder and shows the four panels', async ({ page }) => {
+test('the admin screen opens for the founder and shows the five panels', async ({ page }) => {
   await installFakes(page, { isGyanAdmin: true });
   await signIn(page);
   await gotoApp(page, '/settings/admin');
@@ -303,6 +304,7 @@ test('the admin screen opens for the founder and shows the four panels', async (
   await expect(page.getByTestId('admin-code-list')).toBeVisible();
   await expect(page.getByTestId('admin-waitlist')).toBeVisible();
   await expect(page.getByTestId('admin-grants')).toBeVisible();
+  await expect(page.getByTestId('admin-locked')).toBeVisible();
 
   // Scoped to its own panel, each one. ada@example.com is deliberately in TWO places --
   // on the waitlist, and as the person who used the first code -- so an unscoped look for it
@@ -564,18 +566,28 @@ test('a failed Google sign-up says why, even after the redirect to Log in', asyn
   await page.goto('/#error=server_error&error_description=Database+error+saving+new+user');
 
   await expect(page).toHaveURL(/log-in/);
-  await expect(shown(page.getByText('no account was made', { exact: false }))).toBeVisible();
-  await expect(shown(page.getByText('the same address as the Google account'))).toBeVisible();
+  // IT NO LONGER MENTIONS ACCESS CODES, and that is the change. Until 2 January this sentence
+  // said the email box had to match the Google account, because the database refused to make
+  // the account when they differed. born_locked removed that refusal: Google sign up always
+  // works now and the code is asked for on the other side. So a database error here is a REAL
+  // fault again, and "try again in a moment" is the honest advice for one.
+  await expect(shown(page.getByText('something went wrong at our end', { exact: false }))).toBeVisible();
+  await expect(shown(page.getByText('Try again in a moment', { exact: false }))).toBeVisible();
+  await expect(shown(page.getByText('access code', { exact: false }))).toHaveCount(0);
 });
 
-test("the database's own word gets the sentence written for it", async ({ page }) => {
+test('even the database\'s own word about codes is not turned into advice about codes', async ({
+  page,
+}) => {
+  // `access_code_required` cannot reach here any more -- handle_new_user stopped raising it on
+  // 2 January -- but if it ever did, sending somebody hunting for a code problem when the code
+  // screen is one navigation away would be worse than saying less.
   await installFakes(page, { inviteRequired: true });
   await gotoApp(page, '/log-in'); // build the bundle first; see the test above for why
   await page.goto('/log-in#error=server_error&error_description=access_code_required');
 
-  await expect(
-    shown(page.getByText('That code was not for this email address', { exact: false })),
-  ).toBeVisible();
+  await expect(shown(page.getByText('something went wrong at our end', { exact: false }))).toBeVisible();
+  await expect(shown(page.getByText('email address', { exact: false }))).toHaveCount(0);
 });
 
 test('somebody who closed the Google window is not told something went wrong', async ({ page }) => {
@@ -595,17 +607,18 @@ test('an ordinary visit to Log in says nothing at all', async ({ page }) => {
   await expect(shown(page.getByText('was cancelled', { exact: false }))).toHaveCount(0);
 });
 
-test('the sign-up screen says which Google account to pick, while the gate is on', async ({
+test('the sign-up screen says the boxes are not needed for Google, while the gate is on', async ({
   page,
 }) => {
-  // The sentence that stops the whole thing happening. The hold is against the address in the
-  // email box, and nothing on the screen used to say so.
+  // This line used to say the opposite: "pick the Google account for the email address above".
+  // It was true for one day. The code no longer goes against a typed address, so there is no
+  // pair that has to match -- and the founder should not be filling in boxes that are ignored.
   await installFakes(page, { inviteRequired: true });
   await gotoApp(page, '/sign-up');
 
   await expect(page.getByTestId('auth-google-match')).toBeVisible();
   await expect(
-    page.getByTestId('auth-google-match').getByText('email address above', { exact: false }),
+    page.getByTestId('auth-google-match').getByText('do not need to fill in', { exact: false }),
   ).toBeVisible();
 });
 
@@ -642,5 +655,298 @@ test('all four screens work at phone width', async ({ page }) => {
 
   await gotoApp(page, '/settings/admin');
   await expect(page.getByTestId('admin-make-codes')).toBeVisible();
+  await expectNoSideScroll(page);
+});
+
+// ---------------------------------------------------------------------------
+// Born locked: the gate in front of the whole app (2 January)
+// ---------------------------------------------------------------------------
+// WHAT CHANGED AND WHY THESE EXIST. Until 2 January the database refused to create an account
+// at all without a code. That is a stronger gate and it was unusable with Google: the code had
+// to be held against an address typed before leaving, and Google hands back whichever account
+// the person picks. The founder lost an evening to it twice in one day.
+//
+// Now the account is made and left LOCKED, and the screen below stands in front of everything.
+// The scripts here cover what the founder will actually do and, more importantly, what happens
+// when it goes wrong -- because the happy path is SILENT, and a silent path that quietly stops
+// working looks like the app forgetting rather than like a fault.
+
+
+/**
+ * Logs in WITHOUT expecting to reach Home, because a locked account never does.
+ *
+ * The shared `signIn` helper waits for the consent note or Home, and with the gate showing it
+ * gets neither -- so it sits through two sixty-second timeouts and then fails. That cost half
+ * an hour of wall clock the first time these scripts were run, which is its own small lesson
+ * about helpers that assume the happy path.
+ *
+ * `before` runs once the login screen is up and before the password is sent, which is the only
+ * moment a script can put something in this browser's storage and have the app find it on the
+ * way in -- the stand-in for the half of the journey that really goes to Google and back.
+ */
+async function signInLocked(
+  page: import('@playwright/test').Page,
+  before?: () => Promise<void>,
+): Promise<void> {
+  await gotoApp(page, '/log-in');
+  if (before) await before();
+  await page.getByLabel('Email').fill(FAKE_USER.email);
+  await page.getByLabel('Password').fill('fake-password-123');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByTestId('admission-gate').waitFor({ timeout: 60_000 });
+}
+
+test('a locked account sees the code screen and not one thing else', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true, amAdmitted: false });
+  await signInLocked(page);
+
+  await expect(page.getByTestId('admission-gate')).toBeVisible();
+  await expect(shown(page.getByText('One last step'))).toBeVisible();
+  // The app itself is ABSENT, not merely covered. Home rendered underneath a gate is a gate
+  // with a way round it.
+  //
+  // `home-screen`, which is what `signIn` waits for, and NOT a made-up id: an assertion that
+  // something is missing passes just as happily when the name was never there in the first
+  // place, which is the one kind of test that can only ever lie in the reassuring direction.
+  await expect(page.getByTestId('home-screen')).toHaveCount(0);
+});
+
+test('a locked account cannot reach a single screen by typing its address', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true, amAdmitted: false });
+  await signInLocked(page);
+
+  // Real routes, every one. `(home)`, `(search)` and the rest are route GROUPS, so their
+  // folder names are not addresses -- asking for one gets a 404 that is not behind the gate at
+  // all, and a script written against it would pass for the wrong reason.
+  for (const where of ['/search', '/ask', '/new-note', '/record', '/settings', '/settings/plan', '/settings/admin']) {
+    await gotoApp(page, where);
+    await expect(page.getByTestId('admission-gate')).toBeVisible();
+  }
+});
+
+test('a good code typed on the gate lets somebody in, and the app appears', async ({ page }) => {
+  await installFakes(page, {
+    inviteRequired: true,
+    amAdmitted: false,
+    accessCodes: { 'GYAN-GOODCODE01': { kind: 'access_grant', planName: 'Pro', months: 3 } },
+  });
+  await signInLocked(page);
+
+  await page.getByTestId('admission-code').fill('GYAN-GOODCODE01');
+  await page.getByTestId('admission-submit').click();
+
+  await expect(page.getByTestId('admission-gate')).toHaveCount(0);
+
+  // THE CONSENT NOTE IS NEXT, and that is the right order rather than an inconvenience: being
+  // let in comes before being asked to agree to how recording works. Nobody should be asked to
+  // agree to the terms of an app they cannot open.
+  const understand = page.getByRole('button', { name: 'I understand' });
+  await understand.waitFor({ timeout: 30_000 });
+  await understand.click();
+
+  await expect(page.getByTestId('home-screen')).toBeVisible({ timeout: 30_000 });
+});
+
+test('a wrong code says so, keeps the screen, and keeps what was typed', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true, amAdmitted: false });
+  await signInLocked(page);
+
+  await page.getByTestId('admission-code').fill('GYAN-NOTACODE1');
+  await page.getByTestId('admission-submit').click();
+
+  await expect(shown(page.getByText('That code did not work'))).toBeVisible();
+  await expect(page.getByTestId('admission-gate')).toBeVisible();
+  await expect(page.getByTestId('admission-code')).toHaveValue('GYAN-NOTACODE1');
+});
+
+test('a code that only tops up an existing account does not open the door', async ({ page }) => {
+  // A 'grant' code is for somebody who is already in. Letting it through here would hand out a
+  // way in AND a paid plan from a code meant only for the second of those.
+  await installFakes(page, {
+    inviteRequired: true,
+    amAdmitted: false,
+    accessCodes: { 'GYAN-TOPUPONLY1': { kind: 'grant', planName: 'Pro', months: 3 } },
+  });
+  await signInLocked(page);
+
+  await page.getByTestId('admission-code').fill('GYAN-TOPUPONLY1');
+  await page.getByTestId('admission-submit').click();
+
+  await expect(shown(page.getByText('That code did not work'))).toBeVisible();
+  await expect(page.getByTestId('admission-gate')).toBeVisible();
+});
+
+test('there is a way to ask for a code and a way out', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true, amAdmitted: false });
+  await signInLocked(page);
+
+  await expect(shown(page.getByText('No code? Join the waitlist'))).toBeVisible();
+  await expect(page.getByTestId('admission-sign-out')).toBeVisible();
+});
+
+test('an admitted account never sees the gate, even with the switch on', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true, amAdmitted: true });
+  await signIn(page);
+  await gotoApp(page, '/');
+
+  await expect(page.getByTestId('admission-gate')).toHaveCount(0);
+  await expect(page.getByTestId('home-screen')).toBeVisible();
+});
+
+test('THE WHOLE POINT: the code typed before Google is spent by itself on the way back', async ({
+  page,
+}) => {
+  // The founder's own path, end to end. They type a code on the sign up form and press
+  // Continue with Google; the code is put away; Google makes the account and hands it back
+  // locked; this gate picks the code up and spends it before anybody sees a thing.
+  //
+  // The storage write stands in for the half of the journey that leaves the app entirely --
+  // there is no real Google here to come back from.
+  await installFakes(page, {
+    inviteRequired: true,
+    amAdmitted: false,
+    accessCodes: { 'GYAN-CARRIED001': { kind: 'access_grant', planName: 'Pro', months: 3 } },
+  });
+  // The code goes into storage BEFORE the password is sent, which is the only moment that
+  // stands in for leaving for Google and coming back.
+  await gotoApp(page, '/log-in');
+  await page.evaluate(() =>
+    window.localStorage.setItem('gyan.accesscode.v1', 'GYAN-CARRIED001'),
+  );
+  await page.getByLabel('Email').fill(FAKE_USER.email);
+  await page.getByLabel('Password').fill('fake-password-123');
+  await page.getByRole('button', { name: 'Log in' }).click();
+
+  // Straight past the gate, which draws nothing at all. The consent note is the next thing --
+  // its usual place on a first sign-in, and proof in itself that the gate let go rather than
+  // being skipped.
+  const understand = page.getByRole('button', { name: 'I understand' });
+  await understand.waitFor({ timeout: 60_000 });
+  await expect(page.getByTestId('admission-gate')).toHaveCount(0);
+  await understand.click();
+  await expect(page.getByTestId('home-screen')).toBeVisible({ timeout: 30_000 });
+
+  // And it is thrown away, so the next person to sign in on this device is not offered it.
+  expect(await page.evaluate(() => window.localStorage.getItem('gyan.accesscode.v1'))).toBeNull();
+});
+
+test('a carried code that has gone bad lands on the gate with the code still in the box', async ({
+  page,
+}) => {
+  await installFakes(page, { inviteRequired: true, amAdmitted: false });
+  await signInLocked(page, async () => {
+    await page.evaluate(() =>
+      window.localStorage.setItem('gyan.accesscode.v1', 'GYAN-WENTSTALE'),
+    );
+  });
+
+  await expect(page.getByTestId('admission-gate')).toBeVisible();
+  // In the BOX on purpose, and out of STORAGE on purpose, which are two different things. The
+  // code stays on screen because a refused one is usually a typo and the person is about to
+  // look at it. It leaves storage because otherwise every reload of this screen would spend
+  // another of the ten tries an hour the rate limit allows, until the app had locked them out
+  // on their own behalf.
+  await expect(page.getByTestId('admission-code')).toHaveValue('GYAN-WENTSTALE');
+  await expect(shown(page.getByText('That code did not work'))).toBeVisible();
+  expect(await page.evaluate(() => window.localStorage.getItem('gyan.accesscode.v1'))).toBeNull();
+});
+
+test('Continue with Google asks for NO email address while the gate is on', async ({ page }) => {
+  // THE FIX ITSELF. Typing an address was the cause of the whole problem, and the proof that it
+  // is gone is that the code is checked with no address attached to it.
+  await installFakes(page, {
+    inviteRequired: true,
+    accessCodes: { 'GYAN-GOOGLE0001': { kind: 'access' } },
+  });
+  await gotoApp(page, '/sign-up');
+
+  await page.getByTestId('auth-access-code').fill('GYAN-GOOGLE0001');
+  // Email and password left completely empty.
+  await page.getByTestId('auth-google').click();
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() =>
+        window.localStorage.getItem('gyan.accesscode.v1'),
+      ),
+    )
+    .toBe('GYAN-GOOGLE0001');
+});
+
+test('a bad code is caught at the box, before anybody is sent to Google', async ({ page }) => {
+  // Without this the journey is: press the button, wait, go to Google, come back, and only then
+  // be told the code was mistyped. The code is checked here first for exactly that reason.
+  await installFakes(page, { inviteRequired: true });
+  await gotoApp(page, '/sign-up');
+
+  await page.getByTestId('auth-access-code').fill('GYAN-MISTYPED1');
+  await page.getByTestId('auth-google').click();
+
+  await expect(shown(page.getByText('That code did not work'))).toBeVisible();
+  expect(await page.evaluate(() => window.localStorage.getItem('gyan.accesscode.v1'))).toBeNull();
+});
+
+test('an empty code box stops the Google button too', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true });
+  await gotoApp(page, '/sign-up');
+
+  await page.getByTestId('auth-google').click();
+  await expect(shown(page.getByText('That code did not work'))).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// Waiting for a code, on the admin screen
+// ---------------------------------------------------------------------------
+
+test('the admin screen lists the accounts waiting for a code', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true, isGyanAdmin: true });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  const panel = page.getByTestId('admin-locked');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText('ada.okafor@example.com')).toBeVisible();
+  await expect(panel.getByText('Ada Okafor')).toBeVisible();
+  // No name is not an error: Google does not always hand one back.
+  await expect(panel.getByText('tomas.reyes.consulting@example.com')).toBeVisible();
+  // READ ONLY. There is no button on a row, and somebody hunting for one is the failure.
+  await expect(panel.getByRole('button')).toHaveCount(0);
+});
+
+test('nobody waiting is the healthy state and says so', async ({ page }) => {
+  await installFakes(page, { inviteRequired: true, isGyanAdmin: true, adminLocked: [] });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  await expect(
+    page.getByTestId('admin-locked').getByText('Nobody is waiting', { exact: false }),
+  ).toBeVisible();
+});
+
+test('a broken waiting-list read says so in its own panel and leaves the rest alone', async ({
+  page,
+}) => {
+  await installFakes(page, {
+    inviteRequired: true,
+    isGyanAdmin: true,
+    brokenAdminReads: ['admin_list_locked'],
+  });
+  await signIn(page);
+  await gotoApp(page, '/settings/admin');
+
+  await expect(
+    page.getByTestId('admin-locked').getByText('Gyan could not read this just now'),
+  ).toBeVisible();
+  // The rest of the screen still works. This is the whole lesson of 1 January.
+  await expect(page.getByTestId('admin-make-codes')).toBeVisible();
+  await expect(page.getByTestId('admin-code-list').getByText('GYAN-', { exact: false }).first()).toBeVisible();
+});
+
+test('the gate screen works at phone width', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installFakes(page, { inviteRequired: true, amAdmitted: false });
+  await signInLocked(page);
+
+  await expect(page.getByTestId('admission-gate')).toBeVisible();
   await expectNoSideScroll(page);
 });

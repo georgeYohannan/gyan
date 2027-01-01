@@ -22,6 +22,7 @@ import {
   inviteFromWaitlist,
   listCodes,
   listGrants,
+  listLocked,
   listWaitlist,
   revokeCode,
   signupGateOn,
@@ -29,6 +30,7 @@ import {
   type AccessCode,
   type CodeKind,
   type LiveGrant,
+  type LockedAccount,
   type WaitlistEntry,
 } from '@/lib/admin';
 import { formatNoteDate } from '@/lib/dates';
@@ -40,14 +42,15 @@ const KINDS: { value: CodeKind; label: string }[] = [
   { value: 'grant', label: 'An existing account gets a plan free for some months' },
 ];
 
-/** The four reads that can fail on their own, in the founder's words rather than the database's. */
-type Part = 'codes' | 'waitlist' | 'grants' | 'plans';
+/** The five reads that can fail on their own, in the founder's words rather than the database's. */
+type Part = 'codes' | 'waitlist' | 'grants' | 'plans' | 'locked';
 
 const PART_WORDS: Record<Part, string> = {
   codes: 'the codes',
   waitlist: 'the waitlist',
   grants: 'the live grants',
   plans: 'the plans',
+  locked: 'the accounts waiting for a code',
 };
 
 /** "the codes and the plans", never "codes,plans". */
@@ -106,6 +109,7 @@ export default function AdminScreen() {
   const [codes, setCodes] = useState<AccessCode[]>([]);
   const [waiting, setWaiting] = useState<WaitlistEntry[]>([]);
   const [grants, setGrants] = useState<LiveGrant[]>([]);
+  const [locked, setLocked] = useState<LockedAccount[]>([]);
   const [plans, setPlans] = useState<{ id: string; name: string }[]>([]);
   const [loadError, setLoadError] = useState<string>();
   /** Which of the five reads did not come back, so each panel can say so where it stands. */
@@ -141,12 +145,13 @@ export default function AdminScreen() {
    * own place rather than quietly reading as empty.
    */
   const refresh = useCallback(async () => {
-    const [c, w, g, p, gate] = await Promise.allSettled([
+    const [c, w, g, p, gate, l] = await Promise.allSettled([
       listCodes(),
       listWaitlist(),
       listGrants(),
       grantablePlans(),
       signupGateOn(),
+      listLocked(),
     ]);
 
     const missed: Part[] = [];
@@ -168,6 +173,8 @@ export default function AdminScreen() {
     } else note(p, 'plans');
     // signupGateOn answers false rather than raising, so there is nothing to catch.
     if (gate.status === 'fulfilled') setGateOn(gate.value);
+    if (l.status === 'fulfilled') setLocked(l.value);
+    else note(l, 'locked');
 
     setBroken(missed);
     if (missed.length === 0) setLoadError(undefined);
@@ -575,6 +582,50 @@ export default function AdminScreen() {
                 <Body small color={g.daysLeft <= 7 ? 'danger' : 'textSecondary'}>
                   {g.planName} · ends {formatNoteDate(g.endsAt)} ·{' '}
                   {g.daysLeft <= 0 ? 'ends today' : `${g.daysLeft} days left`}
+                </Body>
+              </View>
+            ))}
+          </View>
+        )}
+      </GlassPanel>
+
+      {/* ------------------------------------------------- Waiting for a code */}
+      {/* LAST ON THE SCREEN, because it is the panel the founder will look at least often, and
+          because the codes panel above it is the one they come here to use. It exists at all
+          because since 20270102100000 these accounts CAN exist: signing up with Google while
+          the gate is on always works now, and an account with no code is simply born locked.
+          Without this panel nothing in Gyan would ever mention them. */}
+      <GlassPanel testID="admin-locked">
+        <Heading level={3}>Waiting for a code</Heading>
+        <Body small color="textSecondary">
+          Signed in with Google but no code yet. They see nothing until they enter one. Accounts
+          are removed in the Supabase dashboard.
+        </Body>
+        {broken.includes('locked') ? (
+          <Body color="danger" accessibilityRole="alert">
+            {COULD_NOT_READ}
+          </Body>
+        ) : locked.length === 0 ? (
+          <Body color="textSecondary">Nobody is waiting. Everybody who signed in had a code.</Body>
+        ) : (
+          <View style={{ gap: Spacing.three }}>
+            {locked.map((a, i) => (
+              <View key={a.accountId} style={{ gap: Spacing.half }}>
+                {i > 0 ? <Divider /> : null}
+                {/* The address on its own line. At 390 points an email address is the longest
+                    thing on the row, and sharing a line with anything else cuts it in half. */}
+                <Body selectable>{a.ownerEmail}</Body>
+                {a.displayName ? (
+                  <Body small color="textSecondary">
+                    {a.displayName}
+                  </Body>
+                ) : null}
+                {/* How long, not a date. Sleek drew it that way and it is right: a date tells
+                    the founder nothing without arithmetic, and "Waiting 6 hours" next to
+                    "Waiting 11 days" says which one is worth chasing. The same `waitedFor` the
+                    waitlist panel above uses, so the two lists read as one thing. */}
+                <Body small color="textSecondary">
+                  {waitedFor(a.createdAt)}
                 </Body>
               </View>
             ))}
