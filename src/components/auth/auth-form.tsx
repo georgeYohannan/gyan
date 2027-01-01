@@ -1,5 +1,5 @@
 import { Link } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { View, type TextInput } from 'react-native';
 
 import { Body } from '@/components/ui/body';
@@ -10,6 +10,11 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { Colors, MinTouchTarget, Spacing } from '@/constants/theme';
+import {
+  checkAccessCode,
+  inviteRequired,
+  MESSAGES as CODE_MESSAGES,
+} from '@/lib/access-codes';
 import { useAuth } from '@/lib/auth';
 import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
 
@@ -114,10 +119,64 @@ export function AuthForm({
   const [googleError, setGoogleError] = useState<string>();
   const passwordBox = useRef<ComponentRef<typeof TextInput>>(null);
 
+  // THE CODE BOX, and only on Sign up. Somebody logging in already has an account, so a gate on
+  // the way in would lock out the very people a closed door is not aimed at.
+  //
+  // `gateOn` starts as undefined on Sign up and not as false: "we have not asked yet" and
+  // "sign up is open" are different, and drawing the form as open and then adding a field under
+  // the person's cursor is worse than waiting a moment.
+  //
+  // On Log in it starts as FALSE rather than being set to false by the effect below. Somebody
+  // logging in already has an account, so there is nothing to ask and no state to settle -- and
+  // writing it in the initial value rather than in an effect is also what keeps
+  // react-hooks/set-state-in-effect quiet, which this round did not want to add to.
+  const [gateOn, setGateOn] = useState<boolean | undefined>(
+    mode === 'sign-up' ? undefined : false,
+  );
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string>();
+
+  useEffect(() => {
+    if (mode !== 'sign-up') return;
+    let stillHere = true;
+    // Fails open inside `inviteRequired`. The gate itself is a trigger in the database, so a
+    // screen that guesses wrong cannot let anybody in -- it can only fail to show them the box.
+    void inviteRequired().then((on) => {
+      if (stillHere) setGateOn(on);
+    });
+    return () => {
+      stillHere = false;
+    };
+  }, [mode]);
+
+  /**
+   * Checks the code and holds it for this address.
+   *
+   * Called before sign up rather than after, so a bad code is answered at the box rather than
+   * after a password has been typed. The hold it leaves behind is what the database trigger
+   * looks for when the account is really made -- including through Google, which never comes
+   * back through this form.
+   */
+  async function codeAccepted(): Promise<boolean> {
+    if (gateOn !== true) return true;
+    if (code.trim() === '') {
+      setCodeError(CODE_MESSAGES.wrongCode);
+      return false;
+    }
+    const result = await checkAccessCode(code, email);
+    if (result.ok) {
+      setCodeError(undefined);
+      return true;
+    }
+    setCodeError(result.message);
+    return false;
+  }
+
   async function submit() {
     setFormError(undefined);
     setNotice(undefined);
     setGoogleError(undefined);
+    setCodeError(undefined);
     const emailProblem = emailFault(email);
     const passwordProblem = passwordFault(password, mode);
     setEmailError(emailProblem);
@@ -125,6 +184,10 @@ export function AuthForm({
     if (emailProblem || passwordProblem) return;
 
     setBusy(true);
+    if (!(await codeAccepted())) {
+      setBusy(false);
+      return;
+    }
     const result = mode === 'sign-up' ? await signUp(email, password) : await signIn(email, password);
     setBusy(false);
 
@@ -139,7 +202,26 @@ export function AuthForm({
     setFormError(undefined);
     setNotice(undefined);
     setGoogleError(undefined);
+    setCodeError(undefined);
     setGoogleBusy(true);
+
+    // THE CODE IS CHECKED BEFORE GOOGLE IS OPENED, which is the whole reason the email box
+    // matters on this path. Google hands back whichever address the person picks, and the hold
+    // was left against the address typed here -- so if those differ the database refuses, and
+    // the only place that can be explained is before they leave.
+    if (gateOn === true) {
+      const emailProblem = emailFault(email);
+      setEmailError(emailProblem);
+      if (emailProblem) {
+        setGoogleBusy(false);
+        return;
+      }
+      if (!(await codeAccepted())) {
+        setGoogleBusy(false);
+        return;
+      }
+    }
+
     const result = await signInWithGoogle();
     // On the web the page is already on its way to Google, so the button stays busy. Letting
     // it go back to normal would show somebody a ready button for the half second before
@@ -182,12 +264,64 @@ export function AuthForm({
         <Body color="textSecondary">Records your conversations and writes them up.</Body>
       </View>
 
-      <PageHeader title={w.title} lead={w.lead} helpId={w.helpId} />
+      {/* ONE help button, and which entry it opens depends on what the screen is showing.
+          Adding a second button for the code box was the obvious move and is the wrong one:
+          help-button.tsx derives its testID and its label from the entry, and two buttons both
+          answering to "Help" is the exact trap that broke tests/09-settings.spec.ts. So the
+          button stays where it is and its contents follow the screen. */}
+      <PageHeader
+        title={w.title}
+        lead={w.lead}
+        helpId={gateOn === true && mode === 'sign-up' ? 'accessCode' : w.helpId}
+      />
 
       {/* Roomier than a default panel: this one holds the whole job of the screen. The blue
           glow stays on the Log in button and is deliberately NOT repeated here -- one glowing
           focal point per screen, which is the rule the Button component already states. */}
       <GlassPanel style={{ gap: Spacing.three, padding: Spacing.four }}>
+        {/* THE ACCESS CODE, in its own block above the email box, which is where Sleek put it
+            and the reason is sound: it is the field that decides whether the rest of the form
+            is any use. It is drawn only while sign up is closed, and because it is a block of
+            its own rather than woven between the other fields, taking it away leaves the form
+            correctly spaced with no gap where it was.
+
+            `gateOn === true` and not a truthiness check: undefined means "not asked yet", and
+            adding a field under somebody's cursor a moment after the form appeared is worse
+            than the short wait. */}
+        {gateOn === true ? (
+          <View style={{ gap: Spacing.one }}>
+            <TextField
+              testID="auth-access-code"
+              label="Access code"
+              value={code}
+              onChangeText={(value) => {
+                setCode(value);
+                if (codeError) setCodeError(undefined);
+              }}
+              error={codeError}
+              // The hint is replaced by the error rather than sitting under it, so the panel
+              // never grows by a line at the moment somebody is told they got it wrong.
+              hint={codeError ? undefined : 'Gyan is invite-only while we are testing.'}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoComplete="off"
+              placeholder="GYAN-XXXXXXXXXX"
+              // Monospaced, because a code is read off a screen or a card and typed by hand,
+              // and the letters that get confused are the ones a proportional face hides.
+              // The alphabet has no O, I, L, 0 or 1 in it for the same reason.
+              mono
+            />
+            <Link
+              testID="auth-waitlist-link"
+              href="/waitlist"
+              accessibilityRole="link"
+              style={{ minHeight: MinTouchTarget, justifyContent: 'center' }}>
+              <Body small color="link">
+                No code? Join the waitlist
+              </Body>
+            </Link>
+          </View>
+        ) : null}
         <TextField
           testID="auth-email"
           label="Email"

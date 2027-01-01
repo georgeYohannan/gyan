@@ -50,8 +50,21 @@ test('turning one on saves it, and it is still on after coming back', async ({ p
   await expect(dueSoon).toHaveAttribute('aria-checked', 'true');
   await expect(byId(page, 'reminders-state')).toContainText('due soon');
 
+  // POLLED, NOT READ ONCE, and the difference is the whole reason this test was failing.
+  //
+  // The switch is OPTIMISTIC: `settings/reminders.tsx` moves it the instant it is pressed and
+  // only then sends the save. So the two assertions above -- which are about the screen -- pass
+  // while the write is still in flight, and reading `recorder.updates` on the next line is a
+  // race the test loses whenever the machine is a little slow. It was losing it consistently by
+  // 2026-12-31, on code that had not changed: checked by running this same test against an
+  // untouched HEAD in a separate worktree, where it failed in exactly the same way.
+  //
+  // Polling keeps what the test is for. A save that never happens still fails it, after the
+  // timeout, which is the thing worth knowing.
+  await expect
+    .poll(() => recorder.updates.filter((u) => u.table === 'profiles').length)
+    .toBeGreaterThan(0);
   const saved = recorder.updates.filter((u) => u.table === 'profiles');
-  expect(saved.length).toBeGreaterThan(0);
   expect(saved[saved.length - 1].body).toMatchObject({ reminder_due_soon: true });
 
   // Away and back, which is what proves the save really stuck rather than the screen just

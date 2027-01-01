@@ -511,3 +511,116 @@ A runbook that only listed solved problems would be the whole problem with runbo
    data, which is what makes them free and repeatable. Making them run live would mean rewriting
    all of them, paying for AI on every run, and writing test rows into the live database. If that
    is ever wanted, it is its own round.
+
+---
+
+## Warning people before a free plan ends
+
+**READ THIS FIRST, because it is the opposite of every other sweep in this runbook: nothing here
+is load-bearing.** A free plan grant ends because its end date passed, and
+`private.entitlement` reads that date every single time it is asked. So the limits go back to
+Free at the right moment whether or not anything below exists.
+
+**If you never create this cron job, nobody loses anything and every limit is still exactly
+right.** The only thing that does not happen is the warning email. That is deliberate: the
+recordings backup above spent over a week copying nothing because its job was never created, and
+nothing that matters is built on top of a hand-made job again.
+
+### What it does
+
+Two emails per grant, and no more: one **7 days before** it ends, and one **on the morning it
+ends**. Which warnings have gone out is kept on the grant itself (`plan_grants.warned_days`) and
+written only **after** a send succeeds — so a send that fails is tried again tomorrow rather than
+counted as done.
+
+The email says the two things somebody reading "your plan is ending" actually needs: **nothing is
+deleted**, and **nobody is removed**. Every note stays readable, searchable, exportable and
+shareable, and everybody on the account keeps their login.
+
+### See what it would do, without sending anything
+
+It is a **dry run unless you confirm**, like the retention sweep and the recordings backup.
+
+```sh
+curl -s -X POST \
+  "https://<project-ref>.supabase.co/functions/v1/grants" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+It answers `{"ok":true,"dryRun":true,"wouldWarn":0}`. Nothing was sent.
+
+### Make it run
+
+```sql
+select jobname, schedule, active from cron.job;
+```
+
+There should be a row called `gyan-grant-warnings-daily`. If it is missing, make it — the key is
+read from the Vault rather than written into the job, for the same reason as the backup above: a
+cron job's command is plain text anybody with dashboard access can read.
+
+```sql
+select cron.schedule(
+  'gyan-grant-warnings-daily',
+  '0 9 * * *',
+  $$
+  select net.http_post(
+    url := 'https://adotbrpocokagswkekur.supabase.co/functions/v1/grants',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (
+        select decrypted_secret from vault.decrypted_secrets where name = 'gyan_service_key')),
+    body := '{"confirm": true}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+  $$
+);
+```
+
+**Nine in the morning, not three.** Unlike the backup, this one puts something in somebody's
+inbox, and an email timestamped 3am reads as a machine having a problem.
+
+**Change the project ref** if you are setting this up on the test project.
+
+---
+
+## Opening and closing sign-up
+
+Sign-up is closed by one row, in one table, **per project**. There is no code change and no new
+build, which is the whole point of it living there.
+
+```sql
+-- Who can sign up right now?
+select kind, switched_on, description from public.security_settings
+where kind in ('invite_required', 'grant_box_on_phones');
+
+-- Close the door: from now on, a code is needed to finish signing up.
+update public.security_settings set switched_on = true where kind = 'invite_required';
+
+-- Open it again.
+update public.security_settings set switched_on = false where kind = 'invite_required';
+```
+
+**Closing the door locks nobody out who already has an account.** The gate is a trigger that runs
+when an account is created, and it never runs again for somebody who already has one.
+
+**Before you close it, make a reviewer code and put it in the review notes.** See
+`docs/store/submission-notes.md`. The admin screen shows a standing warning about this whenever
+the switch is on, because an App Store or Play reviewer who cannot sign up rejects the app and
+the rejection arrives days later saying something vague about the login.
+
+**For the Android closed test track, leave it off.** Google already decides who can install from a
+closed track, so a code adds nothing except one more reason a tester gives up — and testers
+giving up is what resets the 14 days.
+
+### Taking the code box off the phones
+
+If an App Store reviewer ever objects to the "Have a code?" box on Plan and billing — Apple's
+guideline 3.1.1 is about unlocking features with your own mechanism — it comes off the phones
+with one row and **no new build**. The web box keeps working.
+
+```sql
+update public.security_settings set switched_on = false where kind = 'grant_box_on_phones';
+```

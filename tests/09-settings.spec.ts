@@ -171,8 +171,20 @@ test('Plan and usage: at the limit it says so, and says pasted text still works'
   await openSettings(page);
   await page.getByTestId('settings-row-plan').click();
 
-  await expect(page.getByText(/used all your meetings for this month/)).toBeVisible();
-  await expect(page.getByText(/Pasted text still works/)).toBeVisible();
+  // SCOPED TO THE METER, because the same sentence is now on two screens at once, and that is
+  // a fix rather than a fault.
+  //
+  // Until prompt 22.5 this test passed on an unscoped look because Home and Plan and usage
+  // disagreed: Home worked the limit out in the browser from `usage`, which this test does not
+  // set, while Plan read `get_plan_and_usage`, which it does. So Home sat there saying 2 of 5
+  // while Plan said 5 of 5, and only one of the two printed this line.
+  //
+  // Both now ask the server, because a free plan grant is a separate row with dates on it and a
+  // browser-side join could not see one. They agree, Home is still mounted behind Plan, and the
+  // sentence is found twice. The right answer is to say which screen is being checked.
+  const meter = page.getByLabel('Meetings used this month', { exact: true });
+  await expect(meter.getByText(/used all your meetings for this month/)).toBeVisible();
+  await expect(meter.getByText(/Pasted text still works/)).toBeVisible();
 });
 
 test('THE TEST-ONLY PLAN SWITCH IS NEVER MISTAKEN FOR PART OF THE APP', async ({ page }) => {

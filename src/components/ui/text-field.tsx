@@ -2,7 +2,7 @@ import { useState, type ComponentRef, type Ref } from 'react';
 import { TextInput, View, type TextInputProps } from 'react-native';
 
 import { Pressable } from '@/components/ui/pressable';
-import { Colors, FontFamily, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import { Colors, FontFamily, Fonts, MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 
 import { Body } from './body';
 
@@ -46,6 +46,18 @@ type TextFieldProps = Omit<TextInputProps, 'style'> & {
   /** A quiet line under the field: a hint, a count, a rule. Hidden while an error is showing. */
   hint?: string;
   /**
+   * Draws what is typed in a monospaced face, with the letters spaced out.
+   *
+   * For a value that is READ OFF SOMETHING AND TYPED BY HAND rather than remembered -- an access
+   * code today. A proportional face is the one that hides the characters people confuse, and
+   * even spacing is what lets somebody check a code against a card a character at a time.
+   *
+   * It is a prop rather than a style passed in because `style` is deliberately not accepted
+   * here: one component decides what every box in Gyan looks like, and an escape hatch is how
+   * that stops being true.
+   */
+  mono?: boolean;
+  /**
    * The box itself, so one field can send the keyboard on to the next.
    *
    * React 19 hands a function component `ref` as an ordinary prop, so there is no
@@ -66,6 +78,7 @@ export function TextField({
   grow,
   revealable,
   hint,
+  mono,
   ref,
   onFocus,
   onBlur,
@@ -110,6 +123,7 @@ export function TextField({
               fontSize: 16,
               opacity: disabled ? 0.5 : 1,
             },
+            mono ? { fontFamily: Fonts.mono, letterSpacing: 1 } : null,
             // The dots must stop before the word, not run under it.
             revealable ? { paddingRight: REVEAL_WIDTH + Spacing.two } : null,
             // Web draws its own outline; our border already shows focus.

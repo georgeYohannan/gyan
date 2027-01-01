@@ -1,6 +1,6 @@
 import { Text, type TextProps } from 'react-native';
 
-import { Colors, FontFamily, Type, type ThemeColor } from '@/constants/theme';
+import { Colors, FontFamily, Fonts, Type, type ThemeColor } from '@/constants/theme';
 
 export type BodyWeight = 'regular' | 'medium' | 'semibold';
 
@@ -19,6 +19,18 @@ type BodyProps = TextProps & {
    * bold by smearing the Regular, which is why no screenshot ever showed the problem.
    */
   weight?: BodyWeight;
+  /**
+   * Draws the words in a monospaced face, with the letters spaced out.
+   *
+   * For a value that is READ OFF THE SCREEN AND TYPED SOMEWHERE ELSE -- an access code today.
+   * A proportional face is the one that hides the characters people confuse, and even spacing
+   * is what lets somebody check a code against a card a character at a time. It pairs with the
+   * same prop on `TextField`, so a code looks the same where it is shown and where it is typed.
+   *
+   * It is a prop rather than a style passed in so that "this is a code" is said once, in one
+   * place, rather than as a font name copied into every screen that shows one.
+   */
+  mono?: boolean;
 };
 
 const FAMILY: Record<BodyWeight, string> = {
@@ -28,7 +40,7 @@ const FAMILY: Record<BodyWeight, string> = {
 };
 
 /** Body text in IBM Plex Sans. Never uses brand blue; links use light blue. */
-export function Body({ color = 'text', small, weight = 'regular', style, ...rest }: BodyProps) {
+export function Body({ color = 'text', small, weight = 'regular', mono, style, ...rest }: BodyProps) {
   const size = small ? Type.small : Type.body;
   return (
     <Text
@@ -39,6 +51,7 @@ export function Body({ color = 'text', small, weight = 'regular', style, ...rest
           fontSize: size,
           lineHeight: size * Type.bodyLineHeight,
         },
+        mono ? { fontFamily: Fonts.mono, letterSpacing: 1 } : null,
         style,
       ]}
       {...rest}

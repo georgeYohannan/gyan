@@ -13,6 +13,7 @@ import {
   FAKE_CALENDAR,
   FAKE_RESET_CODE,
   gotoApp,
+  PLAN_GRANT_ENDING,
   installFakes,
   MIND_MAP_TREE,
   noteRow,
@@ -406,6 +407,32 @@ for (const w of WIDTHS) {
       await gotoApp(p, '/sign-up');
       await expect(p.getByTestId('auth-screen-sign-up')).toBeVisible();
     }, { signedIn: false });
+  });
+
+  // --- access codes, grants and the waitlist (prompt 22.5) ---
+
+  test(`the Sign up screen with a code box at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen({ page, context }, `signup-code-${w.name}.png`, size, async (p) => {
+      await gotoApp(p, '/sign-up');
+      await expect(p.getByTestId('auth-access-code')).toBeVisible();
+    }, { signedIn: false, data: { inviteRequired: true } });
+  });
+
+  test(`the Waitlist screen at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen({ page, context }, `waitlist-${w.name}.png`, size, async (p) => {
+      await gotoApp(p, '/waitlist');
+      await expect(p.getByTestId('waitlist-screen')).toBeVisible();
+    }, { signedIn: false, data: { inviteRequired: true } });
+  });
+
+  // The grant panel, which is the picture the help entry about a grant ending needs. Taken on
+  // the plan whose grant is inside its last week, because "3 days left" in the attention colour
+  // is the state somebody comes looking for help about.
+  test(`Plan and billing with a grant ending at ${w.name} pixels`, async ({ page, context }) => {
+    await shootScreen({ page, context }, `settings-plan-grant-${w.name}.png`, { width: w.width, height: w.full }, async (p) => {
+      await gotoApp(p, '/settings/plan');
+      await expect(p.getByTestId('settings-plan-grant')).toBeVisible();
+    }, { data: { planAndUsage: PLAN_GRANT_ENDING } });
   });
 
   test(`the Forgot your password screen at ${w.name} pixels`, async ({ page, context }) => {

@@ -11,6 +11,7 @@ import { Section } from '@/components/ui/section';
 import { Skeleton } from '@/components/ui/skeleton';
 import { languageName } from '@/constants/languages';
 import { Spacing } from '@/constants/theme';
+import { amIAdmin } from '@/lib/admin';
 import { useAuth } from '@/lib/auth';
 import { calendarSummary, getCalendar, type CalendarConnection } from '@/lib/calendar';
 import { getPlanAndUsage, type PlanAndUsage } from '@/lib/plans';
@@ -83,6 +84,9 @@ export default function SettingsScreen() {
   const [summaries, setSummaries] = useState<Summaries>({ recap: DEFAULT_SETTINGS });
   const [busy, setBusy] = useState(false);
   const [logOutError, setLogOutError] = useState<string>();
+  // Whether the Admin row is drawn at all. It starts false, so the row never flickers into
+  // existence for somebody who is not an admin.
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const refresh = useCallback(() => {
     setLoading(true);
@@ -94,7 +98,9 @@ export default function SettingsScreen() {
       getTwoFactor().catch(() => undefined),
       getCalendar().catch(() => undefined),
       getReminders().catch(() => undefined),
-    ]).then(([plan, team, recap, security, twoFactor, calendar, reminders]) => {
+      amIAdmin().catch(() => false),
+    ]).then(([plan, team, recap, security, twoFactor, calendar, reminders, admin]) => {
+      setIsAdmin(admin === true);
       setSummaries({
         plan,
         team,
@@ -218,8 +224,21 @@ export default function SettingsScreen() {
                 title="Data and privacy"
                 summary="Delete a note, or delete your account."
                 href="/settings/data"
-                divider={false}
+                divider={isAdmin}
               />
+              {/* ONLY FOR THE GYAN TEAM, and hiding it is a courtesy rather than the lock: every
+                  door the admin screen knocks on checks profiles.is_admin in the database and
+                  refuses. Somebody who types the address gets a screen that loads nothing, which
+                  tests/33-access-codes.spec.ts proves by doing exactly that. */}
+              {isAdmin ? (
+                <NavRow
+                  testID="settings-row-admin"
+                  title="Admin"
+                  summary="Access codes, the waitlist, and who is on a free plan."
+                  href="/settings/admin"
+                  divider={false}
+                />
+              ) : null}
             </View>
           </Section>
         </>

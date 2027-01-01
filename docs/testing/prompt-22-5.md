@@ -1,0 +1,269 @@
+# Prompt 22.5 — letting people in, and giving away paid plans
+
+> **Your brief asked for this to be `prompt-22-5.md`, and that is what it is.** Worth knowing
+> though: `prompt-22.md` is Slack, Teams and reminders, and the test-and-live environments you
+> mentioned were **prompt 24**, not 22. Nothing was overwritten. Also, `prompt-23.md` already
+> exists and is the whole-app review — so where your brief says "billing is prompt 23", billing
+> actually has no number yet. The work is the same either way.
+
+This checklist takes about **fifty minutes**. Part A is setup and only you can do it. Parts B to
+G need nobody but you, and none of them costs anything or sends a real email unless it says so.
+
+---
+
+## Part A — what you have to do before you can test (6 things, steps 1 to 6)
+
+### 1. Make yourself an admin (two minutes, free, and do it in BOTH projects)
+
+Nothing in Gyan can do this for you, on purpose: no migration ever sets `is_admin` and the app
+cannot write it, so in a brand new project nobody is an admin at all.
+
+Open the Supabase dashboard → SQL editor, **on the test project first**, and run:
+
+```sql
+update public.profiles set is_admin = true
+where id = (select id from auth.users where email = 'your@email.com');
+```
+
+Put your own address in. Then run the same thing on the live project later, when you are ready.
+
+**Check it worked:** the query should say `UPDATE 1`. If it says `UPDATE 0`, the address does not
+match an account in that project — they are separate databases.
+
+### 2. Push the database changes to the test project (one minute, free)
+
+```sh
+npm run db:push:test:check    # shows what would happen, changes nothing
+npm run db:push:test          # actually applies it
+```
+
+**I could not run this for you.** The tool asks for a confirmation it will not take from an agent,
+so it stopped and changed nothing. Everything else in this round is already done and checked.
+
+**What you should see:** one migration applied, `20261231220000_access_codes_and_grants.sql`.
+
+### 3. Deploy the two new server functions (two minutes, free)
+
+```sh
+npx supabase functions deploy access-code --no-verify-jwt
+npx supabase functions deploy grants
+```
+
+**The `--no-verify-jwt` on the first one is not optional and not a shortcut.** Everybody that
+function serves is signed out — somebody on the sign-up screen has no account yet. It is the
+seventh function in Gyan that opens without a login, and the argument for it is written out in
+`__tests__/env-safety-test.ts` beside the other six.
+
+### 4. Make a reviewer code (three minutes, free)
+
+Open the app, go to Settings, and open `/admin` in the address bar. Fill the form in exactly like
+this:
+
+| Field | Value |
+|---|---|
+| How many | 1 |
+| What the code does | Sign up, and a plan free for some months |
+| Plan | Pro |
+| Free months | 24 |
+| Uses per code | 50 |
+| Expires | **leave empty** |
+| What is this batch for | App Store and Play review |
+
+Press **Make codes**, and **copy the code straight away** — it is shown as a block to copy once.
+
+Put it in `.env.local` as `GYAN_REVIEWER_CODE_TEST`. **Do not put it in
+`docs/store/submission-notes.md`**, which is committed to GitHub; that file carries a placeholder
+and you paste the real one in at the moment you submit.
+
+### 5. Add the cron job for the warning emails (two minutes, free — and it is optional)
+
+`docs/runbook.md`, under "Warning people before a free plan ends", has the exact SQL.
+
+**This one genuinely does not matter for correctness and I want to be clear about that.** A grant
+ends because its end date passed, and the limits are worked out from that date every single time
+they are read. If you never create this job, every limit is still exactly right and nobody loses
+anything — you just do not get the warning email. It is built that way on purpose, because the
+recordings backup spent over a week copying nothing after its job was never created.
+
+### 6. Set the SMTP password on the test project, if it is not already (one minute)
+
+Only needed if you want to see the waitlist confirmation email really arrive. Everything else
+works without it.
+
+---
+
+## Part B — the one test that matters (5 minutes, steps 7 to 11)
+
+**The claim: with the switch on you cannot sign up without a code, and with one you can.**
+
+7. In the Supabase SQL editor on the **test** project, close the door:
+
+   ```sql
+   update public.security_settings set switched_on = true where kind = 'invite_required';
+   ```
+
+8. Open the web app in a **private browsing window** (so you are signed out) and go to Sign up.
+9. **There is now a box at the top called "Access code"**, with the line *"Gyan is invite-only
+   while we are testing."* under it and a link reading *"No code? Join the waitlist"*.
+10. Type any nonsense into it — `GYAN-NOTAREALCODE` — fill in an email and a password, and press
+    Sign up.
+11. Now put your reviewer code in instead, and press Sign up again.
+
+**What you should see:** at step 10, *"That code did not work. Check it and try again."* and no
+account made. At step 11, the account is created and you land on Home.
+
+**What to check beyond that:**
+- The message at step 10 **never says why**. Not "no such code", not "expired", not "used up". All
+  four cases say the same sentence, on purpose — the difference between those sentences is a map
+  of which codes exist.
+- **You are still logged in on your ordinary account in your normal browser window.** Closing the
+  door locks nobody out who already has an account.
+- After step 11, open Settings → Plan and billing. **It says Pro, free until a date two years
+  out**, because the reviewer code grants as well as admits.
+
+---
+
+## Part C — the Google hole (3 minutes, steps 12 to 14)
+
+**This is the part most worth your time, because it is the one an obvious design gets wrong.**
+
+12. Still in a private window with the switch on, go to Sign up.
+13. Put a **good, unused code** in the box and an email address in the Email box, then press
+    **Continue with Google** and pick a Google account **with a different address**.
+14. Try again, this time signing in with Google using **the same address you typed**.
+
+**What you should see:** step 13 is refused. Step 14 works.
+
+**Why this matters:** Google never touches Gyan's sign-up form. If the code were only checked by
+that form, pressing Continue with Google would walk straight round it — the form was never
+submitted, so nothing checked anything. The real gate is in the database, on the moment an
+account is created, so both ways in go through it.
+
+---
+
+## Part D — a grant changes the limits, and ending one keeps everything (10 minutes, steps 15 to 21)
+
+15. On your ordinary account, open Settings → Plan and billing. **Note the number in the meter** —
+    it will say something like "2 of 5".
+16. On the admin screen, make a code with **What the code does** set to *"An existing account gets
+    a plan free for some months"*, Plan **Pro**, Free months **3**, Uses per code **1**. Copy it.
+17. Back on Plan and billing, scroll to the bottom to **"Have a code?"**, paste it, press **Apply
+    code**.
+
+**What you should see:** *"Done. This account is on Pro."* and **the meter changes on the same
+screen, immediately** — "2 of 50" rather than "2 of 5". A panel appears near the top saying **Pro
+/ Free until (a date three months out) / Given by Gyan, not paid for**.
+
+18. Count your notes. Write the number down.
+19. In the SQL editor, make the grant end a minute ago:
+
+    ```sql
+    update public.plan_grants
+    set starts_at = now() - interval '4 months', ends_at = now() - interval '1 minute'
+    where account_id = (select account_id from public.account_members
+                        where user_id = (select id from auth.users where email = 'your@email.com'));
+    ```
+
+20. Reload Plan and billing.
+21. Open Home and count your notes again.
+
+**What you should see:** the plan is back to Free, the meter says "of 5" again, and the grant
+panel is gone. **Every note is still there** and the number matches step 18.
+
+**What to expect and not worry about:** nothing ran to make that happen. There is no job that ends
+grants and there never will be — the date is read every time the plan is asked for, which is why
+this works instantly and works even if you never set the cron job up.
+
+**If you have somebody else on your account:** they are still on it, and can still see every note.
+A smaller plan means you cannot add **another** person, not that the ones you have are removed.
+
+---
+
+## Part E — the waitlist (5 minutes, steps 22 to 25)
+
+22. In a private window with the switch on, go to Sign up and tap **"No code? Join the waitlist"**.
+23. Put in an address you can read, write a sentence in the "Why would you like Gyan?" box, and
+    press **Join the waitlist**.
+24. On the admin screen, scroll to **Waitlist**.
+25. Press **Invite** on that row.
+
+**What you should see:** at step 23 the form is **replaced** by "You are on the list" naming the
+address. At step 24 the person is listed with their reason and how long they have waited. At step
+25, *"A code is on its way to …"*, and the row moves to the bottom marked as invited.
+
+**What to check beyond that:** the email that arrives carries a code in a big monospaced block.
+Use it in a private window — it should let you sign up, once.
+
+**If the email does not arrive** but the screen said the code was made: that is the message doing
+its job. It tells you the code was made anyway and shows it to you, so you can send it by hand —
+better than a second code being made on the next press.
+
+---
+
+## Part F — the locks (5 minutes, steps 26 to 28)
+
+26. Sign in as a **different** account that is not an admin (or set `is_admin = false` on yourself
+    for a moment) and go to `/admin`.
+27. Look at the admin screen while the switch is **on**.
+28. Turn the switch off and reload the admin screen.
+
+**What you should see:** at step 26, a screen that says this account cannot open it, and **no
+codes, no waitlist and no grants anywhere on it**. At step 27, a warning panel saying Apple and
+Google reviewers need a working code. At step 28, that warning is replaced by a plain line saying
+sign-up is open.
+
+**Why the screen being hidden is not the protection:** every door it knocks on checks
+`profiles.is_admin` in the database and refuses. Somebody who types the address gets a screen that
+cannot load anything.
+
+---
+
+## Part G — the things only you can answer
+
+- **Is "invite-only while it is being tested" the message you want on the waitlist screen?** It
+  promises no date anywhere, because there is no date — you invite people when you are ready. If
+  you would rather promise something, tell me and I will put it in, but it then has to be true.
+- **Should the reviewer code grant Pro for 24 months, or longer?** It never expires on its own, so
+  the months only decide how long a reviewer's account stays on Pro.
+- **Do you want the code box on the phones?** You chose yes, and it is built. If an App Store
+  reviewer ever objects, one row in the dashboard takes it off the phones with no new build — the
+  SQL is in `docs/runbook.md`.
+- **21 help pictures are still generated and shown in no help entry** (from prompt 23). Still
+  waiting on you.
+
+---
+
+## If something goes wrong
+
+**"That code did not work" on a code you just made.** Check which project you made it in. The test
+and live databases are separate and a code made in one does not exist in the other — this is the
+single most likely way to hand a reviewer a code that does not work.
+
+**The code box does not appear at all.** The switch is off in that project, or the `access-code`
+function is not deployed. If the function cannot be reached the screen deliberately shows no box
+— it fails **open**, because hiding the box from somebody who has a code is the worse mistake, and
+the gate still holds either way.
+
+**Sign up fails with something vague after a good code.** You have half an hour from putting the
+code in to finishing. After that the hold expires and you start again.
+
+**You locked yourself out.** You cannot. The gate only runs when an account is created, so your
+own account is untouched. If you have no account in that project at all, turn the switch off in
+the SQL editor.
+
+---
+
+## How to check these claims yourself, without me
+
+```sh
+npm run check        # 3,729 unit tests and the typecheck
+npm run check:db     # 435 checks on a throwaway database, including 22 for this round
+npm run e2e          # every browser script, including tests/33-access-codes.spec.ts
+```
+
+`npm run check:db` is the one that really proves the gate. It creates accounts, is refused without
+a code, gets in with one, watches a grant raise the limit and then end, and counts the notes
+afterwards. It needs Docker running and throws the database away when it finishes.
+
+**What none of them answers:** whether a real email arrives in a real inbox, and whether Apple or
+Google accept the review notes. Those are Parts A and E, and only you can do them.

@@ -1613,3 +1613,158 @@ Four things Sleek asked for were turned down:
 One thing Sleek's Integrations drawing contains that is NOT in the real app: a "Meeting platforms"
 list of five Connect buttons. That is the November mockup's own invention; only the new section
 was taken from it.
+
+---
+
+## 2026-12-31 — access codes, free plan grants and the waitlist (prompt 22.5)
+
+### Entitlement comes from a subscription OR a grant, and the better one wins
+
+**This is the decision the rest of this round exists to serve, and it is the one to read before
+billing is built.**
+
+`private.entitlement(account_id)` is now the single function that answers "what is this account
+allowed to do". It combines two sources:
+
+1. **The plan on the account** (`accounts.plan_id`). Today that is Free for everybody, because
+   nothing can change it. **When billing is built, a paid subscription sets this** — and nothing
+   else about the design has to move.
+2. **A live grant** (`plan_grants`): a row saying "this account is on Pro, free, until this date".
+
+The better of the two wins, decided by a new `plans.rank` column — one integer, because the limits
+cannot decide it between them (a plan with more meetings but fewer seats is not obviously better).
+
+**Billing extends this function rather than replacing it.** Before this round, five separate gate
+functions each did their own `join public.plans`, and the app had a *second*, different answer in
+`src/lib/notes.ts`. All seven now go through `entitlement`. Whoever builds billing changes one
+function, not fourteen call sites, and a person on both a paid plan and a grant gets the better of
+the two instead of whichever one the code happened to look at.
+
+### A grant is a row in our own database, never a subscription anywhere else
+
+No Stripe customer, no Apple transaction, no Play purchase. Nothing is sent to any of them and
+nothing renews. A grant is `account_id`, `plan_id`, `starts_at`, `ends_at` — and that is all.
+
+Faking a subscription at a payment provider to represent a free gift would mean reconciling a
+thing that does not exist against a thing that does, forever, and would put a false record in
+somebody else's system that we could not correct.
+
+### Expiry is COMPUTED, never applied
+
+There is no "expire the grants" job and there must never be one. `entitlement` reads the end date
+every time it is asked, so when the date passes the grant simply stops matching and the account
+falls back to its own plan. Nothing is written, nothing is deleted, nothing has to run.
+
+**This is not a style choice.** Every scheduled job in this project is a pg_cron job somebody
+creates by hand in the dashboard, and `docs/runbook.md` carries the warning in those words —
+after one of them was never created at all and the recordings backup silently copied nothing for
+over a week. A design where the limits are only correct if a nightly job ran would be repeating a
+mistake this project has already paid for.
+
+The nightly job added alongside this (`supabase/functions/grants`) sends two warning emails and
+writes an audit row. **If it is never deployed and the cron job is never created, every limit is
+still exactly right and nobody loses anything.** The only thing missing is the warning.
+
+### When a grant ends, nothing and nobody is removed
+
+- **Every note stays.** Notes have no plan attached and nothing here deletes one. They stay
+  readable, searchable, exportable and shareable, however many there are.
+- **Every person stays** — the founder's decision, taken on 2026-12-31 over the stricter reading.
+  All members keep their logins and see every note; the account simply cannot add another until
+  it is on a paid plan again. The seat number is therefore only ever compared against somebody
+  *new* being added, which is why `private.seats_allowed` is called at the three places that add
+  or list people and nowhere else.
+- What changes is what can be *made* from then on: fewer new notes a month.
+
+A tester who loses access overnight without warning is a tester who does not come back, and
+"nobody ever loses data" reads as an empty promise if the people are removed instead.
+
+### The gate is the sign-up trigger, not the sign-up screen
+
+Signing up happens two ways: email and password, and **Continue with Google**. Google never
+touches Gyan's own sign-up form, so a code box checked by the screen would be walked round by one
+tap — the form was never submitted, so nothing checked anything.
+
+Both ways end at one insert into `auth.users`, so `public.handle_new_user` is the gate. The screen
+checks the code first only so that a bad one is answered at the box rather than after a password
+has been typed; it leaves a **reservation** against the typed email address, and the trigger looks
+for that. A person who codes against one address and then signs in with a different Google account
+is refused, and the screen says so in plain words.
+
+**Turning the switch on never locks out anybody who already has an account.** The trigger fires
+only on insert. This is written down because it is the obvious fear and it is unfounded.
+
+A waiting reservation **holds a use**, exactly as a waiting team invite holds a seat. Without it,
+a code with one use left could be reserved by two people in the same half hour and the second
+would fail at the trigger with a password already typed.
+
+### A code never says why it failed
+
+"No such code", "that one is used up" and "that one expired" are three different facts about which
+codes exist, and somebody working through guesses learns from the difference. There is one
+sentence for all of them: *"That code did not work. Check it and try again."* The database counts
+ten tries an hour per email address and refuses the eleventh.
+
+Codes are `GYAN-` plus ten characters from a 31-letter alphabet with no `0`, `O`, `1`, `I` or `L`
+in it — about forty-nine bits, drawn from `gen_random_uuid`'s cryptographic source with the biased
+bytes thrown away rather than folded in. A code can be read down a telephone and tells you nothing
+about any other code.
+
+### The grant code box IS on the phones, behind a switch that can turn it off
+
+Apple's guideline 3.1.1 says an app "may not use their own mechanisms to unlock content or
+functionality, such as license keys". A box in Settings that turns on a paid plan is that
+mechanism, even though no money changes hands. **This was put to the founder on 2026-12-31 and he
+chose to have it on iPhone and Android as well as the web**, because a tester who has to find a
+browser to redeem a code is a tester who does not.
+
+It does **not** break the rule about discount boxes: a free grant is not a discount, nothing here
+takes money or shows a price, and **no discount code box is built anywhere in Gyan**.
+
+To make the choice cheap to reverse, the box's visibility on phones reads
+`security_settings.grant_box_on_phones`. If a reviewer ever objects it can be switched off from
+the Supabase dashboard **with no new build**, and the web box keeps working. It ships **on**.
+
+### Discounts: web through Stripe, phones through Apple's and Google's own systems
+
+Read from the live rules on 2026-12-31, and the founder's intention turned out to be the safe path:
+
+- **Web:** anything. Stripe coupons, percentages, free months. Neither store has a say over
+  gyantechai.com.
+- **iPhone:** Apple's own **offer codes**, made in App Store Connect, which give "a subscription at
+  a discount or for free for a limited time". An existing subscriber can only redeem one at the
+  same level or an upgrade.
+- **Android:** Google's promo codes give **free trials, not free subscriptions** — the person still
+  needs a payment method and it auto-renews. 10,000 one-time codes per quarter per subscription,
+  500 per quarter for one-time products across the app, one promo code per subscription product.
+- **No discount code box inside the phone apps.** Not built.
+
+**One thing found that would allow more, and deliberately not acted on:** since the 2025 US
+ruling, apps on the US storefront may carry buttons and links out to other ways of paying, which
+would let the iPhone app link to Stripe checkout. The source for that was secondary rather than
+Apple's own text, and 3.1.1 was reworded again on 16 October 2026. Gyan's first market is the US
+so it may be worth real money, but nothing has been designed around it and nothing should be until
+it is checked against Apple's own wording.
+
+### The reviewer code is a placeholder in git
+
+`docs/store/submission-notes.md` carries the exact wording for Apple, Google and the Google OAuth
+reply, with `GYAN-REVIEW-XXXXXX` where the code goes. The real value lives in `.env.local` and in
+the `access_codes` table.
+
+The founder's brief asked for the code itself to be written into that file. It is not, because
+hard rule 1 says a key never goes in a committed file and a code that never expires is a key —
+and because editing the file later does not remove it from the GitHub history. He agreed on
+2026-12-31.
+
+### access-code is the seventh function that opens without a login
+
+The list in `__tests__/env-safety-test.ts` is the most consequential one in the project, so this
+is argued for rather than waved through: everybody it serves is **signed out by definition**.
+Somebody on the sign-up screen has no account, and the only question they are asking is whether
+they may make one.
+
+What makes it safe is how little it can do — three actions, no others. It answers one boolean, says
+yes or no about one code, and adds one row to the waitlist. It can read no note, list nothing and
+name no person. **It cannot create an account**: the most it does is leave a reservation, which is
+worth nothing on its own, because the gate is the database trigger.

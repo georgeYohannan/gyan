@@ -8,17 +8,20 @@ import {
   safeFileName,
 } from '@/lib/notes';
 
-/** A tiny stand-in for Supabase. `mockTables` holds what each table returns. */
-let mockTables: Record<string, unknown>;
+/**
+ * A tiny stand-in for Supabase. `mockPlan` is what `get_plan_and_usage` answers with.
+ *
+ * IT USED TO STAND IN FOR TABLES INSTEAD, and does not any more. Until prompt 22.5 `getUsage`
+ * joined account_members to accounts to plans here in the browser; it now asks the server,
+ * because a grant is a separate row with dates on it rather than something written onto the
+ * account's plan, and a join could not see one. The table stand-in went with the join: leaving
+ * it behind would be scaffolding for a shape nothing in this file reaches for any more.
+ */
+let mockPlan: Record<string, unknown>;
 jest.mock('@/lib/supabase', () => ({
   getSupabase: () => ({
     auth: { getUser: async () => ({ data: { user: { id: 'user-1' } } }) },
-    from: (table: string) => {
-      const chain: Record<string, unknown> = {};
-      for (const m of ['select', 'eq', 'order', 'limit']) chain[m] = () => chain;
-      chain.then = (resolve: (v: unknown) => void) => resolve({ data: mockTables[table], error: null });
-      return chain;
-    },
+    rpc: () => ({ single: async () => ({ data: mockPlan, error: null }) }),
   }),
 }));
 
@@ -36,23 +39,49 @@ describe('monthly limit check', () => {
   });
 
   test('the limit is read from the plans table, so changing 5 to 3 needs no code change', async () => {
-    const account = (limit: number) => [{ account_id: 'acc-1', accounts: { plan_id: 'p', plans: { name: 'Free', meetings_per_month: limit } } }];
+    const answer = (limit: number, used: number) => ({
+      account_id: 'acc-1',
+      plan_name: 'Free',
+      meetings_per_month: limit,
+      meetings_used: used,
+    });
 
-    mockTables = { account_members: account(5), usage: [{ meetings_used: 2 }] };
+    mockPlan = answer(5, 2);
     expect(await getUsage()).toEqual({ accountId: 'acc-1', planName: 'Free', used: 2, limit: 5 });
 
-    mockTables = { account_members: account(3), usage: [{ meetings_used: 2 }] };
+    mockPlan = answer(3, 2);
     const usage = await getUsage();
     expect(usage.limit).toBe(3);
     expect(isLimitReached(usage.used, usage.limit)).toBe(false);
 
-    mockTables = { account_members: account(3), usage: [{ meetings_used: 3 }] };
+    mockPlan = answer(3, 3);
     const full = await getUsage();
     expect(isLimitReached(full.used, full.limit)).toBe(true);
   });
 
+  /**
+   * A GRANT RAISES THE LIMIT HERE TOO, which is the whole reason this stopped being a join.
+   *
+   * The account's own plan is still Free -- a grant is a separate row with dates on it, and
+   * nothing writes it onto the account. The server works out the better of the two and answers
+   * with the one that is really in force, so Home and the Record screen show the same number
+   * that decides whether an upload is allowed.
+   */
+  test('a granted plan is the one that comes back, not the account own plan', async () => {
+    mockPlan = {
+      account_id: 'acc-1',
+      plan_name: 'Pro',
+      meetings_per_month: 50,
+      meetings_used: 7,
+    };
+    const usage = await getUsage();
+    expect(usage.planName).toBe('Pro');
+    expect(usage.limit).toBe(50);
+    expect(isLimitReached(usage.used, usage.limit)).toBe(false);
+  });
+
   test('no usage row yet means 0 used', async () => {
-    mockTables = { account_members: [{ account_id: 'a', accounts: [{ plans: [{ name: 'Free', meetings_per_month: 5 }] }] }], usage: [] };
+    mockPlan = { account_id: 'a', plan_name: 'Free', meetings_per_month: 5 };
     expect((await getUsage()).used).toBe(0);
   });
 

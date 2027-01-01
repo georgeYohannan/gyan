@@ -50,7 +50,31 @@ export type AuditAction =
   | 'channel_post'
   | 'action_item_change'
   // Nobody is signed in for this one: it is the link at the bottom of a reminder email.
-  | 'reminder_unsubscribe';
+  | 'reminder_unsubscribe'
+  // Access codes and free plan grants (prompt 22.5). Same three places as always: this union,
+  // `sentenceFor` below, and the check constraint in
+  // supabase/migrations/20261231220000_access_codes_and_grants.sql.
+  //
+  // THREE OF THESE HAVE NOBODY BEHIND THEM, like `share_view`. A code is used while an account
+  // is being created, so the person exists only halfway through the row being written. A
+  // `waitlist_join` is somebody with no account at all, and `grant_end` is written by a nightly
+  // job. `sentenceFor` says so rather than inventing an actor.
+  //
+  // NO SEMICOLON ANYWHERE IN THIS COMMENT, and that is not a style note. The pairing test in
+  // __tests__/calendar-pipeline-test.ts reads this union by slicing to the first semicolon, so
+  // one inside a comment hides every word after it and the test then reports that the database
+  // allows actions the app has never heard of.
+  //
+  // `access_code_create` and `access_code_revoke` are the founder's own actions and carry no
+  // account, so they never appear on anybody's Security screen -- they are there for the day
+  // somebody asks which codes were made, and when.
+  | 'access_code_create'
+  | 'access_code_use'
+  | 'access_code_revoke'
+  | 'grant_start'
+  | 'grant_end'
+  | 'waitlist_join'
+  | 'waitlist_invite';
 
 export type AuditEntry = {
   id: number;
@@ -134,6 +158,20 @@ export function sentenceFor(entry: AuditEntry): string {
       return `${who} changed ${actionItemChange(entry.detail)} on a to-do`;
     case 'reminder_unsubscribe':
       return `${who} turned reminders off from an email`;
+    case 'access_code_create':
+      return `${who} made an access code`;
+    case 'access_code_use':
+      return 'An access code was used to join';
+    case 'access_code_revoke':
+      return `${who} revoked an access code`;
+    case 'grant_start':
+      return 'This account was given a paid plan, free of charge';
+    case 'grant_end':
+      return 'A warning was sent about the free plan ending';
+    case 'waitlist_join':
+      return 'Somebody joined the waitlist';
+    case 'waitlist_invite':
+      return `${who} invited somebody from the waitlist`;
     default:
       return `${who} did something`;
   }

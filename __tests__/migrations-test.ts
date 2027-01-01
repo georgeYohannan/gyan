@@ -52,16 +52,24 @@ describe('database migration files', () => {
   // signs every delivery with an id, and until then Gyan checked that signature and threw the id
   // away, so the same event could be replayed inside its five-minute freshness window. Like
   // `rate_limits`, it is shut to the app completely.
-  test('create the 37 tables from the data model', () => {
+  // 41 since 2026-12-31, when access codes arrived (prompt 22.5). Three of the four are shut to
+  // the app completely, like `rate_limits`: `access_codes` because a table of codes is a table
+  // of credentials, `access_code_reservations` because only the server ever touches it, and
+  // `waitlist` because it is a list of people's addresses and their own words, and it belongs
+  // to the founder alone. `plan_grants` is the exception and is readable by the account it
+  // belongs to, so Plan and billing can say "free until 31 March" without a round trip.
+  test('create the 41 tables from the data model', () => {
     expect(tables.sort()).toEqual([
+      'access_code_reservations', 'access_codes',
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
       'bot_attempts', 'browser_recordings', 'calendar_choices', 'calendar_connections',
       'chat_messages', 'chat_threads', 'chunks', 'consent_records', 'email_log', 'export_log',
       'follow_up_drafts', 'highlights', 'integrations', 'invites', 'meeting_bots',
-      'meeting_platforms', 'meetings', 'mind_maps', 'note_speakers', 'plans', 'profiles',
+      'meeting_platforms', 'meetings', 'mind_maps', 'note_speakers', 'plan_grants', 'plans',
+      'profiles',
       'rate_limits', 'reminder_rules', 'security_settings', 'seen_webhooks', 'share_links',
       'summaries', 'summary_templates',
-      'transcript_segments', 'translations', 'usage',
+      'transcript_segments', 'translations', 'usage', 'waitlist',
     ]);
   });
 
