@@ -318,6 +318,13 @@ does exactly the same thing.
 `access-code` function again (step 3). It changed on 2 January to let the email box be empty,
 and the old copy answers a different question.
 
+**Continue with Google flashes and comes back, whatever you do.** Press F12, open the
+**Console**, and try again. One line tells you the real reason:
+`[gyan] Google sent you back with: ...`. `docs/runbook.md` has a section on what each reason
+means. The commonest, and the one that cost 2 January, is **`Unable to exchange external
+code`** -- which is not Gyan at all: it is the Google **Client Secret** in Supabase not matching
+the one in Google Cloud.
+
 **You locked yourself out.** You cannot. The gate only runs when an account is created, so your
 own account is untouched. If you have no account in that project at all, turn the switch off in
 the SQL editor.

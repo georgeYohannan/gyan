@@ -631,6 +631,64 @@ inbox, and an email timestamped 3am reads as a machine having a problem.
 
 ---
 
+## When Continue with Google does not sign anybody in
+
+**First, get the real reason, because there is only one plain sentence on screen and it covers
+several different causes.** Open the browser's developer tools (F12), go to **Console**, and
+press Continue with Google. A line appears:
+
+```
+[gyan] Google sent you back with: <the real reason>
+```
+
+That line is the whole diagnosis. The same reason is in the Supabase dashboard under
+**Logs -> Auth** if you would rather not open a console.
+
+### `server_error Unable to exchange external code: 4/0A...`
+
+**This is a credentials problem between Supabase and Google. Nothing in Gyan is wrong, and no
+amount of redeploying will help.** It cost an evening on 2 January 2027 before anybody looked at
+the raw text, which is why the console line above now exists.
+
+What it means, in order:
+
+1. Supabase sent the person to Google. **Google accepted it** -- so the Client ID is right and
+   the callback address is registered. Google checks both of those before it shows a sign-in
+   page at all; if either were wrong, the person would be stopped on Google's own screen and
+   never come back.
+2. They signed in. Google sent back a one-time code, the `4/0A...` in the message.
+3. Supabase called Google to swap that code for an identity, using its **Client Secret**.
+4. Google refused that call.
+
+Only one credential is used in step 3 and not in step 1. **The Client Secret stored in Supabase
+does not match the one in Google Cloud.**
+
+**The fix.** Google Cloud Console -> APIs & Services -> Credentials -> the OAuth 2.0 **Web**
+client. Under Client secrets, add one and copy it -- Google shows a secret once, so if the
+original is lost, make a new one. Then Supabase -> the right project -> Authentication ->
+Providers -> Google -> paste the Client ID and Secret -> Save.
+
+**Two things that catch people here.** Test and live are separate Supabase projects with separate
+provider settings, so fixing one does not fix the other -- and if both use the same Google
+client, **add** a second secret rather than replacing the first, or you break whichever project
+you did not update. And a secret pasted with a stray space, or truncated, fails in exactly this
+way.
+
+### Other reasons that line can carry
+
+| What it says | What it is |
+|---|---|
+| `access_denied` | They pressed Cancel on Google's screen. Not a fault. |
+| `redirect_to` or an address Gyan does not expect | The address the app came from is not in Supabase -> Authentication -> URL Configuration -> **Redirect URLs**. Add it. `localhost` has to be there too, for testing. |
+| `Database error saving new user` | A real fault in `public.handle_new_user`. Run `npm run check:db` -- section 43 builds a database and signs people up for real. |
+| Nothing at all, and the sign-in simply works | There is no problem. |
+
+**What is NOT the cause, since 2 January:** an access code held against the wrong email address.
+The code is no longer tied to a typed address at all. If the raw line mentions codes, something
+has been put back that was deliberately removed -- see `docs/decisions.md` for that date.
+
+---
+
 ## Opening and closing sign-up
 
 Sign-up is closed by one row, in one table, **per project**. There is no code change and no new
