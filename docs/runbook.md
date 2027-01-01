@@ -318,6 +318,43 @@ the daily backups rather than adding to them.
 
 ---
 
+## Before any scheduled job will work
+
+**Three things have to exist in a project before a single `cron.schedule` line in this runbook
+does anything, and none of them is created by Gyan's own database files.** They are set up by
+hand, once per project, and the test project and the live project are separate — doing it in one
+does nothing for the other.
+
+If you run the check below and get
+
+```
+ERROR:  42P01: relation "cron.job" does not exist
+```
+
+that is not a broken query. It is this project telling you the first of the three is missing.
+
+| What | Where | Why |
+|---|---|---|
+| **`pg_cron` extension** | Dashboard → Database → Extensions → search `pg_cron` → enable | This is what makes `cron.job` and `cron.schedule` exist at all. Without it there is no scheduler. |
+| **`pg_net` extension** | Same page, search `pg_net` → enable | Every job below is `net.http_post(...)` — one of Gyan's server functions, called over HTTP. Without it the job exists and fails every night. |
+| **A Vault secret named `gyan_service_key`** | Dashboard → Project Settings → Vault → New secret | Holds that project's **service role key**. Every job reads the key from here rather than carrying it in the job's own text, because a cron job's command is plain text anybody with dashboard access can read. |
+
+Check all three at once:
+
+```sql
+-- 1 and 2: are the extensions on? Two rows means yes.
+select extname from pg_extension where extname in ('pg_cron', 'pg_net');
+
+-- 3: is the key there? One row means yes. It does NOT print the key.
+select name from vault.secrets where name = 'gyan_service_key';
+```
+
+**None of this is urgent and nothing below is load-bearing.** Every limit in Gyan is correct
+without a single scheduled job — see the two sections below, which each say so in their own
+words. Jobs send emails and copy files. They do not decide what anybody is allowed to do.
+
+---
+
 ## The recordings, which Supabase does not back up
 
 This is the gap that `docs/launch-checklist.md` called the only item on the whole list that cannot
@@ -342,6 +379,10 @@ You get six numbers. The ones to look at:
 ### Make it run
 
 **It runs nightly ONLY IF the cron job below exists. Check before you believe it.**
+
+**If this query says `relation "cron.job" does not exist`, read "Before any scheduled job will
+work" above first** — `pg_cron` is not turned on in this project, and nothing here can work until
+it is.
 
 ```sql
 select jobname, schedule, active from cron.job;
@@ -552,6 +593,10 @@ curl -s -X POST \
 It answers `{"ok":true,"dryRun":true,"wouldWarn":0}`. Nothing was sent.
 
 ### Make it run
+
+**First read "Before any scheduled job will work" above.** If the query below answers
+`relation "cron.job" does not exist`, `pg_cron` is not turned on in this project — which is the
+normal state of a fresh Supabase project, and was the state of the test project on 1 January.
 
 ```sql
 select jobname, schedule, active from cron.job;

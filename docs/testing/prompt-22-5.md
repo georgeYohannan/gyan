@@ -88,9 +88,21 @@ Put it in `.env.local` as `GYAN_REVIEWER_CODE_TEST`. **Do not put it in
 `docs/store/submission-notes.md`**, which is committed to GitHub; that file carries a placeholder
 and you paste the real one in at the moment you submit.
 
-### 5. Add the cron job for the warning emails (two minutes, free — and it is optional)
+### 5. Add the cron job for the warning emails (optional — skip it for now)
 
 `docs/runbook.md`, under "Warning people before a free plan ends", has the exact SQL.
+
+**It is not two minutes on a fresh project, and that is why it is marked skip.** Three things
+have to be turned on by hand first — the `pg_cron` extension, the `pg_net` extension, and a Vault
+secret holding that project's service key. None of them is created by Gyan's database files, and
+the test project has none of them today, which is why
+
+```
+ERROR:  42P01: relation "cron.job" does not exist
+```
+
+is what the check answers there. `docs/runbook.md`, under "Before any scheduled job will work",
+lists all three and where each one lives. Do it when you want the warning emails, not before.
 
 **This one genuinely does not matter for correctness and I want to be clear about that.** A grant
 ends because its end date passed, and the limits are worked out from that date every single time
