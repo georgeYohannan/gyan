@@ -263,7 +263,7 @@ better than a second code being made on the next press.
 
 ---
 
-## Part F — the locks (5 minutes, steps 26 to 28)
+## Part F — the locks (8 minutes, steps 26 to 29)
 
 26. Sign in as a **different** account that is not an admin (or set `is_admin = false` on yourself
     for a moment) and go to `/admin`.
@@ -279,6 +279,33 @@ sign-up is open.
 `profiles.is_admin` in the database and refuses. Somebody who types the address gets a screen that
 cannot load anything.
 
+### 29. Take somebody off your team and make sure they can still get in
+
+This step exists because exactly this was broken for one day, on 2027-01-02, and nothing anybody
+could have clicked would have shown it. Do it in this order:
+
+1. Settings → **Team**. Next to the teammate test account (or whoever is on your team), press
+   **Remove**.
+2. Sign out, and sign in as **that** person.
+
+**What you should see:** their own Home screen, empty, with the meter reading **0 of 5**. They are
+the owner of a brand new workspace of their own.
+
+**What you must NOT see:** the **"One last step — enter your access code"** screen. That is the
+bug. They have never been sent a code and nobody would ever send them one, so that screen is a
+dead end with only a Sign out button on it.
+
+**Do this with the invite-only switch OFF as well as on.** It made no difference to the bug, which
+is the part that was most surprising: a workspace is locked or not by one column, and nothing about
+that column looks at the invite-only switch.
+
+**Two things that are meant to happen and can look wrong:**
+
+- **The notes they made stay with your account, not with them.** Their new workspace is empty. That
+  is your decision from November and it is what the help page promises.
+- **Their side-chat history goes with them** and is gone from your account, because only ever they
+  could read it.
+
 ---
 
 ## Part G — the things only you can answer
@@ -293,13 +320,18 @@ cannot load anything.
   SQL is in `docs/runbook.md`.
 - **21 help pictures are still generated and shown in no help entry** (from prompt 23). Still
   waiting on you.
-- **I could not run any of this against your test project**, and that is worth being plain
-  about. `scripts/db-push.js` needs `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`, and
-  neither is in `.env.local` — by design. So the proof behind this round is **474 checks on a
-  throwaway Postgres with your real migration files**, which tries every door on a locked
-  account rather than reading the code, plus 3,783 unit tests and 55 browser scripts on these screens. What no
-  test here can reach is Google itself: there is no real Google in any of them. **Part C is the
-  part only you can do.**
+- **What I can and cannot check on your test project**, said plainly, because the first version of
+  this line said "I could not run any of this against your test project" and that was too strong.
+  I can sign in as `TEST_USER_A`, `B` and `C` from `.env.local` and call the real functions — which
+  is how the "Only the account owner" answer on 2027-01-01 was settled (that email is a team member
+  and owns no workspace) and how Part D was confirmed afterwards (the code really did go to 1 of 1
+  used). What I **cannot** do is push migrations: `scripts/db-push.js` needs `SUPABASE_ACCESS_TOKEN`
+  and `SUPABASE_DB_PASSWORD`, and neither is in `.env.local`, by design. So **`npm run db:push:test`
+  is always yours to run**, and until you do, a database change exists only on my machine. The proof
+  behind this round is **479 checks on a throwaway Postgres with your real migration files**, which
+  tries every door on a locked account rather than reading the code, plus 3,788 unit tests and 55
+  browser scripts on these screens. What no test here can reach is Google itself: there is no real
+  Google in any of them. **Part C is the part only you can do.**
 
 ---
 
@@ -335,17 +367,28 @@ means. The commonest, and the one that cost 2 January, is **`Unable to exchange 
 code`** -- which is not Gyan at all: it is the Google **Client Secret** in Supabase not matching
 the one in Google Cloud.
 
-**You locked yourself out.** You cannot. The gate only runs when an account is created, so your
-own account is untouched. If you have no account in that project at all, turn the switch off in
-the SQL editor.
+**Somebody is shown "One last step" who never asked for a code.** This entry used to read *"You
+locked yourself out. You cannot. The gate only runs when an account is created, so your own
+account is untouched."* The first half is still true — turning the switch on cannot reach an
+account that already exists, and the backfill proved it. The rest was too strong, and on
+2027-01-02 it was wrong: **`remove_member` creates an account too**, for somebody being taken off
+a team, and for one day that account came out locked. A sentence saying "you cannot" is how a
+thing like that goes unlooked-at, so the honest version is: being locked is one column,
+`accounts.admitted_at`, and anything that makes an account can get it wrong.
+
+`docs/runbook.md` → **"When somebody cannot use Gyan and has no idea why"** has the query that
+lists every locked workspace with its owner's address, and the one line that admits one by hand.
+The admin screen shows the same list in its **Waiting for a code** panel.
+
+**If you have no account in that project at all**, turn the switch off in the SQL editor.
 
 ---
 
 ## How to check these claims yourself, without me
 
 ```sh
-npm run check        # 3,783 unit tests and the typecheck
-npm run check:db     # 474 checks on a throwaway database, including 61 in section 43 for access codes and the gate
+npm run check        # 3,788 unit tests and the typecheck
+npm run check:db     # 479 checks on a throwaway database, including 66 in section 43 for access codes and the gate
 npm run e2e          # every browser script, including tests/33-access-codes.spec.ts
 ```
 

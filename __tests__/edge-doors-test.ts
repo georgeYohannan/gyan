@@ -214,6 +214,12 @@ maybeIdor('a signed-in outsider cannot reach another account\'s note by its id',
   // outsider refusals still run; with it, the one test below proves the cut goes the right way.
   const cReady = !!(env.TEST_USER_C_EMAIL && env.TEST_USER_C_PASSWORD);
   let cToken = '';
+  // AND WHETHER C IS STILL ON A'S TEAM, which having C's password does not tell you. On
+  // 2027-01-02 the founder removed C from the team while testing -- the app doing exactly what
+  // it is for -- and this suite failed with a deep-equality diff on a list of note ids, which
+  // reads like RLS has broken. It had not. Asked as its own question below, so the answer is one
+  // red line that says what to do.
+  let cOnATeam = false;
 
   beforeAll(async () => {
     const aToken = await token(env.TEST_USER_A_EMAIL!, env.TEST_USER_A_PASSWORD!);
@@ -222,6 +228,10 @@ maybeIdor('a signed-in outsider cannot reach another account\'s note by its id',
     const mine = await asUser<{ id: string; account_id: string }[]>(aToken, 'meetings?select=id,account_id&limit=1');
     aNote = mine[0]?.id ?? '';
     aAccount = mine[0]?.account_id ?? '';
+    if (cReady && aAccount) {
+      const cPlan = await asUser<{ account_id: string }[]>(cToken, 'rpc/get_plan_and_usage');
+      cOnATeam = cPlan[0]?.account_id === aAccount;
+    }
   });
 
   test('A has at least one note to aim at (otherwise this proves nothing)', () => {
@@ -229,7 +239,23 @@ maybeIdor('a signed-in outsider cannot reach another account\'s note by its id',
     expect(aNote).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  (cReady ? test : test.skip)('C is still on A\'s team, which the positive control below needs', () => {
+    if (!cOnATeam) {
+      throw new Error(
+        `TEST_USER_C is not on TEST_USER_A's account any more, so the positive control below `
+        + `cannot run and the suite can only prove refusals. This is a test-project setup `
+        + `problem, NOT a fault in Gyan: being removed from a team, or joining a different one, `
+        + `does exactly this. Put it back with Settings -> Team -> Invite somebody on A's `
+        + `account, accept it as C, then re-run.`,
+      );
+    }
+    expect(cOnATeam).toBe(true);
+  });
+
   (cReady ? test : test.skip)('a MEMBER of the account CAN see that same note — the cut goes the right way', async () => {
+    // Skipped rather than failed when C has left the team: the test above is the one that
+    // reports that, and two red lines for one cause is how people start ignoring red lines.
+    if (!cOnATeam) return;
     // The free half of the positive control: C reads A's note row under C's own login, and RLS
     // lets it through because C is on the account. (B, the outsider, gets an empty list for the
     // same query, which the supabase-rls suite asserts.) The paid half -- C calling `chat` about
