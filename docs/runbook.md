@@ -228,6 +228,43 @@ apply to an empty database — which is exactly what the live one was on day one
 4.  Use the app against https://gyan--staging.expo.app and check the thing that changed.
 ```
 
+### Before gate 3: take the backup yourself, because nobody else is taking one
+
+**Gate 3 step 5 says "check today's backup exists". On the free Supabase plan there is no such
+thing.** Supabase's own pricing page lists *"Automatic backups: Not included"* for Free, and their
+backups guide tells free projects to export by hand. `docs/launch-checklist.md` Part 1 has the
+table. So before an irreversible change, **make the backup that does not otherwise exist.**
+
+The CLI needs the project ref and the database password. Put the password in a shell variable
+rather than typing it into the command, so it does not sit in your shell history:
+
+```
+read -s PGPW            # type the live database password, press enter, nothing is echoed
+DAY=$(date +%Y-%m-%d)
+REF=<the live project ref>
+
+npx supabase@latest db dump --remote=$REF -p "$PGPW" -f gyan-prod-schema-$DAY.sql
+npx supabase@latest db dump --remote=$REF -p "$PGPW" --data-only --use-copy -f gyan-prod-data-$DAY.sql
+```
+
+**Check the files are not empty** before you trust them:
+
+```
+wc -l gyan-prod-schema-$DAY.sql gyan-prod-data-$DAY.sql
+```
+
+**Put them somewhere that is not this computer.** A backup on the same machine as everything else
+is not a backup. And **never commit them** — a data dump holds every customer's rows.
+
+**THIS DOES NOT BACK UP THE RECORDINGS.** Supabase's own words: *"Database backups do not include
+objects you store via the Storage API."* Every recording and upload lives in the `notes-files`
+bucket, and no Supabase backup on any plan contains them. That is what the separate recordings
+backup is for — see "The recordings, which Supabase does not back up".
+
+**The better answer, when there are real customers:** put the live project on Pro, which takes a
+daily backup and keeps it for seven days. Then this section becomes a belt-and-braces step rather
+than the only one.
+
 ### Gate 3 — the live project
 
 ```
@@ -244,6 +281,41 @@ apply to an empty database — which is exactly what the live one was on day one
 *test* project's line also says `production`. The word tells you nothing. **The project id is the
 only thing that identifies which one you are pointed at.** The script checks this for you and
 refuses if it does not match, but read it anyway.
+
+### After gate 3: prove the push did what it said
+
+Run these in the SQL editor **on the live project**, straight after the push. They take a second
+and they answer the only two questions that matter.
+
+```sql
+-- 1. NOBODY IS LOCKED OUT. This is the fear, and it is answerable in one line.
+--    20270102100000 adds accounts.admitted_at and backfills it in the same statement, so every
+--    account that already existed must come out admitted. `locked` must be 0.
+select count(*) filter (where admitted_at is null) as locked,
+       count(*)                                    as total
+from public.accounts;
+```
+
+If `locked` is anything but 0, **stop and say so** before anybody signs in. Those people will meet
+the code screen. `docs/runbook.md` → "When somebody cannot use Gyan and has no idea why" has the
+one line that admits an account by hand.
+
+```sql
+-- 2. The new doors exist. Missing names mean a file did not apply.
+select proname from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and proname in ('admit_with_code', 'am_admitted', 'admin_list_locked',
+                  'validate_access_code', 'redeem_grant_code', 'remove_member')
+order by proname;
+```
+
+Six rows. Fewer means a migration did not land, and the push's own output will say which.
+
+```sql
+-- 3. Is sign-up open or closed on THIS project? A row, not a release. Decide it deliberately.
+select kind, switched_on from public.security_settings where kind = 'invite_required';
+```
 
 ---
 
