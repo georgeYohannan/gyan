@@ -689,6 +689,54 @@ has been put back that was deliberately removed -- see `docs/decisions.md` for t
 
 ---
 
+## Clearing throwaway test accounts out of the admin screen
+
+Accounts made while proving something works do not disappear on their own. They show up in the
+**Waiting for a code** panel and the live-grants panel on the admin screen, and they hold uses of
+whatever code made them, which makes a real code look more spent than it is.
+
+Every one made by an agent checking behaviour is at `@example.com`, which is the reserved domain
+for exactly this and can never be a real person's address.
+
+**Look before you delete. Always run the select first:**
+
+```sql
+-- WHO would go. Read this list before running anything below it.
+select u.id, u.email, u.created_at, a.id as account_id, p.name as plan
+from auth.users u
+left join public.accounts a on a.owner_id = u.id
+left join public.plans p on p.id = a.plan_id
+where u.email like '%@example.com'
+order by u.created_at;
+```
+
+**Check nothing of yours is in that list.** If any address there is a real person, stop: narrow the
+`where` to the exact addresses instead of the pattern.
+
+**Then, and only then:**
+
+```sql
+-- Deleting the login deletes the profile, the workspace, and everything on it, by cascade.
+-- THERE IS NO UNDO AND NO BACKUP OF THIS. That is acceptable for an @example.com probe account
+-- and is never acceptable for anything else.
+delete from auth.users where email like '%@example.com';
+```
+
+**What this does NOT do: it does not give back the code uses they spent.** `uses_used` stays where
+it is, deliberately — a count that went down when a row was deleted would be a count nobody could
+trust. If a code is short of uses because of probe accounts, make a new code rather than editing
+that number.
+
+**The Supabase dashboard does the same job** under Authentication → Users, one at a time, which is
+slower and harder to get wrong. Prefer it when the list is short.
+
+**Known leftovers as of 2027-01-02**, all mine, on the **test** project: `gate-probe-1798833093507`,
+`pro-probe-1798840841`, `goog-code-1798845388`, `goog-shape-1798845388` and
+`locked-probe-1798845280`, each `@example.com`. Between them they hold one use of
+`GYAN-OLDREVIEW1` and two of `GYAN-EXAMPLE123`.
+
+---
+
 ## When somebody cannot use Gyan and has no idea why
 
 The screen says **"One last step — enter your access code"** to somebody who has never been sent a

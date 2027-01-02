@@ -308,6 +308,28 @@ that column looks at the invite-only switch.
 
 ---
 
+## Everything above was run on 2027-01-02, and what the project showed afterwards
+
+Parts A to F were all worked through by the founder on the test project. Where the database could
+confirm it independently, it was asked rather than taken on trust:
+
+| Part | What the project showed afterwards |
+|---|---|
+| **A** (setup) | reviewer code `GYAN-REVIEWER01`: `access_grant`, Pro, 24 months, 0 of 50, **never expires**. The one before it died on 2027-01-11 while the store notes promised reviewers three times that it never expires. |
+| **B** (a code signs somebody up) | ✅ founder |
+| **C** (Google with no email typed) | ✅ founder — and it only worked after the Google **Client Secret** in Supabase was corrected. Nothing in Gyan was wrong. |
+| **D** (a grant changes the limits) | `GYAN-GRANTCODE1` read **1 of 1 used** afterwards, so the grant was applied rather than the screen merely saying so. No live grant remains on that account, which is step 19 having been done. |
+| **E** (the waitlist) | a fresh test address joined at 02:26 with a reason, was invited at 02:27, and the code it was sent, `GYAN-WAITLIST01`, now reads **1 of 1 used**. The whole chain, in the data. |
+| **F** (the locks, 26–28) | ✅ founder |
+| **F** (step 29, removal) | the teammate test account was removed from the team and now **owns** account `17daa4ae…`, `am_admitted` **true**, Free, 0 of 5. Before `20270102120000` that workspace would have come out locked. |
+
+**Left over from my own probing, and visible on your admin screen.** Five throwaway accounts, all
+`@example.com`, sit in the **Waiting for a code** and live-grant panels; they also account for one
+use of `GYAN-OLDREVIEW1` and two of `GYAN-EXAMPLE123`. They are mine, not yours, and
+`docs/runbook.md` has the safe way to clear them out.
+
+---
+
 ## Part G — the things only you can answer
 
 - **Is "invite-only while it is being tested" the message you want on the waitlist screen?** It
