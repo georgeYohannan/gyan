@@ -20,6 +20,20 @@ const PORT = Number(process.env.GYAN_E2E_PORT ?? 8081);
 
 export default defineConfig({
   testDir: './tests',
+  // EVERYTHING EXCEPT tests/live, WHICH IS A DIFFERENT SUITE ENTIRELY.
+  //
+  // These scripts are the cheap ones: they never touch the real Supabase project, never call a
+  // paid service, and answer every request from tests/fixtures/fake-api.ts. `tests/live` is the
+  // opposite -- it drives the REAL website with a throwaway account, needs GYAN_LIVE_URL and a
+  // service key, and has its own config, its own global setup that makes and deletes that
+  // account, and its own much longer timeouts.
+  //
+  // Without this line `testDir: './tests'` swept the live specs in too, so `npm run e2e` ended
+  // with three failures that were nothing to do with the app: with no GYAN_LIVE_URL the baseURL
+  // is localhost, and "answers over HTTPS and serves the app" cannot pass against a dev server.
+  // Found on 2026-12-31 while re-running the whole suite, and it is not a new fault -- the live
+  // specs have had their own config since the day they were written.
+  testIgnore: '**/live/**',
   // Metro builds the web app on the first page load, which is slow the first time.
   timeout: 90_000,
   expect: { timeout: 15_000 },

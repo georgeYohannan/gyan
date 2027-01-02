@@ -26,11 +26,28 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AnimatedSplashOverlay } from '@/components/splash-overlay';
 import { Colors, FontFamily } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { noteAuthReturn } from '@/lib/auth-return';
 import { peekInviteToken, rememberInviteToken, tokenFromUrl } from '@/lib/invite-link';
 import { startWatching } from '@/lib/monitoring';
 import { ProfileProvider } from '@/lib/profile';
 
 SplashScreen.preventAutoHideAsync();
+
+/**
+ * READ THE ADDRESS BEFORE ANYTHING ELSE TOUCHES IT.
+ *
+ * When Google sends somebody back without signing them in, the reason is in the address and
+ * two different things wipe it within the first moment of the page: Supabase's own
+ * `detectSessionInUrl` clears the hash as soon as a client is made, and `(auth)/index.tsx`
+ * redirects `/` to `/log-in`, which replaces the address. Whichever gets there first, the
+ * reason is gone before any screen could have shown it -- which is why the founder's failed
+ * sign in on 1 January was a flash and nothing else.
+ *
+ * At module scope, not in a component and not in an effect, because this file is the first
+ * thing the app loads and this is the only moment the address is still intact. It is a read and
+ * a remember; nothing is decided here.
+ */
+noteAuthReturn();
 
 /** Navigation colors, so no white flashes appear between screens. */
 const GyanTheme: Theme = {

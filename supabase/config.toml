@@ -112,13 +112,21 @@ verify_jwt = true
 [functions.backup-files]
 verify_jwt = true
 
-# The six exceptions, and the only six. Deploy each with --no-verify-jwt:
+# Warning people before a free plan ends, and sending a code to somebody off the waitlist
+# (prompt 22.5). The sweep half is opened by a scheduled job with the project's own key, exactly
+# like the two above. The invite half is opened by the founder, signed in, and the admin check
+# for it is the database's rather than this function's.
+[functions.grants]
+verify_jwt = true
+
+# The SEVEN exceptions, and the only seven. Deploy each with --no-verify-jwt:
 #     supabase functions deploy bot-webhook --no-verify-jwt
 #     supabase functions deploy calendar-oauth --no-verify-jwt
 #     supabase functions deploy calendar-webhook --no-verify-jwt
 #     supabase functions deploy share-view --no-verify-jwt
 #     supabase functions deploy channels-oauth --no-verify-jwt
 #     supabase functions deploy unsubscribe --no-verify-jwt
+#     supabase functions deploy access-code --no-verify-jwt
 [functions.bot-webhook]
 verify_jwt = false
 
@@ -135,4 +143,11 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.unsubscribe]
+verify_jwt = false
+
+# The access code box and the waitlist (prompt 22.5). Everybody it serves is signed out by
+# definition: somebody on the sign up screen has no account yet, and the question they are asking
+# is whether they may make one. It hands out one boolean and a yes/no on a code, and never says
+# whether a code exists.
+[functions.access-code]
 verify_jwt = false

@@ -95,46 +95,51 @@ export function isLimitReached(used: number, limit: number): boolean {
 
 export type Usage = { accountId: string; planName: string; used: number; limit: number };
 
-/** Supabase gives nested rows back as an object or a one item list. Handle both. */
-function one<T>(value: T | T[] | null | undefined): T | undefined {
-  return Array.isArray(value) ? value[0] : (value ?? undefined);
-}
-
 /** First day of this month in UTC, like "2026-11-01". Matches the usage table. */
 export function currentMonthStart(now = new Date()): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
 }
 
-/** The person's account, its plan limit (from the plans table), and meetings used this month. */
+/**
+ * The person's account, its plan limit, and meetings used this month.
+ *
+ * IT ASKS THE SERVER RATHER THAN WORKING IT OUT HERE, and that changed in prompt 22.5. This
+ * used to join account_members to accounts to plans in the browser and add the usage rows up
+ * itself -- a SECOND answer to "what is this account allowed", sitting beside
+ * get_plan_and_usage and free to disagree with it.
+ *
+ * It disagreed the moment grants existed. A free paid plan is not written onto the account's own
+ * plan_id -- it is a separate row with dates on it, and private.entitlement works out the better
+ * of the two every time it is asked. A join straight to plans cannot see that, so Home and the
+ * Record screen would have gone on showing the Free limit to somebody who had just been given
+ * Pro, while the gate that actually blocks an upload used the Pro one.
+ *
+ * One question, one answer, one place. The shape it returns is unchanged, so nothing that calls
+ * it had to move.
+ */
 export async function getUsage(): Promise<Usage> {
   const supabase = getSupabase();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) throw new Error('not_signed_in');
-
-  const { data, error } = await supabase
-    .from('account_members')
-    .select('account_id, accounts(plan_id, plans(name, meetings_per_month))')
-    .eq('user_id', auth.user.id)
-    .order('role', { ascending: false })
-    .limit(1);
+  const { data, error } = await supabase.rpc('get_plan_and_usage').single();
   if (error) throw error;
 
-  const row = data?.[0] as unknown as
-    | { account_id: string; accounts: unknown }
-    | undefined;
-  const account = one(row?.accounts as { plans: unknown } | { plans: unknown }[] | undefined);
-  const plan = one(account?.plans as { name: string; meetings_per_month: number } | { name: string; meetings_per_month: number }[] | undefined);
-  if (!row || !plan) throw new Error('no_account');
+  const row = (data ?? {}) as Record<string, unknown>;
+  const accountId = typeof row.account_id === 'string' ? row.account_id : '';
+  if (accountId === '') throw new Error('no_account');
 
-  const { data: usageRows, error: usageError } = await supabase
-    .from('usage')
-    .select('meetings_used')
-    .eq('account_id', row.account_id)
-    .eq('month', currentMonthStart());
-  if (usageError) throw usageError;
-  const used = (usageRows ?? []).reduce((sum, r) => sum + (r.meetings_used as number), 0);
+  // Read through a helper rather than an inline ternary with a fallback number in it. Written
+  // that way, the column name would sit a colon away from a digit -- which is exactly the shape
+  // the guard in __tests__/storage-migration-test.ts looks for when it checks that no monthly
+  // limit was ever typed into app code. That guard is worth more than the two saved lines, so
+  // the code is written to keep it meaningful rather than the guard loosened to allow this.
+  const count = (value: unknown): number =>
+    typeof value === 'number' && Number.isFinite(value) ? value : 0;
 
-  return { accountId: row.account_id, planName: plan.name, used, limit: plan.meetings_per_month };
+  return {
+    accountId,
+    planName: typeof row.plan_name === 'string' ? row.plan_name : '',
+    used: count(row.meetings_used),
+    limit: count(row.meetings_per_month),
+  };
 }
 
 /**

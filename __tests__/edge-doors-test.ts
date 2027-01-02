@@ -209,19 +209,111 @@ maybeIdor('a signed-in outsider cannot reach another account\'s note by its id',
     return { status: res.status, body: parsed };
   }
 
-  // C is a MEMBER of A's account, so C is the positive control: the boundary must let a
-  // teammate through, or it is not a boundary, it is a wall. C is optional -- without it the
-  // outsider refusals still run; with it, the one test below proves the cut goes the right way.
+  // THE POSITIVE CONTROL NEEDS A TEAMMATE OF A'S, and getting one has a history.
+  //
+  // The boundary must let a teammate through, or it is not a boundary, it is a wall. Only a
+  // SECOND PERSON ON A'S ACCOUNT proves that: A reading A's own note would pass just as well
+  // under a policy of "only the owner", which would break note sharing for every customer on a
+  // team while this suite stayed green.
+  //
+  // It used to borrow TEST_USER_C. On 2027-01-02 the founder took C off the team while testing
+  // -- the app doing exactly what it is for -- and this suite failed with a deep-equality diff
+  // on a list of note ids, which reads like row-level security has broken. It had not. So the
+  // suite now keeps a teammate of its OWN, and puts it back on the team itself when it finds it
+  // missing, rather than depending on how the founder has arranged their real people.
+  //
+  // WHAT IT CANNOT DO, said plainly, because it shapes everything below: it cannot create that
+  // login unaided. `/auth/v1/settings` on the test project reports `mailer_autoconfirm: false`,
+  // so a sign-up returns a user with NO SESSION until somebody opens the confirmation email.
+  // Confirming one without that click needs the service key, which is not in .env.local and
+  // should not be. So the account is made once, by hand, and from then on this file keeps its
+  // MEMBERSHIP right by itself -- which is the half that actually broke.
+  //
+  // Set-up, once, ever: sign up TEST_TEAMMATE_EMAIL with TEST_TEAMMATE_PASSWORD and open the
+  // confirmation email. Until that is done it falls back to TEST_USER_C and says so, because a
+  // control that works today must not be taken away to make room for a better one.
+  const teammateEmail = env.TEST_TEAMMATE_EMAIL;
+  const teammatePassword = env.TEST_TEAMMATE_PASSWORD ?? env.TEST_USER_C_PASSWORD;
   const cReady = !!(env.TEST_USER_C_EMAIL && env.TEST_USER_C_PASSWORD);
   let cToken = '';
+  // Which login ended up being the teammate, and whether it is on A's account. Reported by a
+  // test of its own, so a run is never a mystery about which control it used.
+  let mateWho = '';
+  let cOnATeam = false;
+  let repaired = false;
+
+  /** Is this login on A's account right now? Asked of the login itself, not of A's member list. */
+  async function onATeam(tok: string): Promise<boolean> {
+    if (!aAccount) return false;
+    const plan = await asUser<{ account_id: string }[]>(tok, 'rpc/get_plan_and_usage');
+    return plan[0]?.account_id === aAccount;
+  }
+
+  /**
+   * Put the teammate back on A's account, through the real invite flow.
+   *
+   * Not by writing a row: `public.account_members` has a read policy and no insert policy, so
+   * nothing but a `security definer` function can add one, and `claim_invite` is server-only.
+   * The only door open to a test holding ordinary logins is the one a customer uses -- the team
+   * edge function to invite, `accept_invite` to join -- which is the right door anyway, since a
+   * repair that went round the feature would stop proving the feature works.
+   *
+   * THIS SENDS A REAL EMAIL, to the teammate address, and that is why it only runs when the
+   * teammate is actually off the team. A normal run sends nothing. The token is read back from
+   * `public.invites` as A rather than out of the inbox; A can see their own invites, and this
+   * suite cannot read email.
+   */
+  async function putBackOnTheTeam(aToken: string, mateToken: string, email: string): Promise<boolean> {
+    const invited = await post('team', { email }, { Authorization: `Bearer ${aToken}`, apikey: key! });
+    if (!invited.ok) return false;
+    const pending = await asUser<{ token: string }[]>(
+      aToken,
+      `invites?select=token&email=eq.${encodeURIComponent(email)}&status=eq.pending`,
+    );
+    const inviteToken = pending[0]?.token;
+    if (!inviteToken) return false;
+    const res = await realFetch(`${REST}/rpc/accept_invite`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: key!, Authorization: `Bearer ${mateToken}` },
+      body: JSON.stringify({ p_token: inviteToken }),
+    });
+    return res.ok;
+  }
 
   beforeAll(async () => {
     const aToken = await token(env.TEST_USER_A_EMAIL!, env.TEST_USER_A_PASSWORD!);
     bToken = await token(env.TEST_USER_B_EMAIL!, env.TEST_USER_B_PASSWORD!);
-    if (cReady) cToken = await token(env.TEST_USER_C_EMAIL!, env.TEST_USER_C_PASSWORD!);
     const mine = await asUser<{ id: string; account_id: string }[]>(aToken, 'meetings?select=id,account_id&limit=1');
     aNote = mine[0]?.id ?? '';
     aAccount = mine[0]?.account_id ?? '';
+
+    // 1. The suite's own teammate, if it has been made and confirmed. Signing in is how we find
+    //    out: an unconfirmed account answers with no token, which is not a failure, just a "not
+    //    set up yet".
+    if (teammateEmail && teammatePassword) {
+      try {
+        cToken = await token(teammateEmail, teammatePassword);
+        mateWho = teammateEmail;
+      } catch {
+        cToken = '';
+      }
+      if (cToken) {
+        cOnATeam = await onATeam(cToken);
+        // 2. On the team already: nothing to do, and no email sent. Off it: put it back.
+        if (!cOnATeam) {
+          repaired = await putBackOnTheTeam(aToken, cToken, teammateEmail);
+          cOnATeam = repaired && (await onATeam(cToken));
+        }
+      }
+    }
+
+    // 3. No teammate of our own yet. Borrow TEST_USER_C exactly as this file used to, so the
+    //    control that works today is not taken away to make room for a better one.
+    if (!cOnATeam && cReady) {
+      cToken = await token(env.TEST_USER_C_EMAIL!, env.TEST_USER_C_PASSWORD!);
+      mateWho = env.TEST_USER_C_EMAIL!;
+      cOnATeam = await onATeam(cToken);
+    }
   });
 
   test('A has at least one note to aim at (otherwise this proves nothing)', () => {
@@ -229,7 +321,28 @@ maybeIdor('a signed-in outsider cannot reach another account\'s note by its id',
     expect(aNote).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  (cReady ? test : test.skip)('a MEMBER of the account CAN see that same note — the cut goes the right way', async () => {
+  test('there is a teammate of A\'s to read with, and the run says which login it is', () => {
+    // One red line with the whole story in it, rather than a deep-equality diff on note ids.
+    if (!cOnATeam) {
+      throw new Error(
+        'No teammate of TEST_USER_A is available, so the positive control cannot run and this '
+        + 'suite can only prove refusals. This is a test-project setup problem, NOT a fault in '
+        + 'Gyan. Either set TEST_TEAMMATE_EMAIL and TEST_TEAMMATE_PASSWORD in .env.local, sign '
+        + 'that address up once and open its confirmation email (a sign-up cannot confirm '
+        + 'itself: mailer_autoconfirm is off and confirming needs the service key) -- after '
+        + 'which this file puts it back on the team by itself whenever it drifts off -- or put '
+        + 'TEST_USER_C back on A\'s account by hand.',
+      );
+    }
+    // Printed rather than asserted: which login is standing in is information, not a rule.
+    console.log(`  the teammate for this run is ${mateWho}${repaired ? ' (put back on the team by this run)' : ''}`);
+    expect(cOnATeam).toBe(true);
+  });
+
+  test('a MEMBER of the account CAN see that same note — the cut goes the right way', async () => {
+    // Skipped rather than failed when there is no teammate: the test above is the one that
+    // reports that, and two red lines for one cause is how people start ignoring red lines.
+    if (!cOnATeam) return;
     // The free half of the positive control: C reads A's note row under C's own login, and RLS
     // lets it through because C is on the account. (B, the outsider, gets an empty list for the
     // same query, which the supabase-rls suite asserts.) The paid half -- C calling `chat` about

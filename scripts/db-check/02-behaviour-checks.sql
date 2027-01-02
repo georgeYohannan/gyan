@@ -4830,9 +4830,12 @@ declare
   reference_tables constant text[] := array[
     'plans', 'security_settings', 'meeting_platforms', 'reminder_rules', 'summary_templates'
   ];
-  -- Tables the app cannot touch at all. `integrations` joined this list on 2026-12-22.
+  -- Tables the app cannot touch at all. `integrations` joined this list on 2026-12-22, and the
+  -- three access-code tables on 2026-12-31. A code is a credential and the waitlist is a list of
+  -- people's addresses: both are read by admin_* functions and by nothing else.
   server_only_tables constant text[] := array[
-    'rate_limits', 'seen_webhooks', 'integrations', 'export_log'
+    'rate_limits', 'seen_webhooks', 'integrations', 'export_log',
+    'access_codes', 'access_code_reservations', 'waitlist'
   ];
   -- The only columns a signed-in person may write directly, all on their OWN profile row.
   allowed_columns constant text[] := array[
@@ -4901,7 +4904,7 @@ begin
     end if;
   end loop;
   if cardinality(bad) = 0 then
-    raise notice 'PASS: rate_limits, seen_webhooks, integrations and export_log are shut to the app';
+    raise notice 'PASS: all % server-only tables are shut to the app', cardinality(server_only_tables);
   else
     raise notice 'FAIL: these should be server-only and are not: %', array_to_string(bad, ', ');
   end if;
@@ -4927,10 +4930,10 @@ begin
   -- A sanity line, so a sweep that silently found no tables cannot read as a pass.
   select count(*) into seen from information_schema.tables
   where table_schema = 'public' and table_type = 'BASE TABLE';
-  if seen = 37 then
-    raise notice 'PASS: the sweep really looked at all 37 tables';
+  if seen = 41 then
+    raise notice 'PASS: the sweep really looked at all 41 tables';
   else
-    raise notice 'FAIL: the sweep found % tables, not 37 -- update this check with the new one', seen;
+    raise notice 'FAIL: the sweep found % tables, not 41 -- update this check with the new one', seen;
   end if;
 end $$;
 reset role;
@@ -4968,7 +4971,12 @@ declare
   -- Shut to the app completely and tied to no account at all: they are counters and a list of
   -- webhook ids. They are checked below by being asked for directly, which is a stronger question
   -- than "how many of A's rows are in them" -- the answer should not be a number, it should be no.
-  server_only_tables constant text[] := array['rate_limits', 'seen_webhooks'];
+  -- Tied to no account, so "no" is the right answer rather than "none of A's". The three
+  -- access-code tables joined on 2026-12-31. plan_grants is NOT here: it has an account_id and
+  -- is swept by account like every other table that belongs to somebody.
+  server_only_tables constant text[] := array[
+    'rate_limits', 'seen_webhooks', 'access_codes', 'access_code_reservations', 'waitlist'
+  ];
   t record;
   a_account uuid;
   rows_seen int;
@@ -5212,3 +5220,1195 @@ exception when others then
   raise notice 'FAIL: the server cannot call its own backup doors: %', sqlerrm;
 end $$;
 reset role;
+
+-- ---------------------------------------------------------------------------
+-- 43. Access codes, grants and the waitlist (prompt 22.5)
+-- ---------------------------------------------------------------------------
+-- The gate is a trigger on auth.users, so every check here really signs somebody up rather than
+-- reading what the migration says. That is the only way to prove the Google hole is shut: the
+-- Google path and the email path differ only in what Supabase writes into auth.users, and this
+-- file writes the same row either way.
+--
+-- These blocks run as the database owner rather than as service_role, because they insert into
+-- auth.users to fire the trigger and call private.* helpers directly, and service_role may do
+-- neither. Where the question IS about permission -- the admin doors, the no-login doors -- the
+-- block sets the role it means to test.
+
+\echo '--- 43. the gate: signing up with and without a code ---'
+
+-- With the switch OFF, which is how it ships, anybody may sign up.
+do $$
+declare
+  newbie uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email) values (newbie, 'open-door@example.com');
+  if exists (select 1 from public.accounts where owner_id = newbie) then
+    raise notice 'PASS: with the switch off, signing up works and makes an account';
+  else
+    raise notice 'FAIL: the switch is off and signing up still made no account';
+  end if;
+exception when others then
+  raise notice 'FAIL: the switch is off and signing up was refused: %', sqlerrm;
+end $$;
+reset role;
+
+-- Now close the door. SIGNING UP STILL WORKS -- what changes is what the account may DO.
+-- 20270102100000 moved the gate from "may this account exist" to "may this account do
+-- anything", because a code cannot be carried through a Google round trip but an account can be
+-- left locked on the other side of one.
+do $$
+declare
+  newbie uuid := gen_random_uuid();
+  locked boolean;
+begin
+  update public.security_settings set switched_on = true where kind = 'invite_required';
+
+  insert into auth.users (id, email) values (newbie, 'no-code@example.com');
+
+  select a.admitted_at is null into locked from public.accounts a where a.owner_id = newbie;
+
+  if coalesce(locked, false) then
+    raise notice 'PASS: with the switch on, signing up with no code makes a LOCKED account';
+  else
+    raise notice 'FAIL: the gate is on and somebody got in unlocked with no code';
+  end if;
+end $$;
+reset role;
+
+-- An existing person is untouched by the switch. This is the fear, so it is checked rather than
+-- asserted: the trigger fires on INSERT, and nobody who already has an account is inserted again.
+do $$
+declare
+  still_there int;
+begin
+  select count(*) into still_there from public.accounts
+  where owner_id in (select id from auth.users where email in ('a@example.com', 'b@example.com'));
+  if still_there = 2 then
+    raise notice 'PASS: closing the door locks nobody out who already had an account';
+  else
+    raise notice 'FAIL: % of the 2 existing accounts survived the switch', still_there;
+  end if;
+end $$;
+reset role;
+
+\echo '--- 43b. a code lets exactly one person in, once ---'
+
+do $$
+declare
+  the_code text;
+  first_one uuid := gen_random_uuid();
+  second_one uuid := gen_random_uuid();
+  second_blocked boolean := false;
+begin
+  the_code := private.new_access_code();
+  insert into public.access_codes (code, kind, max_uses) values (the_code, 'access', 1);
+
+  if not public.reserve_access_code(the_code, 'First@Example.com ') then
+    raise notice 'FAIL: a good code was refused at the code box';
+    return;
+  end if;
+  -- Deliberately mixed case and a trailing space above: the address is tidied in one place, or
+  -- the reservation written here would not match the one the trigger looks for.
+  insert into auth.users (id, email) values (first_one, 'first@example.com');
+
+  if exists (select 1 from public.accounts where owner_id = first_one) then
+    raise notice 'PASS: a valid code lets somebody sign up';
+  else
+    raise notice 'FAIL: a valid code did not let somebody sign up';
+  end if;
+
+  if (select uses_used from public.access_codes where code = the_code) = 1 then
+    raise notice 'PASS: using a code spends exactly one of its uses';
+  else
+    raise notice 'FAIL: the code count is %, expected 1',
+      (select uses_used from public.access_codes where code = the_code);
+  end if;
+
+  -- The same code again, now used up.
+  if public.reserve_access_code(the_code, 'second@example.com') then
+    raise notice 'FAIL: a used-up code was accepted a second time';
+  else
+    raise notice 'PASS: a used-up code is refused';
+  end if;
+
+  insert into auth.users (id, email) values (second_one, 'second@example.com');
+  select a.admitted_at is null into second_blocked
+  from public.accounts a where a.owner_id = second_one;
+  if coalesce(second_blocked, false) then
+    raise notice 'PASS: and they are left LOCKED, with no reservation behind them';
+  else
+    raise notice 'FAIL: somebody got in unlocked on a used-up code';
+  end if;
+end $$;
+reset role;
+
+\echo '--- 43c. expired and revoked codes ---'
+
+do $$
+declare
+  expired_code text;
+  revoked_code text;
+  live_code text;
+begin
+  expired_code := private.new_access_code();
+  revoked_code := private.new_access_code();
+  live_code := private.new_access_code();
+
+  insert into public.access_codes (code, kind, max_uses, expires_at)
+    values (expired_code, 'access', 5, now() - interval '1 day');
+  insert into public.access_codes (code, kind, max_uses, revoked_at)
+    values (revoked_code, 'access', 5, now());
+  insert into public.access_codes (code, kind, max_uses, expires_at)
+    values (live_code, 'access', 5, null);
+
+  if public.reserve_access_code(expired_code, 'x1@example.com') then
+    raise notice 'FAIL: an expired code was accepted';
+  else
+    raise notice 'PASS: an expired code is refused';
+  end if;
+
+  if public.reserve_access_code(revoked_code, 'x2@example.com') then
+    raise notice 'FAIL: a revoked code was accepted';
+  else
+    raise notice 'PASS: a revoked code is refused';
+  end if;
+
+  -- A code with NO expiry date never expires. This is the reviewer code's whole shape, so it is
+  -- proved rather than assumed: an App Store review that cannot get in costs weeks.
+  if public.reserve_access_code(live_code, 'reviewer@example.com') then
+    raise notice 'PASS: a code with no expiry date still works (the reviewer code)';
+  else
+    raise notice 'FAIL: a code with no expiry date was refused';
+  end if;
+end $$;
+reset role;
+
+\echo '--- 43d. a waiting reservation holds a use ---'
+
+do $$
+declare
+  one_use text;
+begin
+  one_use := private.new_access_code();
+  insert into public.access_codes (code, kind, max_uses) values (one_use, 'access', 1);
+
+  if not public.reserve_access_code(one_use, 'holder@example.com') then
+    raise notice 'FAIL: the first reservation on a fresh code was refused';
+    return;
+  end if;
+
+  -- Nobody has signed up yet, so uses_used is still 0. Without the reservation counting, this
+  -- second person would be told yes and then fail at the trigger with a password already typed.
+  if public.reserve_access_code(one_use, 'racer@example.com') then
+    raise notice 'FAIL: two people both reserved the last use of one code';
+  else
+    raise notice 'PASS: a waiting reservation holds the use, so the second person is turned away early';
+  end if;
+end $$;
+reset role;
+
+\echo '--- 43e. a grant changes the limits at once, and ending keeps everything ---'
+
+do $$
+declare
+  pro_id uuid;
+  a_account uuid;
+  before_meetings int;
+  after_meetings int;
+  ended_meetings int;
+  notes_before int;
+  notes_after int;
+  members_before int;
+  members_after int;
+  the_grant uuid;
+begin
+  select id into pro_id from public.plans where name = 'Pro';
+  select id into a_account from public.accounts
+    where owner_id = 'aaaaaaaa-0000-4000-8000-000000000001';
+
+  -- Put the account on Free first. An earlier section moves it to Pro with set_test_plan, and a
+  -- Pro grant on top of a Pro account correctly changes nothing -- which would read here as the
+  -- grant having failed. Starting from a known plan is what makes the next three lines mean
+  -- something.
+  update public.accounts set plan_id = (select id from public.plans where name = 'Free')
+    where id = a_account;
+
+  before_meetings := (private.entitlement(a_account)).meetings_per_month;
+  select count(*) into notes_before from public.meetings where account_id = a_account;
+  select count(*) into members_before from public.account_members where account_id = a_account;
+
+  the_grant := private.start_grant(a_account, pro_id, 3, null, null);
+  after_meetings := (private.entitlement(a_account)).meetings_per_month;
+
+  if after_meetings > before_meetings then
+    raise notice 'PASS: a grant raises the limit at once (% to % meetings)',
+      before_meetings, after_meetings;
+  else
+    raise notice 'FAIL: a Pro grant did not change the limit (% then %)',
+      before_meetings, after_meetings;
+  end if;
+
+  -- END IT, by moving the dates into the past. NOTHING ELSE IS RUN: no job, no sweep, no
+  -- "expire the grants" function, because there is none. The next question simply gets a
+  -- different answer, and that is the whole design.
+  update public.plan_grants
+    set starts_at = now() - interval '4 months', ends_at = now() - interval '1 minute'
+    where id = the_grant;
+
+  ended_meetings := (private.entitlement(a_account)).meetings_per_month;
+  select count(*) into notes_after from public.meetings where account_id = a_account;
+  select count(*) into members_after from public.account_members where account_id = a_account;
+
+  if ended_meetings = before_meetings then
+    raise notice 'PASS: when the grant ends the limit goes back, with nothing run to do it';
+  else
+    raise notice 'FAIL: after the grant ended the limit is %, expected %',
+      ended_meetings, before_meetings;
+  end if;
+
+  if notes_after = notes_before and notes_before > 0 then
+    raise notice 'PASS: and every one of the % notes is still there', notes_after;
+  else
+    raise notice 'FAIL: notes went from % to % when the grant ended', notes_before, notes_after;
+  end if;
+
+  if members_after = members_before then
+    raise notice 'PASS: and every person is still on the account';
+  else
+    raise notice 'FAIL: people went from % to % when the grant ended',
+      members_before, members_after;
+  end if;
+
+  -- A grant that has not started yet is not a grant.
+  update public.plan_grants
+    set starts_at = now() + interval '1 day', ends_at = now() + interval '30 days'
+    where id = the_grant;
+  if (private.entitlement(a_account)).meetings_per_month = before_meetings then
+    raise notice 'PASS: a grant dated in the future does nothing until it starts';
+  else
+    raise notice 'FAIL: a grant that has not started is already raising the limit';
+  end if;
+
+  delete from public.plan_grants where id = the_grant;
+end $$;
+reset role;
+
+\echo '--- 43f. the admin screen refuses everybody else ---'
+
+do $$
+declare
+  me uuid;
+  refused int := 0;
+begin
+  select id into me from auth.users where email = 'a@example.com';
+  perform set_config('request.jwt.claim.sub', me::text, true);
+  set local role authenticated;
+
+  if public.am_i_admin() then
+    raise notice 'FAIL: an ordinary person is reported as an admin';
+  else
+    raise notice 'PASS: an ordinary person is not an admin';
+  end if;
+
+  -- `exception when others` USED TO BE HERE AND IT HID A REAL BUG. `admin_list_grants` was
+  -- broken -- it promised `owner_email text` and handed back auth.users.email, which Supabase
+  -- declares varchar(255) -- so every call to it raised, and a block that counts any raise as a
+  -- refusal counted the broken function as proof the lock worked. 438 checks were green and the
+  -- screen would not load. The reason now has to be `not_admin`, the word assert_admin raises,
+  -- and anything else is reported as the failure it is. Section 43l then opens all six.
+  begin perform public.admin_list_codes(10);
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_list_codes refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_list_waitlist(10);
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_list_waitlist refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_list_grants();
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_list_grants refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_revoke_code(gen_random_uuid());
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_revoke_code refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_create_codes(1, 'access', null, null, 1, null, 'x');
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_create_codes refused for the wrong reason: %', sqlerrm; end if; end;
+  begin perform public.admin_signup_gate();
+  exception when others then if sqlerrm = 'not_admin' then refused := refused + 1;
+    else raise notice 'FAIL: admin_signup_gate refused for the wrong reason: %', sqlerrm; end if; end;
+
+  if refused = 6 then
+    raise notice 'PASS: all six admin doors refuse an ordinary signed-in person, and say not_admin';
+  else
+    raise notice 'FAIL: only % of the 6 admin doors refused with not_admin', refused;
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+-- And the three public doors the no-login server function uses are shut to the app as well.
+-- They answer people with no account at all, so a person signed in must not reach them either.
+do $$
+declare
+  me uuid;
+  refused int := 0;
+begin
+  select id into me from auth.users where email = 'a@example.com';
+  perform set_config('request.jwt.claim.sub', me::text, true);
+  set local role authenticated;
+
+  begin perform public.signup_gate(); exception when insufficient_privilege then refused := refused + 1; end;
+  begin perform public.reserve_access_code('GYAN-AAAAAAAAAA', 'x@example.com');
+  exception when insufficient_privilege then refused := refused + 1; end;
+  begin perform public.join_waitlist('x@example.com', 'why');
+  exception when insufficient_privilege then refused := refused + 1; end;
+
+  if refused = 3 then
+    raise notice 'PASS: the three no-login doors refuse a signed-in person too';
+  else
+    raise notice 'FAIL: only % of the 3 no-login doors refused', refused;
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+\echo '--- 43g. a code never says whether it exists ---'
+
+do $$
+declare
+  real_but_used text;
+  answers boolean[];
+begin
+  real_but_used := private.new_access_code();
+  insert into public.access_codes (code, kind, max_uses, uses_used)
+    values (real_but_used, 'access', 1, 1);
+
+  -- A code that was never made, and a code that exists but is spent, must be indistinguishable.
+  -- Rate limiting is turned off for this check so the two calls are compared on their own merits.
+  update public.security_settings set per_person_per_hour = null where kind = 'access_code_attempt';
+
+  answers := array[
+    public.reserve_access_code('GYAN-ZZZZZZZZZZ', 'probe1@example.com'),
+    public.reserve_access_code(real_but_used, 'probe2@example.com')
+  ];
+
+  if answers[1] = false and answers[2] = false then
+    raise notice 'PASS: a code that never existed and a spent one give the same answer';
+  else
+    raise notice 'FAIL: the two answers differ: % and %', answers[1], answers[2];
+  end if;
+
+  update public.security_settings set per_person_per_hour = 10 where kind = 'access_code_attempt';
+end $$;
+reset role;
+
+\echo '--- 43h. guessing is rate limited ---'
+
+do $$
+declare
+  i int := 0;
+  stopped_at int := 0;
+begin
+  -- Eleven tries against the limit of ten. The eleventh must raise rather than answer false,
+  -- because "wrong, and stop asking" is a different thing from "wrong".
+  while i < 11 loop
+    i := i + 1;
+    begin
+      perform public.reserve_access_code('GYAN-QQQQQQQQQQ', 'guesser@example.com');
+    exception when others then
+      if sqlerrm like '%rate_limited%' then stopped_at := i; exit; end if;
+    end;
+  end loop;
+
+  if stopped_at = 11 then
+    raise notice 'PASS: the eleventh try in an hour from one address is refused outright';
+  else
+    raise notice 'FAIL: guessing was stopped at try % (expected 11)', stopped_at;
+  end if;
+end $$;
+reset role;
+
+\echo '--- 43i. every code event is written down ---'
+
+do $$
+declare
+  kinds text[];
+begin
+  select array_agg(distinct action order by action) into kinds
+  from public.audit_log
+  where action in ('access_code_use', 'grant_start', 'waitlist_join');
+
+  if 'access_code_use' = any(kinds) and 'grant_start' = any(kinds) then
+    raise notice 'PASS: using a code and starting a grant are both in the audit log';
+  else
+    raise notice 'FAIL: the audit log is missing some of them: %', array_to_string(kinds, ', ');
+  end if;
+end $$;
+reset role;
+
+-- Put the switch back, so anything added after this section starts from the shipped state.
+do $$
+begin
+  update public.security_settings set switched_on = false where kind = 'invite_required';
+end $$;
+reset role;
+
+\echo '--- 43j. two people cannot both reserve the last use of a code ---'
+
+-- The sequential version of this is 43d. This one proves the LOCK rather than the counting:
+-- without `for update` in reserve_access_code, two transactions reading at the same moment both
+-- see nothing held and both say yes. It cannot be driven from one session here -- a single
+-- connection has no second transaction to race against -- so what is checked is that the lock is
+-- really in the function, and that the counting it protects still holds afterwards.
+do $$
+declare
+  body text;
+  one_use text;
+begin
+  select pg_catalog.pg_get_functiondef(p.oid) into body
+  from pg_catalog.pg_proc p
+  join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'reserve_access_code';
+
+  if body like '%for update%' then
+    raise notice 'PASS: reserving a code locks the code row, so two at once cannot both win';
+  else
+    raise notice 'FAIL: reserve_access_code does not lock the code row';
+  end if;
+
+  -- And the behaviour it protects, once more, after the lock was added.
+  one_use := private.new_access_code();
+  insert into public.access_codes (code, kind, max_uses) values (one_use, 'access', 1);
+  if public.reserve_access_code(one_use, 'lock1@example.com')
+     and not public.reserve_access_code(one_use, 'lock2@example.com') then
+    raise notice 'PASS: the first reservation wins and the second is refused';
+  else
+    raise notice 'FAIL: the two reservations did not behave as one winner and one loser';
+  end if;
+end $$;
+
+\echo '--- 43k. no function in public is executable by a signed-out visitor ---'
+
+-- THIS CHECK EXISTS BECAUSE A REAL MISTAKE GOT PAST EVERYTHING ELSE on 2026-12-31.
+--
+-- `get_plan_and_usage` was rewritten this round to read the entitlement function, and rewriting
+-- it meant DROPPING it rather than replacing it, because its return columns changed. `create or
+-- replace` keeps the permissions of the function it replaces. `drop` and `create` do not -- and
+-- a freshly created function in Postgres is executable by PUBLIC, which includes `anon`.
+--
+-- So for a few hours the migration quietly granted a signed-out visitor the right to call it.
+-- Nothing leaked, because the function raises `not_signed_in` when auth.uid() is null, but that
+-- is luck rather than design, and the permission sweep above would never have found it: it
+-- sweeps TABLES. The standing rule in __tests__/migrations-test.ts -- signed out visitors get no
+-- access -- had no teeth at the function level at all until this.
+do $$
+declare
+  open_to_anon text[] := '{}';
+  r record;
+begin
+  for r in
+    select p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid) as args
+    from pg_catalog.pg_proc p
+    join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+  loop
+    open_to_anon := open_to_anon || (r.proname || '(' || r.args || ')');
+  end loop;
+
+  if cardinality(open_to_anon) = 0 then
+    raise notice 'PASS: not one function in public can be called by a signed-out visitor';
+  else
+    raise notice 'FAIL: these are callable by anon: %', array_to_string(open_to_anon, ', ');
+  end if;
+end $$;
+
+\echo '--- 43l. every admin door really OPENS for an admin, with rows behind it ---'
+
+-- THIS CHECK EXISTS BECAUSE 438 GREEN CHECKS SHIPPED A SCREEN THAT COULD NOT LOAD, on 2027-01-01.
+--
+-- `admin_list_grants` promised `owner_email text` and selected `auth.users.email`, which Supabase
+-- declares `varchar(255)`. Postgres refuses that with 42804, "structure of query does not match
+-- function result type". The stand-in in 01-supabase-stand-ins.sql has said `varchar(255)` since
+-- the reminders sweep died of the same thing on 22 December, so this database WAS telling the
+-- truth -- but the only calls to the function sat inside 43f, which was trying to prove the door
+-- was shut and counted `when others` as a refusal. A broken function looked like a working lock.
+--
+-- So: the checks proved six doors were shut and never once proved they opened. This section opens
+-- every one of them, as a real admin, with rows behind them, and reads what comes back. A door
+-- that refuses an admin fails here; a door that refuses everybody still fails in 43f.
+do $$
+declare
+  me uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  my_account uuid;
+  pro_id uuid;
+  the_code text;
+  code_id uuid;
+  the_grant uuid;
+  rows_back int;
+  made text[];
+begin
+  select id into my_account from public.accounts where owner_id = me;
+  select id into pro_id from public.plans where name = 'Pro';
+
+  -- Something for each list to find, so none of them is checked only against emptiness.
+  the_code := private.new_access_code();
+  insert into public.access_codes (code, kind, grant_plan_id, grant_months, max_uses, note)
+  values (the_code, 'access_grant', pro_id, 3, 5, 'check 43l')
+  returning id into code_id;
+  insert into public.access_code_reservations (code_id, email, expires_at, consumed_at)
+  values (code_id, 'a@example.com', now() + interval '30 minutes', now());
+  insert into public.waitlist (email, reason) values ('waiting-43l@example.com', 'to be checked')
+  on conflict (email) do nothing;
+  the_grant := private.start_grant(my_account, pro_id, 3, code_id, null);
+
+  update public.profiles set is_admin = true where id = me;
+  perform set_config('request.jwt.claim.sub', me::text, true);
+  set local role authenticated;
+
+  if public.am_i_admin() then
+    raise notice 'PASS: an admin is reported as an admin';
+  else
+    raise notice 'FAIL: an admin is not reported as an admin';
+  end if;
+
+  -- `select count(*) from`, never `perform`. The return type of a set-returning function is
+  -- checked when its rows are actually built, so a call whose rows nobody asks for can hide the
+  -- very mismatch this section is here to catch.
+  select count(*) into rows_back from public.admin_list_codes(200);
+  if rows_back > 0 then
+    raise notice 'PASS: admin_list_codes opens and returns % codes', rows_back;
+  else
+    raise notice 'FAIL: admin_list_codes opened but returned nothing';
+  end if;
+
+  select count(*) into rows_back from public.admin_list_waitlist(500);
+  if rows_back > 0 then
+    raise notice 'PASS: admin_list_waitlist opens and returns % waiting', rows_back;
+  else
+    raise notice 'FAIL: admin_list_waitlist opened but returned nothing';
+  end if;
+
+  select count(*) into rows_back from public.admin_list_grants();
+  if rows_back > 0 then
+    raise notice 'PASS: admin_list_grants opens and returns % live grants', rows_back;
+  else
+    raise notice 'FAIL: admin_list_grants opened but returned nothing';
+  end if;
+
+  -- The one the founder saw: the email column, read back and compared.
+  if exists (select 1 from public.admin_list_grants() g where g.owner_email = 'a@example.com') then
+    raise notice 'PASS: and the grant names the owner by email';
+  else
+    raise notice 'FAIL: admin_list_grants did not name the owner';
+  end if;
+
+  if public.admin_signup_gate() is not null then
+    raise notice 'PASS: admin_signup_gate opens and answers';
+  else
+    raise notice 'FAIL: admin_signup_gate answered nothing';
+  end if;
+
+  -- Making and revoking, which are the two that write.
+  select array_agg(c.code) into made
+  from public.admin_create_codes(2, 'access', null, null, 1, null, 'check 43l batch') c;
+  if cardinality(made) = 2 and made[1] <> made[2] then
+    raise notice 'PASS: admin_create_codes opens and hands back 2 different codes';
+  else
+    raise notice 'FAIL: admin_create_codes did not hand back two distinct codes';
+  end if;
+
+  -- Read back through the admin door, not off the table: `authenticated` has no grant on
+  -- access_codes at all, which is the point of the design, so reading it here would fail for a
+  -- reason that has nothing to do with revoking.
+  perform public.admin_revoke_code(code_id);
+  if exists (select 1 from public.admin_list_codes(200) c
+             where c.code = the_code and c.revoked_at is not null) then
+    raise notice 'PASS: admin_revoke_code opens and revokes';
+  else
+    raise notice 'FAIL: admin_revoke_code did not revoke';
+  end if;
+
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true);
+
+  -- The nightly sweep's reader has the same shape and the same bug, and nobody would ever have
+  -- seen it fail: it runs at 3am with no screen in front of it. Checked here as the owner of the
+  -- database, because it is granted to service_role alone.
+  update public.plan_grants set ends_at = now() + interval '7 days' where id = the_grant;
+  select count(*) into rows_back from public.grants_needing_warning(array[7, 0]);
+  if rows_back > 0 then
+    raise notice 'PASS: grants_needing_warning opens and finds % grant(s) to warn about', rows_back;
+  else
+    raise notice 'FAIL: grants_needing_warning found nothing 7 days out';
+  end if;
+
+  -- Put everything back, so later runs and later sections see the database they expect.
+  delete from public.plan_grants where id = the_grant;
+  update public.profiles set is_admin = false where id = me;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+\echo '--- 43m. a code cannot be born already expired ---'
+
+-- The admin screen's expiry box asks for a whole number of DAYS from today, so it cannot send a
+-- date that has gone by. This is the rule in the database, for everything that is not the screen.
+-- A code refused the moment it is handed over is worse than no code at all: the person typing it
+-- is told only that it did not work, which is exactly what a guess is told.
+do $$
+declare
+  me uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
+  made text;
+  when_it_dies timestamptz;
+  refused boolean := false;
+begin
+  update public.profiles set is_admin = true where id = me;
+  perform set_config('request.jwt.claim.sub', me::text, true);
+  set local role authenticated;
+
+  select c.code, c.expires_at into made, when_it_dies
+  from public.admin_create_codes(1, 'access', null, null, 1, now() + interval '30 days', '43m') c;
+  if made is not null and when_it_dies > now() then
+    raise notice 'PASS: a code with an expiry 30 days out is made and carries the date';
+  else
+    raise notice 'FAIL: a code with a future expiry was not made properly';
+  end if;
+
+  begin
+    perform public.admin_create_codes(1, 'access', null, null, 1, now() - interval '1 day', '43m');
+  exception when others then
+    refused := sqlerrm = 'expiry_in_the_past';
+    if not refused then raise notice 'FAIL: refused for the wrong reason: %', sqlerrm; end if;
+  end;
+  if refused then
+    raise notice 'PASS: a code dated in the past is refused, and says why';
+  else
+    raise notice 'FAIL: a code dated in the past was made anyway';
+  end if;
+
+  -- And the expiry really bites: the same code, aged by hand, stops working. The role goes back
+  -- first -- `authenticated` has no grant on access_codes at all, which is the design, so the
+  -- update has to be made as the owner of the database rather than as the founder.
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true);
+  update public.access_codes set expires_at = now() - interval '1 minute' where code = made;
+  if not public.reserve_access_code(made, 'too-late-43m@example.com') then
+    raise notice 'PASS: once the date has gone by the code is refused';
+  else
+    raise notice 'FAIL: an expired code still let somebody in';
+  end if;
+
+  update public.profiles set is_admin = false where id = me;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+-- ---------------------------------------------------------------------------
+-- 43n. A LOCKED ACCOUNT CAN DO NOTHING. Proved at every door, by trying each one.
+-- ---------------------------------------------------------------------------
+-- This is the check the whole of 20270102100000 rests on. Sign up no longer refuses anybody, so
+-- the ONLY thing standing between a stranger with a Google account and a working copy of Gyan is
+-- that a locked account is turned away everywhere. "Everywhere" is five functions, and every one
+-- of them is tried here rather than read.
+--
+-- Each is asked twice -- locked, then admitted -- because a check that only ever sees `no` would
+-- still pass if the function had been broken into saying `no` to everybody.
+\echo '--- 43n. a locked account is turned away at every door ---'
+do $$
+declare
+  locked_user uuid := gen_random_uuid();
+  locked_acct uuid;
+  refused boolean;
+  why text;
+  left_today integer;
+  seats integer;
+  over integer;
+begin
+  update public.security_settings set switched_on = true where kind = 'invite_required';
+  insert into auth.users (id, email) values (locked_user, 'locked-43n@example.com');
+  select id into locked_acct from public.accounts where owner_id = locked_user;
+
+  if locked_acct is null then
+    raise notice 'FAIL: signing up with no code made no account at all';
+    return;
+  end if;
+
+  -- 1. Every creation door in Gyan. All fourteen go through this one function.
+  refused := false; why := '';
+  begin
+    perform private.assert_under_limit(locked_acct);
+  exception when others then
+    refused := true; why := sqlerrm;
+  end;
+  if refused and why like '%not_admitted%' then
+    raise notice 'PASS: a locked account cannot create anything (%)', why;
+  else
+    raise notice 'FAIL: a locked account got past assert_under_limit: %', coalesce(nullif(why, ''), 'no error at all');
+  end if;
+
+  -- 2. The side chat. A NUMBER, not an exception, because get_plan_and_usage reads it to draw
+  --    a screen -- so zero is the refusal.
+  left_today := private.chat_questions_left(locked_acct, locked_user);
+  if left_today = 0 then
+    raise notice 'PASS: a locked account has 0 chat questions left';
+  else
+    raise notice 'FAIL: a locked account has % chat questions left', left_today;
+  end if;
+
+  -- 3. Adding a person.
+  seats := private.seats_allowed(locked_acct);
+  if seats = 0 then
+    raise notice 'PASS: a locked account is allowed 0 seats';
+  else
+    raise notice 'FAIL: a locked account is allowed % seats', seats;
+  end if;
+
+  -- 4. Recording length. This returns the ALLOWANCE when over and null when under, so 0 is the
+  --    refusal and null would be the opposite -- which is exactly the kind of inversion worth a
+  --    check of its own.
+  over := private.over_meeting_limit(locked_acct, 1);
+  if over = 0 then
+    raise notice 'PASS: a locked account is over the meeting limit at one second';
+  else
+    raise notice 'FAIL: a locked account is allowed a recording: over_meeting_limit = %',
+      coalesce(over::text, 'null (no limit)');
+  end if;
+
+  -- 5. The meeting bot.
+  refused := false; why := '';
+  begin
+    perform private.assert_bot_allowed(locked_acct);
+  exception when others then
+    refused := true; why := sqlerrm;
+  end;
+  if refused and why like '%not_admitted%' then
+    raise notice 'PASS: a locked account cannot send a bot (%)', why;
+  else
+    raise notice 'FAIL: a locked account got past assert_bot_allowed: %', coalesce(nullif(why, ''), 'no error at all');
+  end if;
+
+  -- NOW ADMIT IT, and ask the same five again. Without this half, a function that had been
+  -- broken into refusing everybody would sail through every check above.
+  update public.accounts set admitted_at = now() where id = locked_acct;
+
+  refused := false;
+  begin
+    perform private.assert_under_limit(locked_acct);
+  exception when others then
+    refused := true; why := sqlerrm;
+  end;
+  if not refused then
+    raise notice 'PASS: and once admitted, the same account may create things again';
+  else
+    raise notice 'FAIL: an admitted account is still refused: %', why;
+  end if;
+
+  if private.chat_questions_left(locked_acct, locked_user) > 0
+     and private.seats_allowed(locked_acct) > 0
+     and private.over_meeting_limit(locked_acct, 1) is null then
+    raise notice 'PASS: and its chat, seats and recording limits are back to the plan';
+  else
+    raise notice 'FAIL: an admitted account still reads as locked: chat %, seats %, over %',
+      private.chat_questions_left(locked_acct, locked_user),
+      private.seats_allowed(locked_acct),
+      coalesce(private.over_meeting_limit(locked_acct, 1)::text, 'null');
+  end if;
+end $$;
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 43o. admit_with_code is the way out, and it is the ONLY way out.
+-- ---------------------------------------------------------------------------
+\echo '--- 43o. a code lets a locked account in, and applies its grant ---'
+do $$
+declare
+  newbie uuid := gen_random_uuid();
+  acct uuid;
+  plain text;
+  granted text;
+  grant_only text;
+  pro_id uuid;
+  row_back record;
+begin
+  update public.security_settings set switched_on = true where kind = 'invite_required';
+  insert into auth.users (id, email) values (newbie, 'admits-43o@example.com');
+  select id into acct from public.accounts where owner_id = newbie;
+
+  select id into pro_id from public.plans where name = 'Pro' limit 1;
+  plain := private.new_access_code();
+  granted := private.new_access_code();
+  grant_only := private.new_access_code();
+  insert into public.access_codes (code, kind, max_uses) values (plain, 'access', 5);
+  insert into public.access_codes (code, kind, grant_plan_id, grant_months, max_uses)
+    values (granted, 'access_grant', pro_id, 3, 5);
+  insert into public.access_codes (code, kind, grant_plan_id, grant_months, max_uses)
+    values (grant_only, 'grant', pro_id, 3, 5);
+
+  -- Become the locked person.
+  perform set_config('request.jwt.claim.sub', newbie::text, true);
+  set local role authenticated;
+
+  if not public.am_admitted() then
+    raise notice 'PASS: the locked account is told it is not in yet';
+  else
+    raise notice 'FAIL: a locked account reports itself admitted';
+  end if;
+
+  -- A 'grant' code is for an account that is already in. It must not open the door, or somebody
+  -- would get in AND get a plan out of a code meant only for the second of those.
+  select * into row_back from public.admit_with_code(grant_only);
+  if not row_back.ok then
+    raise notice 'PASS: a grant-only code does not open the door';
+  else
+    raise notice 'FAIL: a grant-only code let somebody in';
+  end if;
+
+  select * into row_back from public.admit_with_code('GYAN-NOTAREALCODE');
+  if not row_back.ok then
+    raise notice 'PASS: a code that does not exist is refused';
+  else
+    raise notice 'FAIL: a made-up code let somebody in';
+  end if;
+
+  -- The real one, carrying Pro for three months.
+  select * into row_back from public.admit_with_code(granted);
+  if row_back.ok and row_back.plan_name = 'Pro' and row_back.ends_at > now() then
+    raise notice 'PASS: an access_grant code admits the account AND names the plan (% until %)',
+      row_back.plan_name, row_back.ends_at::date;
+  else
+    raise notice 'FAIL: admit_with_code gave ok=%, plan=%', row_back.ok, row_back.plan_name;
+  end if;
+
+  if public.am_admitted() then
+    raise notice 'PASS: and the account now reports itself admitted';
+  else
+    raise notice 'FAIL: the code was accepted but the account is still locked';
+  end if;
+
+  -- Asking again is not an error. The gate screen redeems a remembered code the moment it
+  -- loads, and two copies of that screen must not turn the second into something to read.
+  select * into row_back from public.admit_with_code(plain);
+  if row_back.ok then
+    raise notice 'PASS: asking again when already in is answered yes, not raised';
+  else
+    raise notice 'FAIL: an already-admitted account was refused on a second try';
+  end if;
+
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true);
+
+  -- AND IT DID NOT SPEND A SECOND CODE DOING IT. `plain` above must be untouched: an account
+  -- that is already in takes nothing.
+  if (select uses_used from public.access_codes where code = plain) = 0 then
+    raise notice 'PASS: and being already in spends no further code';
+  else
+    raise notice 'FAIL: a second code was burned by an account that was already in';
+  end if;
+
+  if (select count(*) from public.plan_grants where account_id = acct and revoked_at is null) = 1 then
+    raise notice 'PASS: exactly one grant was started, not two';
+  else
+    raise notice 'FAIL: % grants on one account',
+      (select count(*) from public.plan_grants where account_id = acct);
+  end if;
+
+  if exists (select 1 from public.audit_log where account_id = acct and action = 'account_admitted') then
+    raise notice 'PASS: being let in is written down in the audit log';
+  else
+    raise notice 'FAIL: nothing in the audit log says the account was let in';
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+-- ---------------------------------------------------------------------------
+-- 43p. Somebody invited to a team seat gets in without a code of their own.
+-- ---------------------------------------------------------------------------
+-- THIS WAS SIMPLY BROKEN BEFORE. accept_invite runs AFTER a normal sign up, so with the gate on
+-- an invited team member used to be refused at the door unless they also had an access code --
+-- and nobody would ever have sent them one. They are let in now because a team that is already
+-- in, inviting them by name, is an invitation.
+\echo '--- 43p. an invited team member is let in by the team, not by a code ---'
+do $$
+declare
+  joiner uuid := gen_random_uuid();
+  own_acct uuid;
+  team_acct uuid;
+begin
+  update public.security_settings set switched_on = true where kind = 'invite_required';
+  insert into auth.users (id, email) values (joiner, 'joiner-43p@example.com');
+  select id into own_acct from public.accounts where owner_id = joiner;
+
+  -- Their own account is born locked, exactly like anybody else's with no code.
+  if (select admitted_at is null from public.accounts where id = own_acct) then
+    raise notice 'PASS: an invited person''s own account is still born locked';
+  else
+    raise notice 'FAIL: the invited person''s own account was admitted for no reason';
+  end if;
+
+  -- Now put them in somebody else's admitted account, which is what accept_invite does.
+  select id into team_acct from public.accounts where admitted_at is not null limit 1;
+  insert into public.account_members (account_id, user_id, role)
+  values (team_acct, joiner, 'member');
+
+  perform set_config('request.jwt.claim.sub', joiner::text, true);
+  set local role authenticated;
+  if public.am_admitted() then
+    raise notice 'PASS: but belonging to a team that IS in lets them in';
+  else
+    raise notice 'FAIL: an invited team member is still staring at a code box';
+  end if;
+  reset role;
+end $$;
+reset role; reset request.jwt.claim.sub;
+
+-- ---------------------------------------------------------------------------
+-- 43q. The migration admitted everybody who already had an account.
+-- ---------------------------------------------------------------------------
+-- The fear, checked rather than asserted. Being locked out by a migration would be the worst
+-- possible outcome of this change, and it is the one thing nobody would find out about from a
+-- passing test suite.
+\echo '--- 43q. nobody who already had an account was locked by the migration ---'
+do $$
+declare
+  stragglers int;
+begin
+  -- Everybody in 01-supabase-stand-ins.sql was made before the gate was ever switched on, so
+  -- not one of them may be locked. The accounts deliberately locked by checks above all belong
+  -- to users whose address ends in a check number, and they are excluded by name.
+  select count(*) into stragglers
+  from public.accounts a
+  join auth.users u on u.id = a.owner_id
+  where a.admitted_at is null
+    and u.email in ('a@example.com', 'b@example.com', 'c@example.com');
+
+  if stragglers = 0 then
+    raise notice 'PASS: every account that existed before the migration is admitted';
+  else
+    raise notice 'FAIL: % accounts that existed before the migration are locked', stragglers;
+  end if;
+end $$;
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 43r. validate_access_code answers without holding anything.
+-- ---------------------------------------------------------------------------
+-- The sign up screen asks this before sending somebody to Google, since there is no longer an
+-- address to reserve a code against. The thing that would make it dangerous is if it quietly
+-- held a use, so that is what is checked.
+\echo '--- 43r. a code can be checked without being held ---'
+do $$
+declare
+  the_code text;
+  held_before int;
+  held_after int;
+begin
+  the_code := private.new_access_code();
+  insert into public.access_codes (code, kind, max_uses) values (the_code, 'access', 1);
+
+  select count(*) into held_before from public.access_code_reservations;
+
+  if public.validate_access_code(the_code, '203.0.113.7') then
+    raise notice 'PASS: a good code is recognised without an email address';
+  else
+    raise notice 'FAIL: a good code was not recognised';
+  end if;
+
+  select count(*) into held_after from public.access_code_reservations;
+  if held_after = held_before then
+    raise notice 'PASS: and checking it held nothing and wrote nothing';
+  else
+    raise notice 'FAIL: checking a code left % new reservation(s) behind', held_after - held_before;
+  end if;
+
+  if (select uses_used from public.access_codes where code = the_code) = 0 then
+    raise notice 'PASS: and spent none of its uses';
+  else
+    raise notice 'FAIL: checking a code spent one of its uses';
+  end if;
+
+  if not public.validate_access_code('GYAN-NOTAREALCODE', '203.0.113.7') then
+    raise notice 'PASS: a made-up code is not recognised';
+  else
+    raise notice 'FAIL: a made-up code was recognised';
+  end if;
+end $$;
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 43s. Every door the signed-out server function knocks on really OPENS for it.
+-- ---------------------------------------------------------------------------
+-- THE MIRROR OF 43k, which proves these same doors are SHUT to a signed-out visitor. A door
+-- that is shut to everybody is not a door, and 43k on its own cannot tell the two apart.
+--
+-- WHAT IT WOULD AND WOULD NOT HAVE CAUGHT, said honestly, because the first version of this
+-- comment claimed a scalp it had not taken. `validate_access_code` was written with no
+-- `grant ... to service_role` line, and that turned out NOT to be a bug: the security baseline
+-- sets `alter default privileges in schema public grant execute on functions to service_role`,
+-- so every new function in public is callable by it already. This check passed either way.
+--
+-- It earns its place against the other direction. A `revoke execute ... from service_role`
+-- written one word too wide, or a future tightening of those default privileges, would shut
+-- the server function out of doors only it is allowed through -- and the symptom would be the
+-- sign-up screen telling somebody a perfectly good code did not work, with nothing in the app
+-- and nothing in these checks to say why.
+\echo '--- 43s. the signed-out server function can open the doors it needs ---'
+do $$
+declare
+  the_code text;
+  opened int := 0;
+  shut text := '';
+begin
+  reset role;
+  the_code := private.new_access_code();
+  insert into public.access_codes (code, kind, max_uses) values (the_code, 'access', 5);
+
+  set local role service_role;
+
+  begin
+    perform public.signup_gate();
+    opened := opened + 1;
+  exception when insufficient_privilege then shut := shut || ' signup_gate';
+  end;
+
+  begin
+    perform public.reserve_access_code(the_code, 'service-43s@example.com');
+    opened := opened + 1;
+  exception when insufficient_privilege then shut := shut || ' reserve_access_code';
+  end;
+
+  begin
+    perform public.validate_access_code(the_code, '203.0.113.9');
+    opened := opened + 1;
+  exception when insufficient_privilege then shut := shut || ' validate_access_code';
+  end;
+
+  begin
+    perform public.join_waitlist('service-43s-waiting@example.com', 'because');
+    opened := opened + 1;
+  exception when insufficient_privilege then shut := shut || ' join_waitlist';
+  end;
+
+  reset role;
+
+  if opened = 4 then
+    raise notice 'PASS: all 4 no-login doors open for the server function that calls them';
+  else
+    raise notice 'FAIL: % of 4 opened; refused for lack of a grant:%', opened, shut;
+  end if;
+end $$;
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 43t. Being taken off a team does not lock anybody out of Gyan.
+-- ---------------------------------------------------------------------------
+-- THE CHECK THAT WAS MISSING, AND THE BUG IT WOULD HAVE CAUGHT. 20270102100000 added
+-- accounts.admitted_at and was careful about the two places an account is born -- the backfill
+-- and handle_new_user. It missed the third: public.remove_member also makes an account, for the
+-- person being taken off a team, so they are not left belonging to nothing. That insert named
+-- owner_id and plan_id and nothing else, so admitted_at came out null and somebody who had been
+-- using Gyan on a team all week was removed from it and met "One last step -- enter your access
+-- code", holding no code and with nobody to ask. 20270102120000 fixes it.
+--
+-- The gate is switched OFF for the whole of this section, on purpose. The lockout had nothing to
+-- do with invite-only: is_admitted and am_admitted read admitted_at alone and never look at
+-- security_settings, so this happened whether the gate was on or off. A check that only ran with
+-- the gate on would have called this an invite-only quirk.
+--
+-- Every step is the real function: claim_invite makes the invite, accept_invite joins the team
+-- (which is what deletes the joiner's own workspace), remove_member takes them off again.
+\echo '--- 43t. somebody removed from a team can still use gyan ---'
+do $$
+declare
+  boss uuid := gen_random_uuid();
+  mate uuid := gen_random_uuid();
+  boss_acct uuid;
+  mate_own uuid;
+  pro_plan uuid;
+  tok text;
+  fresh uuid;
+  still_mine integer;
+  refused boolean;
+  why text;
+begin
+  update public.security_settings set switched_on = false where kind = 'invite_required';
+
+  insert into auth.users (id, email) values (boss, 'boss-43t@example.com');
+  insert into auth.users (id, email) values (mate, 'mate-43t@example.com');
+
+  select id into boss_acct from public.accounts where owner_id = boss;
+  select id into mate_own  from public.accounts where owner_id = mate;
+
+  -- Free has one seat, so the boss needs a plan with room for somebody else.
+  select p.id into pro_plan from public.plans p where p.name = 'Pro';
+  update public.accounts set plan_id = pro_plan where id = boss_acct;
+
+  -- The real invite. claim_invite is the server-only function the team edge function calls.
+  select c.invite_token into tok from public.claim_invite(boss, 'mate-43t@example.com') c;
+
+  -- The real join. This is what deletes mate's own empty workspace and makes them a member.
+  perform set_config('request.jwt.claim.sub', mate::text, true);
+  set local role authenticated;
+  perform public.accept_invite(tok);
+  reset role;
+
+  if exists (select 1 from public.accounts where id = mate_own) then
+    raise notice 'FAIL: accept_invite left the joiner their own workspace, so this check proves nothing';
+    return;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', mate::text, true);
+  set local role authenticated;
+  if not public.am_admitted() then
+    raise notice 'FAIL: the team member could not use gyan even before being removed';
+    reset role;
+    return;
+  end if;
+  reset role;
+
+  -- The real removal.
+  perform set_config('request.jwt.claim.sub', boss::text, true);
+  set local role authenticated;
+  select r.new_account_id into fresh from public.remove_member(mate) r;
+  reset role;
+
+  if fresh is null then
+    raise notice 'FAIL: remove_member gave the removed person no workspace at all';
+    return;
+  end if;
+  raise notice 'PASS: a removed team member is handed a fresh workspace';
+
+  -- THE CHECK. Before 20270102120000 this said null and the next three said FAIL.
+  if (select a.admitted_at is not null from public.accounts a where a.id = fresh) then
+    raise notice 'PASS: and that workspace is admitted, not locked';
+  else
+    raise notice 'FAIL: the fresh workspace is LOCKED -- removing somebody from a team locks them out of gyan';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', mate::text, true);
+  set local role authenticated;
+  if public.am_admitted() then
+    raise notice 'PASS: so they never see the code screen';
+  else
+    raise notice 'FAIL: they are staring at a code box for a code nobody sent them';
+  end if;
+  reset role;
+
+  -- Not just the screen: the doors themselves. assert_under_limit is the one function all
+  -- fourteen creation doors in Gyan go through, so this is every one of them at once.
+  refused := false; why := '';
+  begin
+    perform private.assert_under_limit(fresh);
+  exception when others then
+    refused := true; why := sqlerrm;
+  end;
+  if not refused then
+    raise notice 'PASS: and they can make a note, on every door at once';
+  else
+    raise notice 'FAIL: they cannot make a note: %', why;
+  end if;
+
+  -- The flip side, worth one line: the boss keeps the notes, which is the founder's decision and
+  -- has nothing to do with admission. If this ever changes, somebody has deleted data.
+  select count(*) into still_mine from public.account_members am where am.account_id = boss_acct;
+  if still_mine = 1 then
+    raise notice 'PASS: and the boss is alone on the team again';
+  else
+    raise notice 'FAIL: the team has % people on it, expected 1', still_mine;
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;

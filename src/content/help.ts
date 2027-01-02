@@ -2358,6 +2358,92 @@ export const HELP: Record<string, HelpEntry> = {
       },
     ],
   },
+  accessCode: {
+    id: 'accessCode',
+    title: 'Access codes',
+    sentences: [
+      'Gyan is invite-only while we are testing it, so the sign-up screen asks for a code.',
+      'Type the code we sent you into the box at the top, then fill in your email and password as usual. Capital letters do not matter, and you can leave the GYAN- off if you like.',
+      'If the code does not work, check it against the message we sent you. We cannot tell you why a code failed, so the same message covers every reason.',
+      'No code? Tap "No code? Join the waitlist" under the box and leave us your email.',
+    ],
+    lists: [
+      {
+        heading: 'If you are signing up with Google',
+        items: [
+          'Put the code in the box, then tap Continue with Google. You do not need to fill in Email or Password at all.',
+          'Pick any Google account you like. The code is not tied to one particular address.',
+          'If you tap Continue with Google without a code, you will be signed in and then asked for the code on a screen of its own. Typing it there does exactly the same thing.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/signup-code-390.png'),
+        alt: 'The Sign up screen on a phone with the access code box. The gyan mark and name lead the screen, then Create your account and Free to start. The panel below starts with a box labelled Access code showing GYAN-XXXXXXXXXX in a monospaced face, with the line Gyan is invite-only while we are testing under it and a blue link reading No code? Join the waitlist. The Email and Password boxes follow, then a glowing blue Sign up button.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/signup-code-1280.png'),
+        alt: 'The same Sign up screen with the access code box on a wide web window. The column keeps its narrow width and sits in the middle of the page.',
+      },
+    ],
+  },
+  waitlist: {
+    id: 'waitlist',
+    title: 'The waitlist',
+    sentences: [
+      'Gyan is invite-only while we are testing it. If you do not have a code, leave your email here and we will send you one.',
+      'Telling us what kind of meetings you have is optional, but it helps us decide who to invite next.',
+      'We only use your email to send you a code. Nothing is created and you have no account yet.',
+      'We cannot say how long it will take. We invite people as places open, so watch your inbox, and have a look in your spam folder.',
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/waitlist-390.png'),
+        alt: 'The waitlist screen on a phone. The heading reads Gyan is invite-only while it is being tested, with the line Tell us a little and we will email you a code when a place opens. A panel holds an Email box, a taller box labelled Why would you like Gyan with a grey example question inside it, the line Optional but it helps us decide who to invite next, a glowing blue Join the waitlist button, and the quiet line Your email is only used to send you a code. Already have an account? Log in sits at the bottom.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/waitlist-1280.png'),
+        alt: 'The same waitlist screen on a wide web window, the column centred rather than stretched across the page.',
+      },
+    ],
+  },
+  grantEnding: {
+    id: 'grantEnding',
+    title: 'When a free plan ends',
+    sentences: [
+      'Sometimes we put an account on a paid plan free of charge, for a set number of months. The panel at the top of Plan and usage says which plan, and the date it ends.',
+      'We email you 7 days before it ends, and again on the morning it ends.',
+      'Nothing is deleted when it ends. Every note you have made stays exactly where it is, and you can still read it, search it, export it and share it.',
+      'Everybody on the account keeps their login too. Nobody is removed.',
+    ],
+    lists: [
+      {
+        heading: 'What does change',
+        items: [
+          'The account goes back to the Free plan, so you can make fewer new notes each month.',
+          'You cannot add another person to the account until you are on a paid plan again. The people already on it stay.',
+          'Nothing is charged to you, ever. There is no card on the account and nothing renews.',
+        ],
+      },
+    ],
+    images: [
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/settings-plan-grant-390.png'),
+        alt: 'Plan and usage on a phone, with a free plan that is nearly over. The first panel reads Pro, Free until Jan 2 2027, Given by Gyan not paid for, then 3 days left in soft red, then the lines When it ends this account goes back to the Free plan. Every note stays, and everybody on the account keeps their login. The meetings meter below it reads 2 of 50 because the granted plan is the one in force.',
+      },
+      {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        source: require('../../docs/help/images/settings-plan-grant-1280.png'),
+        alt: 'The same Plan and usage screen on a wide web window, the panels in one centred column.',
+      },
+    ],
+  },
   signUp: {
     id: 'signUp',
     title: 'Sign up',

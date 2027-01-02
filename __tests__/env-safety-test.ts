@@ -273,10 +273,10 @@ describe('supabase/config.toml', () => {
     }
   });
 
-  test('and exactly SIX of them are allowed in without a Supabase token', () => {
+  test('and exactly SEVEN of them are allowed in without a Supabase token', () => {
     const toml = fs.readFileSync(path.join(root, 'supabase/config.toml'), 'utf8');
     const open = [...toml.matchAll(/\[functions\.([^\]]+)\]\s*\nverify_jwt = false/g)].map((m) => m[1]);
-    // These six, and only these six. Anything else appearing here is a mistake.
+    // These seven, and only these seven. Anything else appearing here is a mistake.
     //
     //   bot-webhook, calendar-webhook -- the bot service holds no Supabase token, so its
     //     signature is its whole identity, checked against MEETING_BOT_WEBHOOK_SECRET.
@@ -308,9 +308,31 @@ describe('supabase/config.toml', () => {
     //     token and one argument, can only ever turn reminders OFF and never on, and can read
     //     nothing at all. So the worst a leaked token achieves is the thing the link is for.
     //
+    // ONE MORE IN PROMPT 22.5, and it is argued for the same way:
+    //
+    //   access-code -- the code box on the sign up screen and the waitlist. It is open because
+    //     EVERYBODY IT SERVES IS SIGNED OUT BY DEFINITION: somebody on the sign up screen has no
+    //     account yet, and the only question they are asking is whether they may make one. There
+    //     is no token to ask for and no person to be.
+    //
+    //     What makes it safe is the same argument as unsubscribe: how little it can do. It takes
+    //     three actions and no others. It can answer one boolean (is sign up closed), say yes or
+    //     no about one code, and add one row to the waitlist. It can read no note, list nothing,
+    //     and name no person. It cannot CREATE an account -- the most it does is write a
+    //     reservation saying "this address has a good code", which is worth nothing on its own.
+    //     The gate itself is public.handle_new_user, a trigger in the database, which is where
+    //     it has to be: sign up also happens through Google, which never touches this function
+    //     or the screen in front of it.
+    //
+    //     And it is deliberately a bad thing to guess at. It never says WHY a code failed --
+    //     no such code, used up and expired are one answer -- because the difference between
+    //     those sentences is a map of which codes exist. The database counts ten tries an hour
+    //     per address and refuses the eleventh.
+    //
     // This list growing is the single most consequential change anybody can make to this
     // project, which is why it is written down as a number and not as a pattern.
     expect(open.sort()).toEqual([
+      'access-code',
       'bot-webhook',
       'calendar-oauth',
       'calendar-webhook',

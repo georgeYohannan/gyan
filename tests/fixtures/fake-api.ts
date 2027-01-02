@@ -209,6 +209,46 @@ export type FakeData = {
   planAndUsage: Row;
   /** The plans the test-only switch may offer. */
   switchablePlans: Row[];
+
+  // --- access codes, grants and the waitlist (prompt 22.5) ---
+  /** True closes sign up: the code box appears and a code is needed to finish. */
+  inviteRequired: boolean;
+  /**
+   * The codes the fake server accepts, and what each one does.
+   *
+   * A code NOT in here is refused, and so is one marked used, expired or revoked -- all with
+   * the same answer, because that is the rule the real one keeps: never say which.
+   */
+  accessCodes: Record<string, { kind: 'access' | 'access_grant' | 'grant'; state?: 'used' | 'expired' | 'revoked'; planName?: string; months?: number }>;
+  /** True makes this person a Gyan admin, so the admin screen opens. */
+  isGyanAdmin: boolean;
+  /** The codes the admin screen lists. */
+  adminCodes: Row[];
+  /** The people on the waitlist, as admin_list_waitlist hands them back. */
+  adminWaitlist: Row[];
+  /** The live grants the admin screen lists. */
+  adminGrants: Row[];
+  /**
+   * The accounts waiting for a code: signed in, but born locked.
+   *
+   * These can exist at all because of 20270102100000_born_locked.sql. Signing up with Google
+   * while the gate is on always works now; an account with no code is simply let in and locked.
+   */
+  adminLocked: Row[];
+  /**
+   * False means THIS person's account is one of those: locked, and shown the code screen in
+   * front of the whole app.
+   */
+  amAdmitted: boolean;
+  /**
+   * Admin reads that answer with a server error instead of rows.
+   *
+   * This exists because of a real morning: `admin_list_grants` was broken, the screen used
+   * `Promise.all`, and one failed read blanked all five panels -- so the founder was told there
+   * were no codes and nobody waiting when there were both, and the plan buttons never drew.
+   * Naming a read here makes exactly that happen on purpose.
+   */
+  brokenAdminReads: string[];
   /** The team, exactly as list_team hands it back. */
   team: Row;
   /** A plain message the team server function answers with instead of inviting. */
@@ -867,6 +907,146 @@ export const PLAN_FREE: Row = {
   bot_hours_used: 0,
 };
 
+/**
+ * The SAME Free plan, but with a live Pro grant on it (prompt 22.5).
+ *
+ * Note what this proves and what it does not. Every plan number here is Pro's, because the real
+ * get_plan_and_usage answers with the plan that is IN FORCE -- the better of the account's own
+ * plan and a live grant -- rather than with the account's row and a note beside it. A fixture
+ * that answered Free's numbers with a Pro grant attached would be testing a screen the database
+ * can never produce.
+ */
+export const PLAN_GRANTED: Row = {
+  ...PLAN_FREE,
+  plan_name: 'Pro',
+  plan_description: 'Stand-in numbers, for trying out the Plan screen.',
+  meetings_per_month: 50,
+  chat_messages_per_day: 200,
+  seats_included: 5,
+  max_meeting_minutes: 180,
+  bot_hours_per_month: 10,
+  grant_plan_name: 'Pro',
+  grant_ends_at: '2027-03-31T00:00:00Z',
+  grant_days_left: 90,
+};
+
+/** The same again, inside the last week, which is the state that takes the attention colour. */
+export const PLAN_GRANT_ENDING: Row = {
+  ...PLAN_GRANTED,
+  grant_ends_at: '2027-01-03T00:00:00Z',
+  grant_days_left: 3,
+};
+
+/** Codes for the admin screen. Invented, and none of them works anywhere. */
+export const ADMIN_CODES: Row[] = [
+  {
+    id: 'c0000000-0000-4000-8000-000000000001',
+    code: 'GYAN-7QX4M2KP9D',
+    kind: 'access',
+    plan_name: null,
+    grant_months: null,
+    max_uses: 10,
+    uses_used: 3,
+    expires_at: '2027-06-30T00:00:00Z',
+    revoked_at: null,
+    created_at: '2026-12-20T10:00:00Z',
+    note: 'February testers',
+    used_by: [{ email: 'ada@example.com', at: '2026-12-21T10:00:00Z' }],
+  },
+  {
+    id: 'c0000000-0000-4000-8000-000000000002',
+    code: 'GYAN-4HRT8LW2VB',
+    kind: 'access_grant',
+    plan_name: 'Pro',
+    grant_months: 3,
+    max_uses: 1,
+    uses_used: 0,
+    expires_at: null,
+    revoked_at: null,
+    created_at: '2026-12-22T10:00:00Z',
+    note: 'App Store review',
+    used_by: [],
+  },
+  {
+    id: 'c0000000-0000-4000-8000-000000000003',
+    code: 'GYAN-2KDP6SNW7E',
+    kind: 'access',
+    plan_name: null,
+    grant_months: null,
+    max_uses: 5,
+    uses_used: 0,
+    expires_at: '2026-12-01T00:00:00Z',
+    revoked_at: '2026-12-02T09:00:00Z',
+    created_at: '2026-11-25T10:00:00Z',
+    note: null,
+    used_by: [],
+  },
+];
+
+export const ADMIN_WAITLIST: Row[] = [
+  {
+    id: 'w0000000-0000-4000-8000-000000000001',
+    email: 'ada@example.com',
+    reason: 'I run a weekly sync with eight people and never write it up.',
+    created_at: '2026-12-27T10:00:00Z',
+    invited_at: null,
+    invited_code: null,
+  },
+  {
+    id: 'w0000000-0000-4000-8000-000000000002',
+    email: 'grace@example.com',
+    reason: 'Client discovery calls, I want the action items.',
+    created_at: '2026-12-29T10:00:00Z',
+    invited_at: null,
+    invited_code: null,
+  },
+];
+
+/**
+ * Accounts that exist and cannot be used: signed in with Google while Gyan was invite-only, and
+ * no code spent on them. See 20270102100000_born_locked.sql.
+ */
+export const ADMIN_LOCKED: Row[] = [
+  {
+    account_id: 'l0000000-0000-4000-8000-000000000001',
+    owner_email: 'ada.okafor@example.com',
+    display_name: 'Ada Okafor',
+    created_at: '2026-12-28T09:00:00Z',
+  },
+  {
+    // No name: Google does not always hand one back.
+    account_id: 'l0000000-0000-4000-8000-000000000002',
+    owner_email: 'tomas.reyes.consulting@example.com',
+    display_name: null,
+    // Deliberately not today's date: "Waiting" is counted against the real clock, and a fixture
+    // timed a few hours into the future reads as a negative age and renders nothing at all.
+    created_at: '2026-12-31T06:00:00Z',
+  },
+];
+
+export const ADMIN_GRANTS: Row[] = [
+  {
+    id: 'g0000000-0000-4000-8000-000000000001',
+    account_id: '11111111-1111-4111-8111-111111111111',
+    owner_email: 'grace@example.com',
+    plan_name: 'Pro',
+    starts_at: '2026-12-01T00:00:00Z',
+    ends_at: '2027-01-03T00:00:00Z',
+    days_left: 3,
+    from_code: 'GYAN-4HRT8LW2VB',
+  },
+  {
+    id: 'g0000000-0000-4000-8000-000000000002',
+    account_id: '22222222-2222-4222-8222-222222222222',
+    owner_email: 'alan@example.com',
+    plan_name: 'Pro',
+    starts_at: '2026-12-15T00:00:00Z',
+    ends_at: '2027-03-15T00:00:00Z',
+    days_left: 74,
+    from_code: null,
+  },
+];
+
 /** The stand-in Pro plan, with the bigger numbers the switch is there to show off. */
 export const PLAN_PRO: Row = {
   ...PLAN_FREE,
@@ -1302,13 +1482,37 @@ export const DEFAULTS: FakeData = {
   isOwner: true,
   displayName: 'Sam Carter',
   planAndUsage: PLAN_FREE,
+  // `id` and `rank` arrived with prompt 22.5. The admin screen needs the id to say which plan a
+  // grant is for, and `rank` is how private.entitlement decides which of two plans is better.
+  // A fixture missing a column the real table has is a fake that hides a screen from its test.
   switchablePlans: [
-    { name: 'Free', is_test: false, is_active: true, meetings_per_month: 5 },
-    { name: 'Pro', is_test: true, is_active: true, meetings_per_month: 50 },
-    { name: 'Team', is_test: true, is_active: true, meetings_per_month: 200 },
+    { id: 'plan-free', name: 'Free', is_test: false, is_active: true, meetings_per_month: 5, rank: 0 },
+    { id: 'plan-pro', name: 'Pro', is_test: true, is_active: true, meetings_per_month: 50, rank: 10 },
+    { id: 'plan-team', name: 'Team', is_test: true, is_active: true, meetings_per_month: 200, rank: 20 },
   ],
   team: TEAM,
   deleteCheck: DELETE_CHECK,
+
+  // Sign up is OPEN by default, which is how the switch ships. Every script that wants the
+  // closed door asks for it, so the other four hundred keep testing the ordinary front door.
+  inviteRequired: false,
+  accessCodes: {
+    'GYAN-GOODCODE11': { kind: 'access' },
+    'GYAN-PROGRANT22': { kind: 'access_grant', planName: 'Pro', months: 3 },
+    'GYAN-USEDCODE33': { kind: 'access', state: 'used' },
+    'GYAN-GONECODE44': { kind: 'access', state: 'expired' },
+    'GYAN-DEADCODE55': { kind: 'access', state: 'revoked' },
+    'GYAN-UPGRADE666': { kind: 'grant', planName: 'Pro', months: 3 },
+  },
+  isGyanAdmin: false,
+  adminCodes: ADMIN_CODES,
+  adminWaitlist: ADMIN_WAITLIST,
+  adminGrants: ADMIN_GRANTS,
+  adminLocked: ADMIN_LOCKED,
+  // Admitted by default, because almost every script in the suite is about something else and
+  // a gate in front of the whole app would stop all of them.
+  amAdmitted: true,
+  brokenAdminReads: [],
 };
 
 /** Everything the scripts can ask about after the fact: which calls the app made. */
@@ -1376,6 +1580,29 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     ...overrides,
   };
   data.highlights = [...data.highlights];
+
+  // ONE SOURCE FOR THE MONTHLY LIMIT, because that is what the real server now has.
+  //
+  // Until prompt 22.5 there were two: `getUsage` joined accounts to plans in the browser, and
+  // the Plan screen called `get_plan_and_usage`. The fake matched that, with `usage` driving
+  // one and `planAndUsage` the other, and about a dozen scripts set `usage: { used: 5, limit:
+  // 5 }` to stand at the limit.
+  //
+  // `getUsage` now asks the server like everything else -- it had to, because a grant is not
+  // written onto the account's plan and a join could not see one -- so `usage` alone would
+  // quietly stop meaning anything and those scripts would pass while testing nothing. Rather
+  // than edit a dozen call sites to say the same thing twice, the fake does here what the
+  // database does: it answers both questions from one pair of numbers.
+  //
+  // A script that sets `planAndUsage` itself is left alone. It is saying something more
+  // specific -- usually that a grant is in force -- and the numbers it brings are the point.
+  if (overrides?.usage && !overrides?.planAndUsage) {
+    data.planAndUsage = {
+      ...data.planAndUsage,
+      meetings_used: data.usage.used,
+      meetings_per_month: data.usage.limit,
+    };
+  }
   data.shareLinks = [...data.shareLinks];
   // The same named-step copy, for the same reason: `channels` and `hubItems` are both written
   // to by handlers below (connecting one, ticking one off), and a shared array leaks the change
@@ -1542,6 +1769,67 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
     // POSTING INTO A CHANNEL (prompt 22). The real function is what talks to Slack and to
     // Microsoft, so faking it here is what makes it IMPOSSIBLE for a browser script to reach a
     // real channel -- there is no code path from a test to hooks.slack.com at all.
+    // THE ACCESS CODE BOX AND THE WAITLIST (prompt 22.5). The real function is the only one
+    // Gyan answers to somebody with no login at all, so this stands in for it the same way the
+    // share-link one does -- and it keeps the rule that matters: a code that never existed and
+    // one that is used up get the SAME answer, so a script cannot accidentally be written
+    // against a message the real server would never send.
+    if (name === 'access-code') {
+      const asked = (body ?? {}) as { action?: string; code?: string; email?: string };
+
+      if (asked.action === 'status') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ inviteRequired: data.inviteRequired === true }),
+        });
+      }
+
+      if (asked.action === 'check') {
+        // THE EMAIL IS OPTIONAL SINCE 2 JANUARY, and which shape was used is recorded so a
+        // script can prove the Google path asks for no address at all. With one, the real
+        // server holds the code for that address; without one, it only says yes or no.
+        recorder.functionCalls.push({
+          name: 'access-code:check',
+          body: { code: asked.code, withEmail: String(asked.email ?? '') !== '' },
+        });
+        const tidied = String(asked.code ?? '').trim().toUpperCase();
+        const known = data.accessCodes[tidied.startsWith('GYAN-') ? tidied : `GYAN-${tidied}`];
+        // Good only if it is known AND has no state against it. One sentence for every other
+        // case, which is the whole point.
+        const ok = Boolean(known) && !known?.state && known?.kind !== 'grant';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(
+            ok
+              ? { ok: true }
+              : { ok: false, message: 'That code did not work. Check it and try again.' },
+          ),
+        });
+      }
+
+      if (asked.action === 'join-waitlist') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true }),
+        });
+      }
+
+      return route.fulfill({ status: 400, contentType: 'application/json', body: '{}' });
+    }
+
+    // Inviting somebody off the waitlist. The real one makes the code in SQL and then posts the
+    // email; no email can leave here, which is the point of faking it.
+    if (name === 'grants') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, made: true, sent: true }),
+      });
+    }
+
     if (name === 'channels') {
       const asked = (body ?? {}) as { action?: string; kind?: string; address?: string; label?: string };
 
@@ -2507,6 +2795,129 @@ export async function installFakes(page: Page, overrides: Partial<FakeData> = {}
 
       if (fn === 'get_plan_and_usage') {
         return json(route, wantsOne ? data.planAndUsage : [data.planAndUsage]);
+      }
+
+      // --- access codes, grants and the admin screen (prompt 22.5) ---
+
+      if (fn === 'am_i_admin') return json(route, data.isGyanAdmin === true);
+      if (fn === 'admin_signup_gate') {
+        // The real one RAISES for anybody who is not an admin, rather than answering false.
+        if (!data.isGyanAdmin) return json(route, { message: 'not_admin', code: 'P0001' }, 400);
+        return json(route, data.inviteRequired === true);
+      }
+
+      // THE ADMIN DOORS REFUSE FIRST, every one of them, because that is the thing worth
+      // testing: the screen is hidden from an ordinary person as a courtesy, and the lock is
+      // the database raising not_admin. A fake that answered rows to anybody would make the
+      // test for that lock pass against nothing.
+      if (
+        fn === 'admin_list_codes' ||
+        fn === 'admin_list_waitlist' ||
+        fn === 'admin_list_grants' ||
+        fn === 'admin_create_codes' ||
+        fn === 'admin_revoke_code' ||
+        fn === 'admin_invite_from_waitlist' ||
+        fn === 'admin_list_locked'
+      ) {
+        if (!data.isGyanAdmin) return json(route, { message: 'not_admin', code: 'P0001' }, 400);
+        recorder.functionCalls.push({ name: fn, body });
+
+        // The 42804 a returns-table function gives when a column's type does not match what it
+        // promised. Word for word what the real project answered on 1 January.
+        if (data.brokenAdminReads.includes(fn)) {
+          return json(
+            route,
+            {
+              code: '42804',
+              message: 'structure of query does not match function result type',
+              details: 'Returned type character varying(255) does not match expected type text',
+            },
+            400,
+          );
+        }
+
+        if (fn === 'admin_list_codes') return json(route, data.adminCodes);
+        if (fn === 'admin_list_waitlist') return json(route, data.adminWaitlist);
+        if (fn === 'admin_list_grants') return json(route, data.adminGrants);
+        if (fn === 'admin_list_locked') return json(route, data.adminLocked);
+
+        if (fn === 'admin_create_codes') {
+          const asked = (body ?? {}) as { p_how_many?: number };
+          const many = Math.max(1, Math.min(Number(asked.p_how_many ?? 1), 200));
+          return json(
+            route,
+            Array.from({ length: many }, (_, i) => ({
+              code: `GYAN-MADE${String(i + 1).padStart(6, '0')}`,
+              expires_at: null,
+            })),
+          );
+        }
+
+        if (fn === 'admin_revoke_code') {
+          const asked = (body ?? {}) as { p_id?: string };
+          data.adminCodes = data.adminCodes.map((row) =>
+            row.id === asked.p_id ? { ...row, revoked_at: '2026-12-31T12:00:00Z' } : row,
+          );
+          return json(route, null);
+        }
+
+        // admin_invite_from_waitlist
+        const asked = (body ?? {}) as { p_id?: string };
+        const row = data.adminWaitlist.find((w) => w.id === asked.p_id);
+        data.adminWaitlist = data.adminWaitlist.map((w) =>
+          w.id === asked.p_id ? { ...w, invited_at: '2026-12-31T12:00:00Z', invited_code: 'GYAN-INVITED001' } : w,
+        );
+        return json(route, [{ email: row?.email ?? 'someone@example.com', code: 'GYAN-INVITED001' }]);
+      }
+
+      // --- born locked (2 January) ---
+
+      if (fn === 'am_admitted') return json(route, data.amAdmitted !== false);
+
+      if (fn === 'admit_with_code') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = (body ?? {}) as { p_code?: string };
+        const tidied = String(asked.p_code ?? '').trim().toUpperCase();
+        const known = data.accessCodes[tidied.startsWith('GYAN-') ? tidied : `GYAN-${tidied}`];
+        const no = { ok: false, plan_name: null, ends_at: null };
+
+        // ALREADY IN IS A YES, not an error. The gate screen spends a remembered code the
+        // instant it loads, and two copies of it must not turn the second into something to
+        // read. The real admit_with_code answers the same way.
+        if (data.amAdmitted !== false) {
+          const yes = { ok: true, plan_name: null, ends_at: null };
+          return json(route, wantsOne ? yes : [yes]);
+        }
+
+        // Only the two kinds that are a way IN. A 'grant' code tops up an account that is
+        // already in and must not open the door.
+        if (!known || known.state || known.kind === 'grant') {
+          return json(route, wantsOne ? no : [no]);
+        }
+
+        data.amAdmitted = true;
+        if (known.kind === 'access_grant') data.planAndUsage = PLAN_GRANTED;
+        const answer = {
+          ok: true,
+          plan_name: known.kind === 'access_grant' ? (known.planName ?? 'Pro') : null,
+          ends_at: known.kind === 'access_grant' ? '2027-03-31T00:00:00Z' : null,
+        };
+        return json(route, wantsOne ? answer : [answer]);
+      }
+
+      if (fn === 'redeem_grant_code') {
+        recorder.functionCalls.push({ name: fn, body });
+        const asked = (body ?? {}) as { p_code?: string };
+        const tidied = String(asked.p_code ?? '').trim().toUpperCase();
+        const known = data.accessCodes[tidied.startsWith('GYAN-') ? tidied : `GYAN-${tidied}`];
+        // Only a 'grant' code works from inside the app, and only if nothing is against it.
+        if (!known || known.state || known.kind !== 'grant') {
+          return json(route, wantsOne ? { ok: false, plan_name: null, ends_at: null } : [{ ok: false, plan_name: null, ends_at: null }]);
+        }
+        // The plan really changes, so the script can watch the limits move on the same screen.
+        data.planAndUsage = PLAN_GRANTED;
+        const answer = { ok: true, plan_name: known.planName ?? 'Pro', ends_at: '2027-03-31T00:00:00Z' };
+        return json(route, wantsOne ? answer : [answer]);
       }
 
       if (fn === 'set_test_plan') {

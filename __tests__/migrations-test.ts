@@ -52,16 +52,24 @@ describe('database migration files', () => {
   // signs every delivery with an id, and until then Gyan checked that signature and threw the id
   // away, so the same event could be replayed inside its five-minute freshness window. Like
   // `rate_limits`, it is shut to the app completely.
-  test('create the 37 tables from the data model', () => {
+  // 41 since 2026-12-31, when access codes arrived (prompt 22.5). Three of the four are shut to
+  // the app completely, like `rate_limits`: `access_codes` because a table of codes is a table
+  // of credentials, `access_code_reservations` because only the server ever touches it, and
+  // `waitlist` because it is a list of people's addresses and their own words, and it belongs
+  // to the founder alone. `plan_grants` is the exception and is readable by the account it
+  // belongs to, so Plan and billing can say "free until 31 March" without a round trip.
+  test('create the 41 tables from the data model', () => {
     expect(tables.sort()).toEqual([
+      'access_code_reservations', 'access_codes',
       'account_members', 'account_privacy', 'accounts', 'action_items', 'ai_usage', 'audit_log',
       'bot_attempts', 'browser_recordings', 'calendar_choices', 'calendar_connections',
       'chat_messages', 'chat_threads', 'chunks', 'consent_records', 'email_log', 'export_log',
       'follow_up_drafts', 'highlights', 'integrations', 'invites', 'meeting_bots',
-      'meeting_platforms', 'meetings', 'mind_maps', 'note_speakers', 'plans', 'profiles',
+      'meeting_platforms', 'meetings', 'mind_maps', 'note_speakers', 'plan_grants', 'plans',
+      'profiles',
       'rate_limits', 'reminder_rules', 'security_settings', 'seen_webhooks', 'share_links',
       'summaries', 'summary_templates',
-      'transcript_segments', 'translations', 'usage',
+      'transcript_segments', 'translations', 'usage', 'waitlist',
     ]);
   });
 
@@ -2188,5 +2196,133 @@ describe('the Supabase stand-ins match the real thing where it bites', () => {
     // The declared column stays `text`; it is the SELECT that converts. Changing the promise
     // instead would push varchar(255) out to every caller.
     expect(fix).toMatch(/email text/);
+  });
+});
+
+/**
+ * Born locked (20270102100000).
+ *
+ * These read the migration as text. That is the weaker half on purpose: the strong half is
+ * `npm run check:db` sections 43n to 43s, which build a real Postgres, sign somebody up with no
+ * code, and then try every door. What a text test is good for is the handful of lines whose
+ * absence would be catastrophic and silent, and which a behaviour check can only catch AFTER
+ * somebody has already been hurt by it.
+ */
+describe('born locked migration', () => {
+  const file = fs.readFileSync(path.join(dir, '20270102100000_born_locked.sql'), 'utf8');
+
+  test('THE BACKFILL: every account that already exists is admitted', () => {
+    // The fear, and the only line in this file that cannot be undone by a later migration
+    // without somebody first being locked out of their own notes. It must also come BEFORE the
+    // functions that can refuse, so there is no window in which an existing account is locked.
+    const backfill = file.indexOf('update public.accounts set admitted_at');
+    const firstGate = file.indexOf('not private.is_admitted');
+    expect(backfill).toBeGreaterThan(-1);
+    expect(file).toMatch(/admitted_at = coalesce\(admitted_at, created_at, now\(\)\)/);
+    expect(backfill).toBeLessThan(firstGate);
+  });
+
+  test('it only adds things. It drops no table, column or row of data', () => {
+    expect(file).not.toMatch(/drop table|drop column|delete from|truncate/i);
+    // `drop constraint if exists` and `drop function` are how a CHECK list and a function body
+    // are replaced in Postgres; neither loses data. Nothing else may drop.
+    const drops = file.match(/drop \w+/gi) ?? [];
+    for (const drop of drops) {
+      expect(drop.toLowerCase()).toMatch(/^drop (constraint|function)$/);
+    }
+  });
+
+  test('the gate no longer refuses anybody', () => {
+    // The whole point. If this raise ever comes back, signing up with Google breaks again and
+    // the only symptom is a sign-in that flashes and returns.
+    expect(file).toContain('create or replace function public.handle_new_user()');
+    expect(file).not.toMatch(/raise exception 'access_code_required'/);
+  });
+
+  test('all five enforcement points ask whether the account is admitted', () => {
+    for (const fn of [
+      'private.assert_under_limit',
+      'private.chat_questions_left',
+      'private.over_meeting_limit',
+      'private.seats_allowed',
+      'private.assert_bot_allowed',
+    ]) {
+      const body = file.slice(file.indexOf(`function ${fn}`));
+      expect(body.slice(0, body.indexOf('$$;'))).toContain('private.is_admitted');
+    }
+  });
+
+  test('the new doors are shut to signed-out visitors, and one is shut to the app as well', () => {
+    expect(file).toContain('revoke execute on function public.am_admitted() from public, anon;');
+    expect(file).toContain(
+      'revoke execute on function public.admit_with_code(text) from public, anon;',
+    );
+    // validate_access_code is reached ONLY through the server function, because only that knows
+    // the caller's IP -- which is the thing standing between it and unlimited code guessing.
+    expect(file).toMatch(
+      /revoke execute on function public\.validate_access_code\(text, text\)\s*\n?\s*from public, anon, authenticated;/,
+    );
+  });
+
+  test('every function in it pins the search path', () => {
+    const definers = file.match(/security definer/g) ?? [];
+    const pinned = file.match(/set search_path = ''/g) ?? [];
+    expect(pinned.length).toBeGreaterThanOrEqual(definers.length);
+  });
+});
+
+describe('removed from a team is not locked out', () => {
+  const file = fs.readFileSync(
+    path.join(dir, '20270102120000_removed_from_a_team_is_not_locked_out.sql'),
+    'utf8',
+  );
+
+  test('the fresh workspace is given an admitted_at at all', () => {
+    // The whole bug was a three-column insert where a four-column one was needed. scripts/db-check
+    // 43t proves the behaviour by removing somebody from a real team; this is the cheap guard that
+    // runs in npm run check and would notice the column going missing again.
+    expect(file).toContain('insert into public.accounts (owner_id, plan_id, admitted_at)');
+  });
+
+  test('it INHERITS admission rather than always granting it', () => {
+    // "Always admitted" would have passed 43t just as well, and would have turned remove_member
+    // into a way out of a locked account: a locked owner removes somebody and hands them an
+    // admitted workspace of their own. Inheriting says what is meant -- they could use Gyan a
+    // moment ago, so they still can -- and says nothing more.
+    expect(file).toContain('private.is_admitted(my_account)');
+  });
+
+  test('nothing else about remove_member changed', () => {
+    // A create-or-replace of a whole function is a chance to change more than was intended. Every
+    // refusal the November version made must still be in this one.
+    for (const refusal of [
+      'not_signed_in',
+      'not_owner',
+      'cannot_remove_yourself',
+      'not_a_member',
+      'cannot_remove_owner',
+      'no_free_plan',
+    ]) {
+      expect(file).toContain(refusal);
+    }
+    // And it still hands them a workspace rather than leaving them with none.
+    expect(file).toContain("values (fresh_account, p_user_id, 'owner')");
+    // THE NOTES STAY. Nothing in this file may touch the meetings table.
+    expect(file).not.toContain('meetings');
+  });
+
+  test('the file says for itself who may call it', () => {
+    // NOT because it has to. create or replace keeps the privileges a function already had, so
+    // these two lines change nothing -- I claimed otherwise about a different grant earlier on
+    // 2027-01-01 and was wrong. They are house style: every migration that defines a function
+    // states who may call it, so nobody has to read four files backwards to find out.
+    expect(file).toContain('revoke execute on function public.remove_member(uuid) from public, anon');
+    expect(file).toContain('grant execute on function public.remove_member(uuid) to authenticated');
+  });
+
+  test('search_path is pinned on every security definer function', () => {
+    const definers = file.match(/security definer/g) ?? [];
+    const pinned = file.match(/set search_path = ''/g) ?? [];
+    expect(pinned.length).toBeGreaterThanOrEqual(definers.length);
   });
 });

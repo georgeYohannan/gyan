@@ -143,8 +143,32 @@ place it exists. `--json` on step 8 prints it as `identifier`, which is worth do
 
 10. node scripts/check-deployed.js https://gyan--next.expo.app
 
-11. GYAN_LIVE_URL=https://gyan--next.expo.app npm run e2e:live
+11. (nothing here -- see below. The live checks CANNOT pass against the candidate.)
 ```
+
+**Step 11 used to say `GYAN_LIVE_URL=https://gyan--next.expo.app npm run e2e:live`, and that is a
+test that cannot pass.** Found on 2026-12-31, the first time anybody ran it. The server functions
+answer browsers from **one** origin, `GYAN_APP_URL`, which is `https://gyan.gyantechai.com`. Asked
+directly, production returns `access-control-allow-origin` for that address and **nothing at all**
+for `gyan--next.expo.app` or `gyan--staging.expo.app`. So on the candidate every
+`functions.invoke` is thrown away by the browser, `notes.ts` swallows it and leaves the note
+**Queued**, and the suite times out waiting for a summary that was never asked for. The build was
+fine; the address could never work.
+
+**Do not fix this by adding the alias to `GYAN_APP_URL`.** That widens production's CORS to a
+preview address for ever, to make one test pass once.
+
+So the live suite runs **after** stage 3, against the real domain:
+
+```
+11. (after step 12) GYAN_LIVE_URL=https://gyan.gyantechai.com npm run e2e:live
+```
+
+It needs `GYAN_LIVE_SUPABASE_URL` and `GYAN_LIVE_SUPABASE_SERVICE_KEY` as well, and the key is the
+`sb_secret_...` one. **It signs up a real throwaway account in the live database and spends real
+money** at Claude, so it is a deliberate act, not part of every deploy. The candidate is still
+worth checking at steps 9 and 10 -- headers, policy, and every screen -- which need no login and
+no function call.
 
 Step 7 is the one that matters most. It reads the files that would be served and refuses if the
 test database's address is in there, if the live one is missing, or if any secret key crept in.
@@ -294,6 +318,43 @@ the daily backups rather than adding to them.
 
 ---
 
+## Before any scheduled job will work
+
+**Three things have to exist in a project before a single `cron.schedule` line in this runbook
+does anything, and none of them is created by Gyan's own database files.** They are set up by
+hand, once per project, and the test project and the live project are separate — doing it in one
+does nothing for the other.
+
+If you run the check below and get
+
+```
+ERROR:  42P01: relation "cron.job" does not exist
+```
+
+that is not a broken query. It is this project telling you the first of the three is missing.
+
+| What | Where | Why |
+|---|---|---|
+| **`pg_cron` extension** | Dashboard → Database → Extensions → search `pg_cron` → enable | This is what makes `cron.job` and `cron.schedule` exist at all. Without it there is no scheduler. |
+| **`pg_net` extension** | Same page, search `pg_net` → enable | Every job below is `net.http_post(...)` — one of Gyan's server functions, called over HTTP. Without it the job exists and fails every night. |
+| **A Vault secret named `gyan_service_key`** | Dashboard → Project Settings → Vault → New secret | Holds that project's **service role key**. Every job reads the key from here rather than carrying it in the job's own text, because a cron job's command is plain text anybody with dashboard access can read. |
+
+Check all three at once:
+
+```sql
+-- 1 and 2: are the extensions on? Two rows means yes.
+select extname from pg_extension where extname in ('pg_cron', 'pg_net');
+
+-- 3: is the key there? One row means yes. It does NOT print the key.
+select name from vault.secrets where name = 'gyan_service_key';
+```
+
+**None of this is urgent and nothing below is load-bearing.** Every limit in Gyan is correct
+without a single scheduled job — see the two sections below, which each say so in their own
+words. Jobs send emails and copy files. They do not decide what anybody is allowed to do.
+
+---
+
 ## The recordings, which Supabase does not back up
 
 This is the gap that `docs/launch-checklist.md` called the only item on the whole list that cannot
@@ -318,6 +379,10 @@ You get six numbers. The ones to look at:
 ### Make it run
 
 **It runs nightly ONLY IF the cron job below exists. Check before you believe it.**
+
+**If this query says `relation "cron.job" does not exist`, read "Before any scheduled job will
+work" above first** — `pg_cron` is not turned on in this project, and nothing here can work until
+it is.
 
 ```sql
 select jobname, schedule, active from cron.job;
@@ -487,3 +552,298 @@ A runbook that only listed solved problems would be the whole problem with runbo
    data, which is what makes them free and repeatable. Making them run live would mean rewriting
    all of them, paying for AI on every run, and writing test rows into the live database. If that
    is ever wanted, it is its own round.
+
+---
+
+## Warning people before a free plan ends
+
+**READ THIS FIRST, because it is the opposite of every other sweep in this runbook: nothing here
+is load-bearing.** A free plan grant ends because its end date passed, and
+`private.entitlement` reads that date every single time it is asked. So the limits go back to
+Free at the right moment whether or not anything below exists.
+
+**If you never create this cron job, nobody loses anything and every limit is still exactly
+right.** The only thing that does not happen is the warning email. That is deliberate: the
+recordings backup above spent over a week copying nothing because its job was never created, and
+nothing that matters is built on top of a hand-made job again.
+
+### What it does
+
+Two emails per grant, and no more: one **7 days before** it ends, and one **on the morning it
+ends**. Which warnings have gone out is kept on the grant itself (`plan_grants.warned_days`) and
+written only **after** a send succeeds — so a send that fails is tried again tomorrow rather than
+counted as done.
+
+The email says the two things somebody reading "your plan is ending" actually needs: **nothing is
+deleted**, and **nobody is removed**. Every note stays readable, searchable, exportable and
+shareable, and everybody on the account keeps their login.
+
+### See what it would do, without sending anything
+
+It is a **dry run unless you confirm**, like the retention sweep and the recordings backup.
+
+```sh
+curl -s -X POST \
+  "https://<project-ref>.supabase.co/functions/v1/grants" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+It answers `{"ok":true,"dryRun":true,"wouldWarn":0}`. Nothing was sent.
+
+### Make it run
+
+**First read "Before any scheduled job will work" above.** If the query below answers
+`relation "cron.job" does not exist`, `pg_cron` is not turned on in this project — which is the
+normal state of a fresh Supabase project, and was the state of the test project on 1 January.
+
+```sql
+select jobname, schedule, active from cron.job;
+```
+
+There should be a row called `gyan-grant-warnings-daily`. If it is missing, make it — the key is
+read from the Vault rather than written into the job, for the same reason as the backup above: a
+cron job's command is plain text anybody with dashboard access can read.
+
+```sql
+select cron.schedule(
+  'gyan-grant-warnings-daily',
+  '0 9 * * *',
+  $$
+  select net.http_post(
+    url := 'https://adotbrpocokagswkekur.supabase.co/functions/v1/grants',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (
+        select decrypted_secret from vault.decrypted_secrets where name = 'gyan_service_key')),
+    body := '{"confirm": true}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+  $$
+);
+```
+
+**Nine in the morning, not three.** Unlike the backup, this one puts something in somebody's
+inbox, and an email timestamped 3am reads as a machine having a problem.
+
+**Change the project ref** if you are setting this up on the test project.
+
+---
+
+## When Continue with Google does not sign anybody in
+
+**First, get the real reason, because there is only one plain sentence on screen and it covers
+several different causes.** Open the browser's developer tools (F12), go to **Console**, and
+press Continue with Google. A line appears:
+
+```
+[gyan] Google sent you back with: <the real reason>
+```
+
+That line is the whole diagnosis. The same reason is in the Supabase dashboard under
+**Logs -> Auth** if you would rather not open a console.
+
+### `server_error Unable to exchange external code: 4/0A...`
+
+**This is a credentials problem between Supabase and Google. Nothing in Gyan is wrong, and no
+amount of redeploying will help.** It cost an evening on 2 January 2027 before anybody looked at
+the raw text, which is why the console line above now exists.
+
+What it means, in order:
+
+1. Supabase sent the person to Google. **Google accepted it** -- so the Client ID is right and
+   the callback address is registered. Google checks both of those before it shows a sign-in
+   page at all; if either were wrong, the person would be stopped on Google's own screen and
+   never come back.
+2. They signed in. Google sent back a one-time code, the `4/0A...` in the message.
+3. Supabase called Google to swap that code for an identity, using its **Client Secret**.
+4. Google refused that call.
+
+Only one credential is used in step 3 and not in step 1. **The Client Secret stored in Supabase
+does not match the one in Google Cloud.**
+
+**The fix.** Google Cloud Console -> APIs & Services -> Credentials -> the OAuth 2.0 **Web**
+client. Under Client secrets, add one and copy it -- Google shows a secret once, so if the
+original is lost, make a new one. Then Supabase -> the right project -> Authentication ->
+Providers -> Google -> paste the Client ID and Secret -> Save.
+
+**Two things that catch people here.** Test and live are separate Supabase projects with separate
+provider settings, so fixing one does not fix the other -- and if both use the same Google
+client, **add** a second secret rather than replacing the first, or you break whichever project
+you did not update. And a secret pasted with a stray space, or truncated, fails in exactly this
+way.
+
+### Other reasons that line can carry
+
+| What it says | What it is |
+|---|---|
+| `access_denied` | They pressed Cancel on Google's screen. Not a fault. |
+| `redirect_to` or an address Gyan does not expect | The address the app came from is not in Supabase -> Authentication -> URL Configuration -> **Redirect URLs**. Add it. `localhost` has to be there too, for testing. |
+| `Database error saving new user` | A real fault in `public.handle_new_user`. Run `npm run check:db` -- section 43 builds a database and signs people up for real. |
+| Nothing at all, and the sign-in simply works | There is no problem. |
+
+**What is NOT the cause, since 2 January:** an access code held against the wrong email address.
+The code is no longer tied to a typed address at all. If the raw line mentions codes, something
+has been put back that was deliberately removed -- see `docs/decisions.md` for that date.
+
+---
+
+## Clearing throwaway test accounts out of the admin screen
+
+Accounts made while proving something works do not disappear on their own. They show up in the
+**Waiting for a code** panel and the live-grants panel on the admin screen, and they hold uses of
+whatever code made them, which makes a real code look more spent than it is.
+
+Every one made by an agent checking behaviour is at `@example.com`, which is the reserved domain
+for exactly this and can never be a real person's address.
+
+**Look before you delete. Always run the select first:**
+
+```sql
+-- WHO would go. Read this list before running anything below it.
+select u.id, u.email, u.created_at, a.id as account_id, p.name as plan
+from auth.users u
+left join public.accounts a on a.owner_id = u.id
+left join public.plans p on p.id = a.plan_id
+where u.email like '%@example.com'
+order by u.created_at;
+```
+
+**Check nothing of yours is in that list.** If any address there is a real person, stop: narrow the
+`where` to the exact addresses instead of the pattern.
+
+**Then, and only then:**
+
+```sql
+-- Deleting the login deletes the profile, the workspace, and everything on it, by cascade.
+-- THERE IS NO UNDO AND NO BACKUP OF THIS. That is acceptable for an @example.com probe account
+-- and is never acceptable for anything else.
+delete from auth.users where email like '%@example.com';
+```
+
+**What this does NOT do: it does not give back the code uses they spent.** `uses_used` stays where
+it is, deliberately — a count that went down when a row was deleted would be a count nobody could
+trust. If a code is short of uses because of probe accounts, make a new code rather than editing
+that number.
+
+**The Supabase dashboard does the same job** under Authentication → Users, one at a time, which is
+slower and harder to get wrong. Prefer it when the list is short.
+
+**Known leftovers as of 2027-01-02**, all mine, on the **test** project: `gate-probe-1798833093507`,
+`pro-probe-1798840841`, `goog-code-1798845388`, `goog-shape-1798845388` and
+`locked-probe-1798845280`, each `@example.com`. Between them they hold one use of
+`GYAN-OLDREVIEW1` and two of `GYAN-EXAMPLE123`.
+
+---
+
+## When somebody cannot use Gyan and has no idea why
+
+The screen says **"One last step — enter your access code"** to somebody who has never been sent a
+code and was using Gyan perfectly well yesterday.
+
+**What it means.** Their workspace is locked: `public.accounts.admitted_at` is null. Nothing else
+locks an account, and **the invite-only switch makes no difference** — `private.is_admitted` and
+`public.am_admitted` read that one column and never look at `security_settings`. That is deliberate
+(switching the gate off must not admit a queue of strangers in one go) but it means a locked account
+stays locked whatever the switch says.
+
+**Who it has happened to.** One cause is known and was fixed on 2027-01-01:
+
+| Cause | Fixed by | Still possible? |
+|---|---|---|
+| **You took them off your team.** `remove_member` hands the removed person a fresh workspace so they are not left belonging to nothing, and until `20270102120000` that workspace came out locked. | `20270102120000_removed_from_a_team_is_not_locked_out.sql` | No, once that migration is pushed |
+| They signed up while sign-up was closed and never used a code. | nothing to fix; this is the gate working | Yes, by design |
+
+**Check which it is:**
+
+```sql
+-- Locked workspaces, and who owns each one.
+select u.email, a.id, a.created_at, a.admitted_at
+from public.accounts a
+join auth.users u on u.id = a.owner_id
+where a.admitted_at is null;
+```
+
+The admin screen shows the same thing, in the **Waiting for a code** panel.
+
+**To let somebody in**, the ordinary way is to send them an access code, which they type on that
+screen. To do it by hand:
+
+```sql
+-- Admit one workspace. Put the owner's address in.
+update public.accounts set admitted_at = now()
+where owner_id = (select id from auth.users where email = 'them@example.com')
+  and admitted_at is null;
+```
+
+**Do not admit every locked account at once** to clear a backlog. With sign-up closed, that list is
+everybody who arrived without a code, which is exactly who the gate was there to stop.
+
+**What it looks like from their side**, so it is recognisable in a support message: they can sign
+in, the app opens, and then it asks for a code instead of showing Home. They are not locked out of
+their *login* and nothing of theirs is gone.
+
+---
+
+## Opening and closing sign-up
+
+Sign-up is closed by one row, in one table, **per project**. There is no code change and no new
+build, which is the whole point of it living there.
+
+```sql
+-- Who can sign up right now?
+select kind, switched_on, description from public.security_settings
+where kind in ('invite_required', 'grant_box_on_phones');
+
+-- Close the door: from now on, a code is needed to finish signing up.
+update public.security_settings set switched_on = true where kind = 'invite_required';
+
+-- Open it again.
+update public.security_settings set switched_on = false where kind = 'invite_required';
+```
+
+**Closing the door locks nobody out who already has an account.** The gate runs when an account
+is created and never again for somebody who already has one.
+
+**What closing it actually does, since 2 January.** It no longer REFUSES anybody. An account
+made with no code is created and left **locked**: it can sign in and can do nothing -- no notes,
+no recording, no chat, no bot, no team -- until a code is typed on the screen the app puts in
+front of everything else. That change is what makes "type a code, press Continue with Google"
+possible at all; `docs/decisions.md` (2027-01-02) says why, and what it costs.
+
+**So while the door is closed, watch the "Waiting for a code" panel** at the bottom of the admin
+screen. Anybody with a Google account can leave a locked, empty account behind. They can do
+nothing with it, but they are not nothing: if that list grows in a way you did not expect,
+somebody has found the sign-up page.
+
+```sql
+-- The same list, without opening the app.
+select a.id, u.email, a.created_at
+from public.accounts a join auth.users u on u.id = a.owner_id
+where a.admitted_at is null
+order by a.created_at desc;
+```
+
+**Removing one is a dashboard job, deliberately.** Deleting an account means deleting an
+`auth.users` row, which needs the service key, and the app is not given a door that can delete
+people. Authentication -> Users in the Supabase dashboard.
+
+**Before you close it, make a reviewer code and put it in the review notes.** See
+`docs/store/submission-notes.md`. The admin screen shows a standing warning about this whenever
+the switch is on, because an App Store or Play reviewer who cannot sign up rejects the app and
+the rejection arrives days later saying something vague about the login.
+
+**For the Android closed test track, leave it off.** Google already decides who can install from a
+closed track, so a code adds nothing except one more reason a tester gives up — and testers
+giving up is what resets the 14 days.
+
+### Taking the code box off the phones
+
+If an App Store reviewer ever objects to the "Have a code?" box on Plan and billing — Apple's
+guideline 3.1.1 is about unlocking features with your own mechanism — it comes off the phones
+with one row and **no new build**. The web box keeps working.
+
+```sql
+update public.security_settings set switched_on = false where kind = 'grant_box_on_phones';
+```

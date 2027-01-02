@@ -33,6 +33,24 @@ export type PlanAndUsage = {
    * decides whether another bot may be sent. A bot that leaves early gives its unused time back.
    */
   botHoursUsed: number;
+  /**
+   * The free paid plan this account has been given, if it has one.
+   *
+   * WHAT THIS IS NOT: a subscription. Nothing was paid, nothing exists at Stripe, Apple or
+   * Google, and nothing renews. It is a row in Gyan's own database saying "this account is on
+   * Pro, free, until this date", and when the date passes the plan above simply goes back to
+   * what it was. Every note and every person stays.
+   *
+   * The plan name ABOVE is already the granted one while a grant is live, because the database
+   * works out the better of the two. This is only here so the screen can say why.
+   */
+  grant?: {
+    planName: string;
+    /** The moment it ends, as the server sent it. */
+    endsAt: string;
+    /** Rounded UP: with eleven hours to go this is 1, because "0 days left" reads as over. */
+    daysLeft: number;
+  };
 };
 
 export const MESSAGES = {
@@ -118,6 +136,14 @@ export function readPlanAndUsage(value: unknown): PlanAndUsage {
     maxMeetingMinutes: typeof minutes === 'number' && Number.isFinite(minutes) ? minutes : undefined,
     botHoursPerMonth: num(row.bot_hours_per_month),
     botHoursUsed: num(row.bot_hours_used),
+    grant:
+      typeof row.grant_plan_name === 'string' && typeof row.grant_ends_at === 'string'
+        ? {
+            planName: row.grant_plan_name,
+            endsAt: row.grant_ends_at,
+            daysLeft: num(row.grant_days_left),
+          }
+        : undefined,
   };
 }
 

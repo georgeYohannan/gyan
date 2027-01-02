@@ -51,6 +51,35 @@ export function friendlyAuthError(error: { code?: string; message?: string; stat
   return 'Something went wrong. Please try again.';
 }
 
+/**
+ * What to say when Google sends somebody back without signing them in.
+ *
+ * THIS GOT MUCH SHORTER ON 2 JANUARY, and the reason is worth keeping.
+ *
+ * It used to carry two sentences about access codes, because the database refused to create an
+ * account at all when no code had been held against the address Google handed back. That was
+ * the whole of the founder's 1 January evening: a correct refusal that nothing explained.
+ *
+ * `20270102100000_born_locked.sql` removed the refusal. Signing up with Google now always
+ * works; an account with no code is created and left locked, and the screen that asks for the
+ * code says so in its own words, on the other side, where the person can actually do something
+ * about it. So a sentence about access codes HERE would now be a guess about a cause that no
+ * longer exists -- and would be read by somebody who is looking at a genuine fault.
+ *
+ * What is left is the small set of things Google itself can say.
+ */
+export function friendlyGoogleReturn(raw: string): string {
+  if (/access_denied|cancel/i.test(raw)) {
+    return 'That sign in was cancelled. Try again, or use your email and password.';
+  }
+  // Still worth its own sentence: a database fault during sign up is now a REAL fault rather
+  // than the gate doing its job, and "try again in a moment" is the right advice for it.
+  if (/database error|unexpected_failure|server_error/i.test(raw)) {
+    return 'Google sent you back, but something went wrong at our end. Try again in a moment, or use your email and password.';
+  }
+  return 'Google sent you back without signing you in. Try again, or use your email and password.';
+}
+
 /** Basic email shape check, so people get a quick hint before we ask the server. */
 export function looksLikeEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());

@@ -1613,3 +1613,253 @@ Four things Sleek asked for were turned down:
 One thing Sleek's Integrations drawing contains that is NOT in the real app: a "Meeting platforms"
 list of five Connect buttons. That is the November mockup's own invention; only the new section
 was taken from it.
+
+---
+
+## 2026-12-31 — access codes, free plan grants and the waitlist (prompt 22.5)
+
+### Entitlement comes from a subscription OR a grant, and the better one wins
+
+**This is the decision the rest of this round exists to serve, and it is the one to read before
+billing is built.**
+
+`private.entitlement(account_id)` is now the single function that answers "what is this account
+allowed to do". It combines two sources:
+
+1. **The plan on the account** (`accounts.plan_id`). Today that is Free for everybody, because
+   nothing can change it. **When billing is built, a paid subscription sets this** — and nothing
+   else about the design has to move.
+2. **A live grant** (`plan_grants`): a row saying "this account is on Pro, free, until this date".
+
+The better of the two wins, decided by a new `plans.rank` column — one integer, because the limits
+cannot decide it between them (a plan with more meetings but fewer seats is not obviously better).
+
+**Billing extends this function rather than replacing it.** Before this round, five separate gate
+functions each did their own `join public.plans`, and the app had a *second*, different answer in
+`src/lib/notes.ts`. All seven now go through `entitlement`. Whoever builds billing changes one
+function, not fourteen call sites, and a person on both a paid plan and a grant gets the better of
+the two instead of whichever one the code happened to look at.
+
+### A grant is a row in our own database, never a subscription anywhere else
+
+No Stripe customer, no Apple transaction, no Play purchase. Nothing is sent to any of them and
+nothing renews. A grant is `account_id`, `plan_id`, `starts_at`, `ends_at` — and that is all.
+
+Faking a subscription at a payment provider to represent a free gift would mean reconciling a
+thing that does not exist against a thing that does, forever, and would put a false record in
+somebody else's system that we could not correct.
+
+### Expiry is COMPUTED, never applied
+
+There is no "expire the grants" job and there must never be one. `entitlement` reads the end date
+every time it is asked, so when the date passes the grant simply stops matching and the account
+falls back to its own plan. Nothing is written, nothing is deleted, nothing has to run.
+
+**This is not a style choice.** Every scheduled job in this project is a pg_cron job somebody
+creates by hand in the dashboard, and `docs/runbook.md` carries the warning in those words —
+after one of them was never created at all and the recordings backup silently copied nothing for
+over a week. A design where the limits are only correct if a nightly job ran would be repeating a
+mistake this project has already paid for.
+
+The nightly job added alongside this (`supabase/functions/grants`) sends two warning emails and
+writes an audit row. **If it is never deployed and the cron job is never created, every limit is
+still exactly right and nobody loses anything.** The only thing missing is the warning.
+
+### When a grant ends, nothing and nobody is removed
+
+- **Every note stays.** Notes have no plan attached and nothing here deletes one. They stay
+  readable, searchable, exportable and shareable, however many there are.
+- **Every person stays** — the founder's decision, taken on 2026-12-31 over the stricter reading.
+  All members keep their logins and see every note; the account simply cannot add another until
+  it is on a paid plan again. The seat number is therefore only ever compared against somebody
+  *new* being added, which is why `private.seats_allowed` is called at the three places that add
+  or list people and nowhere else.
+- What changes is what can be *made* from then on: fewer new notes a month.
+
+A tester who loses access overnight without warning is a tester who does not come back, and
+"nobody ever loses data" reads as an empty promise if the people are removed instead.
+
+### The gate is the sign-up trigger, not the sign-up screen
+
+Signing up happens two ways: email and password, and **Continue with Google**. Google never
+touches Gyan's own sign-up form, so a code box checked by the screen would be walked round by one
+tap — the form was never submitted, so nothing checked anything.
+
+Both ways end at one insert into `auth.users`, so `public.handle_new_user` is the gate. The screen
+checks the code first only so that a bad one is answered at the box rather than after a password
+has been typed; it leaves a **reservation** against the typed email address, and the trigger looks
+for that. A person who codes against one address and then signs in with a different Google account
+is refused, and the screen says so in plain words.
+
+**Turning the switch on never locks out anybody who already has an account.** The trigger fires
+only on insert. This is written down because it is the obvious fear and it is unfounded.
+
+A waiting reservation **holds a use**, exactly as a waiting team invite holds a seat. Without it,
+a code with one use left could be reserved by two people in the same half hour and the second
+would fail at the trigger with a password already typed.
+
+### A code never says why it failed
+
+"No such code", "that one is used up" and "that one expired" are three different facts about which
+codes exist, and somebody working through guesses learns from the difference. There is one
+sentence for all of them: *"That code did not work. Check it and try again."* The database counts
+ten tries an hour per email address and refuses the eleventh.
+
+Codes are `GYAN-` plus ten characters from a 31-letter alphabet with no `0`, `O`, `1`, `I` or `L`
+in it — about forty-nine bits, drawn from `gen_random_uuid`'s cryptographic source with the biased
+bytes thrown away rather than folded in. A code can be read down a telephone and tells you nothing
+about any other code.
+
+### The grant code box IS on the phones, behind a switch that can turn it off
+
+Apple's guideline 3.1.1 says an app "may not use their own mechanisms to unlock content or
+functionality, such as license keys". A box in Settings that turns on a paid plan is that
+mechanism, even though no money changes hands. **This was put to the founder on 2026-12-31 and he
+chose to have it on iPhone and Android as well as the web**, because a tester who has to find a
+browser to redeem a code is a tester who does not.
+
+It does **not** break the rule about discount boxes: a free grant is not a discount, nothing here
+takes money or shows a price, and **no discount code box is built anywhere in Gyan**.
+
+To make the choice cheap to reverse, the box's visibility on phones reads
+`security_settings.grant_box_on_phones`. If a reviewer ever objects it can be switched off from
+the Supabase dashboard **with no new build**, and the web box keeps working. It ships **on**.
+
+### Discounts: web through Stripe, phones through Apple's and Google's own systems
+
+Read from the live rules on 2026-12-31, and the founder's intention turned out to be the safe path:
+
+- **Web:** anything. Stripe coupons, percentages, free months. Neither store has a say over
+  gyantechai.com.
+- **iPhone:** Apple's own **offer codes**, made in App Store Connect, which give "a subscription at
+  a discount or for free for a limited time". An existing subscriber can only redeem one at the
+  same level or an upgrade.
+- **Android:** Google's promo codes give **free trials, not free subscriptions** — the person still
+  needs a payment method and it auto-renews. 10,000 one-time codes per quarter per subscription,
+  500 per quarter for one-time products across the app, one promo code per subscription product.
+- **No discount code box inside the phone apps.** Not built.
+
+**One thing found that would allow more, and deliberately not acted on:** since the 2025 US
+ruling, apps on the US storefront may carry buttons and links out to other ways of paying, which
+would let the iPhone app link to Stripe checkout. The source for that was secondary rather than
+Apple's own text, and 3.1.1 was reworded again on 16 October 2026. Gyan's first market is the US
+so it may be worth real money, but nothing has been designed around it and nothing should be until
+it is checked against Apple's own wording.
+
+### The reviewer code is a placeholder in git
+
+`docs/store/submission-notes.md` carries the exact wording for Apple, Google and the Google OAuth
+reply, with `GYAN-REVIEW-XXXXXX` where the code goes. The real value lives in `.env.local` and in
+the `access_codes` table.
+
+The founder's brief asked for the code itself to be written into that file. It is not, because
+hard rule 1 says a key never goes in a committed file and a code that never expires is a key —
+and because editing the file later does not remove it from the GitHub history. He agreed on
+2026-12-31.
+
+### access-code is the seventh function that opens without a login
+
+The list in `__tests__/env-safety-test.ts` is the most consequential one in the project, so this
+is argued for rather than waved through: everybody it serves is **signed out by definition**.
+Somebody on the sign-up screen has no account, and the only question they are asking is whether
+they may make one.
+
+What makes it safe is how little it can do — three actions, no others. It answers one boolean, says
+yes or no about one code, and adds one row to the waitlist. It can read no note, list nothing and
+name no person. **It cannot create an account**: the most it does is leave a reservation, which is
+worth nothing on its own, because the gate is the database trigger.
+
+## 2027-01-02 — An account with no code is born locked, not refused
+
+**This undoes, two days later, the strongest part of the design of 2026-12-31.** That matters
+enough to write down properly, because the first version was not wrong — it was unusable with
+Google, which is a different thing and is only discoverable by using it.
+
+### What the gate was
+
+`handle_new_user` refused. With `invite_required` on, an insert into `auth.users` with no live
+reservation raised, and no account was made. One gate, no second door, nothing to keep in step.
+
+### Why that could not survive Google
+
+Signing up with Google does not pass through Gyan's form. The page goes to Google; Google hands
+the account to Supabase; Supabase creates it. At the moment the trigger runs, the **only** thing
+it can see about the person is their email address. Nothing can be carried through that round
+trip — not a code, not a ticket, not a session.
+
+So the code had to be reserved against an address typed into a box **before** leaving, and then
+matched against whichever address the person picked at Google. Two strings, entered minutes
+apart, by one person with no reason to think it mattered. `george.k@gmail.com` and
+`georgek@gmail.com` are one inbox and two strings.
+
+The founder hit it on 1 January with a Team code, then again with a Pro code, and was then
+locked out of logging in as well — because every Google login was another attempt to create the
+account that kept being refused. Checked against the test project rather than guessed at: all
+codes read **0 used**, no grants, gate on. No account had ever been made.
+
+### What it is now
+
+The gate moved from *may this account exist* to *may this account do anything*.
+
+| | |
+|---|---|
+| gate off | admitted |
+| gate on, reservation held | admitted, code spent, grant applied — unchanged |
+| gate on, no reservation | **the account is made and left locked** |
+
+A locked account can sign in and do nothing: five functions refuse it — `assert_under_limit`
+(which is every creation door in Gyan, all fourteen), `chat_questions_left`, `seats_allowed`,
+`over_meeting_limit` and `assert_bot_allowed`. `public.admit_with_code` is the only way out, and
+`AdmissionGate` puts that screen in front of everything else.
+
+### What it costs, and it is a real cost
+
+**Anybody with a Google account can now create a locked, empty account.** Before this they could
+create nothing. That was taken deliberately, with the founder's agreement, in exchange for a
+sign-up that works. They can do nothing, `admin_list_locked` makes them visible on the admin
+screen, and none of it applies once `invite_required` is off.
+
+### Three decisions inside the decision
+
+1. **One rule for both sign-up paths, no provider sniffing.** It would be narrower to keep the
+   hard refusal for email-and-password and soften it only for Google, by reading
+   `raw_app_meta_data ->> 'provider'`. What GoTrue puts in that field at INSERT time for a
+   Google sign-up cannot be verified from here, and a gate that turns on an unverified field
+   fails silently and is found out months later. One rule is a rule that can be tested.
+2. **The refusal is in the five gates, not in `private.entitlement`.** Entitlement is one place
+   instead of five and was the obvious choice. It is also the **display** read —
+   `get_plan_and_usage` and `meeting_minutes_allowed` both call it — and a display read that
+   raises hands somebody a broken screen instead of the screen asking for their code. Two of the
+   five return **zero** rather than raising, for the same reason.
+3. **Belonging to any admitted account is enough.** This also fixes something that was simply
+   broken: `accept_invite` runs *after* a normal sign-up, so with the gate on an invited team
+   member could not sign up at all unless they also had an access code — which nobody would ever
+   have sent them.
+
+### The thing worth remembering
+
+`MESSAGES.wrongEmailForCode` was written for the exact failure above, on the day the failure was
+designed in, and was **defined and referenced nowhere**. It could never have reached anybody. A
+message with no caller is not a message. If one is added, something must use it the same day.
+
+## 2027-01-02 — A workspace handed over by `remove_member` inherits admission, it is not simply granted
+
+When the owner takes somebody off a team, `remove_member` hands that person a fresh Free workspace,
+so they are not left belonging to nothing. Since `admitted_at` exists, that insert has to say
+something about it, and there were two ways to say it.
+
+**Chosen: inherit it from the account being left.** They could use Gyan a moment ago, so they still
+can — and nothing more than that is claimed.
+
+**Rejected: always admit the fresh workspace.** It is one word shorter, it passes exactly the same
+check, and it quietly turns `remove_member` into a way out of a locked account: a locked owner
+removes somebody and hands them an admitted workspace of their own. Whether that state is reachable
+today is beside the point. Inheriting makes the question not worth asking.
+
+**Also settled here: a locked account stays locked when the invite-only switch goes off.**
+`private.is_admitted` and `public.am_admitted` read `accounts.admitted_at` and never look at
+`security_settings`. Reading the switch would mean that closing sign-up for a week and then opening
+it admits everybody who piled up at the door in that week, in one go, with nobody having decided to
+let any of them in. The cost of keeping them separate is that a locked account is locked whatever
+the switch says — which is how one missing column in `remove_member` locked people out even with
+the gate off.

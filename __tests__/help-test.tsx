@@ -234,19 +234,40 @@ describe('help buttons and help entries agree with each other', () => {
   const withoutComments = (text: string) =>
     text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
+  // TWO SWEEPS, because the two questions below want different strictness.
+  //
+  //   `used`      the ids this app definitely passes as a help id. Every one must be a real
+  //               entry, so this one has to be exact.
+  //   `reachable` everything that MIGHT be a help id, including both branches of a ternary.
+  //               Only used to answer "can this entry be opened from anywhere", where a false
+  //               positive costs nothing and a false negative costs a wrong failure.
+  //
+  // They are separate because a `helpId={...}` expression also contains strings that are not
+  // help ids at all -- the note screen's reads `tab === 'Chat' ? 'noteChat' : ...` -- and one
+  // sweep doing both jobs either reports 'Chat' as a missing entry or stops checking the real
+  // ones.
   const used = new Map<string, string>();
+  const reachable = new Set<string>();
   for (const file of files) {
     const text = withoutComments(fs.readFileSync(file, 'utf8'));
-    // Three spellings, because the app really uses three: a JSX attribute, a JSX attribute
-    // holding a string expression, and a plain object field -- which is how the sign-up and
-    // log-in screens pass theirs, both of them sharing one form component.
-    for (const m of text.matchAll(/helpId(?:=(?:"([A-Za-z]+)"|\{'([A-Za-z]+)'\})|:\s*'([A-Za-z]+)')/g)) {
-      used.set(m[1] ?? m[2] ?? m[3], path.relative(src, file));
+    // Two plain spellings: a JSX attribute, and a plain object field -- which is how the
+    // sign-up and log-in screens pass theirs, both of them sharing one form component.
+    for (const m of text.matchAll(/helpId(?:="([A-Za-z]+)"|:\s*'([A-Za-z]+)')/g)) {
+      used.set(m[1] ?? m[2], path.relative(src, file));
     }
-    // The note screen's four, chosen by which tab is open: `helpId={tab === 'chat' ? ... }`.
-    if (text.includes('helpId={')) {
-      for (const m of text.matchAll(/'(note|noteChat|noteMindMap|notePlayer)'/g)) {
-        used.set(m[1], path.relative(src, file));
+    // And the third spelling: `helpId={...}` holding an EXPRESSION, where the screen picks
+    // which entry to open from what it is currently showing. Every quoted name inside the
+    // braces counts.
+    //
+    // THIS USED TO BE A LIST OF FOUR ALLOWED NAMES, for the note screen's four tabs. By prompt
+    // 22.5 three more screens had learned the same trick -- Sign up opens the access code entry
+    // while the door is closed, and Plan and usage opens the grant entry while there is a grant
+    // -- and the list had not been touched, so this swept up none of them and reported three
+    // perfectly reachable entries as unreachable. A list of allowed names has to be edited every
+    // time a screen learns a new state, and that edit is exactly the one that gets forgotten.
+    for (const m of text.matchAll(/helpId=\{([^}]*)\}/g)) {
+      for (const quoted of m[1].matchAll(/'([A-Za-z]+)'/g)) {
+        reachable.add(quoted[1]);
       }
     }
   }
@@ -267,7 +288,7 @@ describe('help buttons and help entries agree with each other', () => {
    * carries its own button and is not part of the app anybody buys.
    */
   test('every help entry can be opened from somewhere in the app', () => {
-    const unreachable = Object.keys(HELP).filter((id) => !used.has(id));
+    const unreachable = Object.keys(HELP).filter((id) => !used.has(id) && !reachable.has(id));
     expect(unreachable).toEqual([]);
   });
 });

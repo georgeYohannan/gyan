@@ -123,17 +123,40 @@ test.describe('a brand new person', () => {
     // at "check your email" -- no script can read an inbox, which is why the account the rest
     // of these checks use is made a different way. See throwaway-account.ts.
     const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    await page.getByLabel('Full name').fill('Smoke Check');
-    await page.getByLabel('Email').fill(`gyan-smoke-signup-${stamp}@gyan-smoke.invalid`);
-    await page.getByLabel('Password', { exact: true }).fill(`Smoke-${stamp}-aaaa!`);
-    await page.getByRole('button', { name: 'Create account' }).click();
+    // CORRECTED 2026-12-31, over two runs, because the first correction was not enough.
+    //
+    // As written on 24 December this asked for a `Full name` box and a `Create account` button.
+    // Neither has ever existed -- the screen is Email, Password and a button called `Sign up`.
+    // The file was written against a production site that did not exist yet, so every selector
+    // in it was a guess until something ran it.
+    //
+    // THEN, with those names fixed, it failed again: `getByLabel('Email')` matched TWICE. Expo
+    // Router keeps the screen you came from mounted, so Log in and Sign up are both in the page
+    // and both have an Email box. Every field here is therefore scoped to the Sign up screen by
+    // its own testID, which is what `auth-form.tsx:155` puts there for exactly this reason.
+    const form = page.getByTestId('auth-screen-sign-up');
+    await form.getByTestId('auth-email').fill(`gyan-smoke-signup-${stamp}@gyan-smoke.invalid`);
+    await form.getByTestId('auth-password').fill(`Smoke-${stamp}-aaaa!`);
+    await form.getByTestId('auth-submit').click();
 
-    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible({ timeout: 60_000 });
+    // The real wording, and it lives in exactly one place: auth-form.tsx:133.
+    await expect(page.getByText('Almost done. We sent a link to your email.')).toBeVisible({
+      timeout: 60_000,
+    });
   });
 });
 
 test.describe('the whole journey, signed in', () => {
   test('log in, make a note, get a REAL summary, log out', async ({ page }) => {
+    // THE WHOLE TEST NEEDS LONGER THAN THE 180s EVERY OTHER CHECK HERE GETS, and on
+    // 2026-12-31 it did not have it. Claude really writes this summary, so the one assertion
+    // that waits for it is allowed 150s by itself -- and the generous waits before it (logging
+    // in, the consent notice, the note appearing, the Summary tab) add up to more than the
+    // remaining 30s. The run that found this reached a finished note, status Ready, with a real
+    // summary and a Key points heading on the screen, and was then killed by the clock: a pass
+    // reported as a failure, which is the worst of both. Budgeted for the sum of its own waits.
+    test.setTimeout(600_000);
+
     const account = throwaway();
 
     // ---- log in -------------------------------------------------------------------------

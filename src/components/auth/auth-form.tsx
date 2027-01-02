@@ -1,5 +1,5 @@
 import { Link } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { View, type TextInput } from 'react-native';
 
 import { Body } from '@/components/ui/body';
@@ -10,8 +10,15 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { Colors, MinTouchTarget, Spacing } from '@/constants/theme';
+import {
+  checkAccessCode,
+  inviteRequired,
+  MESSAGES as CODE_MESSAGES,
+} from '@/lib/access-codes';
 import { useAuth } from '@/lib/auth';
-import { looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
+import { friendlyGoogleReturn, looksLikeEmail, MIN_PASSWORD_LENGTH } from '@/lib/auth-errors';
+import { authReturn, clearAuthReturn } from '@/lib/auth-return';
+import { rememberAccessCode } from '@/lib/held-code';
 
 type Mode = 'sign-up' | 'log-in';
 
@@ -111,13 +118,92 @@ export function AuthForm({
   // Google's own problems are kept APART from the form's. They belong under the button they
   // are about: shown in the panel, "Signing in with Google is not switched on yet" sits above
   // the Sign up button and reads as a reason that button will not work.
-  const [googleError, setGoogleError] = useState<string>();
+  /**
+   * SAY WHAT GOOGLE SAID, which until 1 January nothing did.
+   *
+   * On the web the page goes to Google and comes back to `/`, and when the sign in failed the
+   * reason is in the address. `_layout.tsx` reads it at the first moment of the page, before
+   * Supabase or the redirect can wipe it; this is where it reaches somebody's eyes. Without it
+   * the whole of the failure was a flash and the same screen again, saying nothing -- which is
+   * what happened to the founder with a code whose email did not match the Google account he
+   * picked.
+   *
+   * IN THE INITIAL VALUE, not in an effect, for the same two reasons as `gateOn` below: there
+   * is nothing to settle, and setting state from an effect is the rule
+   * `react-hooks/set-state-in-effect` exists to stop. It READS rather than takes -- this screen
+   * mounts twice on the way back from Google, once at `/` and again after the redirect, and a
+   * value handed over once goes to whichever mount asked first. `clearAuthReturn` in the two
+   * submit paths below is what eventually forgets it.
+   *
+   * It runs on both screens. Somebody who was signing up lands back on Log in, because that is
+   * where `/` goes, so it has to be said wherever they end up rather than where they started.
+   */
+  const [googleError, setGoogleError] = useState<string | undefined>(() => {
+    const said = authReturn();
+    return said === undefined ? undefined : friendlyGoogleReturn(said);
+  });
   const passwordBox = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // THE CODE BOX, and only on Sign up. Somebody logging in already has an account, so a gate on
+  // the way in would lock out the very people a closed door is not aimed at.
+  //
+  // `gateOn` starts as undefined on Sign up and not as false: "we have not asked yet" and
+  // "sign up is open" are different, and drawing the form as open and then adding a field under
+  // the person's cursor is worse than waiting a moment.
+  //
+  // On Log in it starts as FALSE rather than being set to false by the effect below. Somebody
+  // logging in already has an account, so there is nothing to ask and no state to settle -- and
+  // writing it in the initial value rather than in an effect is also what keeps
+  // react-hooks/set-state-in-effect quiet, which this round did not want to add to.
+  const [gateOn, setGateOn] = useState<boolean | undefined>(
+    mode === 'sign-up' ? undefined : false,
+  );
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string>();
+
+  useEffect(() => {
+    if (mode !== 'sign-up') return;
+    let stillHere = true;
+    // Fails open inside `inviteRequired`. The gate itself is a trigger in the database, so a
+    // screen that guesses wrong cannot let anybody in -- it can only fail to show them the box.
+    void inviteRequired().then((on) => {
+      if (stillHere) setGateOn(on);
+    });
+    return () => {
+      stillHere = false;
+    };
+  }, [mode]);
+
+  /**
+   * Checks the code and holds it for this address.
+   *
+   * Called before sign up rather than after, so a bad code is answered at the box rather than
+   * after a password has been typed. The hold it leaves behind is what the database trigger
+   * looks for when the account is really made -- including through Google, which never comes
+   * back through this form.
+   */
+  async function codeAccepted(): Promise<boolean> {
+    if (gateOn !== true) return true;
+    if (code.trim() === '') {
+      setCodeError(CODE_MESSAGES.wrongCode);
+      return false;
+    }
+    const result = await checkAccessCode(code, email);
+    if (result.ok) {
+      setCodeError(undefined);
+      return true;
+    }
+    setCodeError(result.message);
+    return false;
+  }
 
   async function submit() {
     setFormError(undefined);
     setNotice(undefined);
+    // Forgotten for good: whatever Google said last time is not about this attempt.
+    clearAuthReturn();
     setGoogleError(undefined);
+    setCodeError(undefined);
     const emailProblem = emailFault(email);
     const passwordProblem = passwordFault(password, mode);
     setEmailError(emailProblem);
@@ -125,6 +211,10 @@ export function AuthForm({
     if (emailProblem || passwordProblem) return;
 
     setBusy(true);
+    if (!(await codeAccepted())) {
+      setBusy(false);
+      return;
+    }
     const result = mode === 'sign-up' ? await signUp(email, password) : await signIn(email, password);
     setBusy(false);
 
@@ -138,8 +228,40 @@ export function AuthForm({
   async function withGoogle() {
     setFormError(undefined);
     setNotice(undefined);
+    clearAuthReturn();
     setGoogleError(undefined);
+    setCodeError(undefined);
     setGoogleBusy(true);
+
+    // THE EMAIL BOX IS NOT ASKED FOR ON THIS PATH, AND THAT IS THE FIX.
+    //
+    // It used to be. The code was held against whatever was typed here, and the database then
+    // checked that hold against whichever address Google handed back. Two strings that had to
+    // match, typed and chosen minutes apart by one person who had no reason to think it
+    // mattered -- and `george.k@gmail.com` and `georgek@gmail.com` are one inbox and two
+    // strings. The founder lost an evening to it on 1 January, twice.
+    //
+    // So now the code is only CHECKED here, to catch a typo before a round trip to Google, and
+    // then REMEMBERED. Google makes the account; it comes back locked; the gate screen on the
+    // other side spends the remembered code and lets them in, usually before anybody sees it.
+    // See src/lib/held-code.ts and 20270102100000_born_locked.sql.
+    if (gateOn === true) {
+      if (code.trim() === '') {
+        setCodeError(CODE_MESSAGES.wrongCode);
+        setGoogleBusy(false);
+        return;
+      }
+      const checked = await checkAccessCode(code);
+      if (!checked.ok) {
+        setCodeError(checked.message);
+        setGoogleBusy(false);
+        return;
+      }
+      // Put away BEFORE the page is handed to Google, because after that there is no more code
+      // running here to put anything anywhere.
+      await rememberAccessCode(code);
+    }
+
     const result = await signInWithGoogle();
     // On the web the page is already on its way to Google, so the button stays busy. Letting
     // it go back to normal would show somebody a ready button for the half second before
@@ -182,12 +304,64 @@ export function AuthForm({
         <Body color="textSecondary">Records your conversations and writes them up.</Body>
       </View>
 
-      <PageHeader title={w.title} lead={w.lead} helpId={w.helpId} />
+      {/* ONE help button, and which entry it opens depends on what the screen is showing.
+          Adding a second button for the code box was the obvious move and is the wrong one:
+          help-button.tsx derives its testID and its label from the entry, and two buttons both
+          answering to "Help" is the exact trap that broke tests/09-settings.spec.ts. So the
+          button stays where it is and its contents follow the screen. */}
+      <PageHeader
+        title={w.title}
+        lead={w.lead}
+        helpId={gateOn === true && mode === 'sign-up' ? 'accessCode' : w.helpId}
+      />
 
       {/* Roomier than a default panel: this one holds the whole job of the screen. The blue
           glow stays on the Log in button and is deliberately NOT repeated here -- one glowing
           focal point per screen, which is the rule the Button component already states. */}
       <GlassPanel style={{ gap: Spacing.three, padding: Spacing.four }}>
+        {/* THE ACCESS CODE, in its own block above the email box, which is where Sleek put it
+            and the reason is sound: it is the field that decides whether the rest of the form
+            is any use. It is drawn only while sign up is closed, and because it is a block of
+            its own rather than woven between the other fields, taking it away leaves the form
+            correctly spaced with no gap where it was.
+
+            `gateOn === true` and not a truthiness check: undefined means "not asked yet", and
+            adding a field under somebody's cursor a moment after the form appeared is worse
+            than the short wait. */}
+        {gateOn === true ? (
+          <View style={{ gap: Spacing.one }}>
+            <TextField
+              testID="auth-access-code"
+              label="Access code"
+              value={code}
+              onChangeText={(value) => {
+                setCode(value);
+                if (codeError) setCodeError(undefined);
+              }}
+              error={codeError}
+              // The hint is replaced by the error rather than sitting under it, so the panel
+              // never grows by a line at the moment somebody is told they got it wrong.
+              hint={codeError ? undefined : 'Gyan is invite-only while we are testing.'}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoComplete="off"
+              placeholder="GYAN-XXXXXXXXXX"
+              // Monospaced, because a code is read off a screen or a card and typed by hand,
+              // and the letters that get confused are the ones a proportional face hides.
+              // The alphabet has no O, I, L, 0 or 1 in it for the same reason.
+              mono
+            />
+            <Link
+              testID="auth-waitlist-link"
+              href="/waitlist"
+              accessibilityRole="link"
+              style={{ minHeight: MinTouchTarget, justifyContent: 'center' }}>
+              <Body small color="link">
+                No code? Join the waitlist
+              </Body>
+            </Link>
+          </View>
+        ) : null}
         <TextField
           testID="auth-email"
           label="Email"
@@ -280,6 +454,16 @@ export function AuthForm({
           </Body>
           <View style={{ flex: 1, height: 1, backgroundColor: Colors.glassBorder }} />
         </View>
+        {/* "Pick the Google account for the email address above" STOOD HERE and is gone.
+            It was true for one day. The code no longer goes against a typed address, so there
+            is no longer a pair that has to match, and telling somebody to match two things that
+            do not have to match is worse than saying nothing. What replaces it says the one
+            thing that IS still true on this path: the email box is not needed. */}
+        {gateOn === true && mode === 'sign-up' ? (
+          <Body testID="auth-google-match" small color="textSecondary">
+            Your code works with Google too. You do not need to fill in the boxes above.
+          </Body>
+        ) : null}
         <Button
           testID="auth-google"
           label="Continue with Google"

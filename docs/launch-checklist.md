@@ -395,3 +395,125 @@ because they need your card and your dashboards.
   curiosity any more; it is the normal condition of the web, and it is exactly what
   `supabase/functions/_shared/untrusted.ts` exists to insist on: text fetched from outside is
   data, never an instruction.
+
+---
+
+## Addendum, 2027-01-02: shipping the access-code gate to production
+
+Everything in prompts 23.5 to 24.5 — access codes, free-plan grants, the waitlist, the locked
+account and the code screen — has been built and run end to end **on the test project only**. This
+section is what production needs that nothing above covers.
+
+**Two of these are gaps in the checklist above, not new work.** Nothing in Part 2 mentions Google
+sign-in at all, and nothing mentions the access-code gate. Both are listed here so a production
+launch cannot quietly skip them.
+
+### Order matters, and this is the order
+
+The database first, then the server functions, then the website. Each one can work without the one
+after it; none works without the one before it. A website that asks for a code before the database
+knows what a code is shows an error to every visitor.
+
+| # | Step | Why here |
+|---|---|---|
+| 1 | Back up the live database and **write down the time** | There is no undo for a database change. See "Check the backup" in the runbook |
+| 2 | `node scripts/db-push.js prod --check` | Shows what would go. Changes nothing. **Read the Target line** |
+| 3 | `GYAN_I_MEAN_PRODUCTION=1 node scripts/db-push.js prod --go` | The seven new migration files |
+| 4 | Deploy the changed server functions | They call functions that did not exist before step 3 |
+| 5 | The Google Client ID and Secret, on the **live** project | Sign-in is broken without it, in a way that says nothing |
+| 6 | Make a production reviewer code | The store notes quote one; the test one does not exist here |
+| 7 | Decide whether sign-up is open or closed on the live site | It is a row, not a release |
+| 8 | Build and deploy the website, runbook stages 1 to 3 | Last, because it is the only part with a thirty-second rollback |
+
+### Step 3 — the seven migration files
+
+```
+20261223100000_backing_up_the_recordings.sql
+20261231200000_the_backup_could_never_be_called.sql
+20261231220000_access_codes_and_grants.sql
+20270101120000_admin_list_grants_email_type.sql
+20270101140000_a_code_cannot_be_born_expired.sql
+20270102100000_born_locked.sql
+20270102120000_removed_from_a_team_is_not_locked_out.sql
+```
+
+**`db-push.js prod --go` needs two things that are deliberately not in `.env.local`:**
+`SUPABASE_ACCESS_TOKEN` (from https://supabase.com/dashboard/account/tokens) and
+`SUPABASE_DB_PASSWORD` (the **live** project's database password). Put them in for the push and
+take them out afterwards, or pass them on the one command.
+
+**The two that will be on everybody's mind.** `20270102100000_born_locked` adds
+`accounts.admitted_at` and backfills it in the same statement, so **every account that already
+exists on the live project is admitted and nobody is locked out by the push**. That is the first
+thing `npm run check:db` proves (section 43q). `20270102120000` is the one-column fix that stops a
+removed team member being locked out; without it, taking anybody off a team on the live site locks
+them out of Gyan.
+
+### Step 4 — the server functions
+
+Four changed on this branch: **`access-code`, `grants`, `backup-files`** and the shared code they
+all use, so everything that imports `_shared` is safest redeployed.
+
+**Name the project on the command.** `supabase functions deploy` goes wherever the CLI is linked,
+invisibly — the same hazard `db-push.js` exists to remove for the database, and there is no
+equivalent wrapper for functions. The explicit form is the safe one:
+
+```
+npx supabase functions deploy access-code --project-ref <LIVE-REF>
+npx supabase functions deploy grants      --project-ref <LIVE-REF>
+npx supabase functions deploy backup-files --project-ref <LIVE-REF>
+```
+
+The live ref is `GYAN_SUPABASE_REF_PROD` in `.env.local`. **Read it back from the output** rather
+than trusting the command you typed.
+
+### Step 5 — Google sign-in on the live project
+
+This is not in Part 2 and it cost an evening on the test project on 2027-01-02.
+
+The live Supabase project has **its own** Authentication → Providers → Google settings, with its
+own Client ID and Client Secret. Fixing the test project does not touch it.
+
+- **If both projects use the same Google OAuth client, ADD a second secret in Google Cloud rather
+  than replacing the first.** Replacing it breaks whichever project you did not update.
+- The live project's callback — `https://<LIVE-REF>.supabase.co/auth/v1/callback` — must be in that
+  client's **Authorised redirect URIs**, character for character.
+- **The failure mode gives you nothing.** Sign-in flashes and returns with no message. Press F12,
+  open the Console, and read the `[gyan] Google sent you back with:` line.
+  `docs/runbook.md` → "When Continue with Google does not sign anybody in" decodes it.
+  `Unable to exchange external code` means the Client Secret does not match.
+
+### Step 6 — a production reviewer code
+
+`GYAN_REVIEWER_CODE_PROD` in `.env.local` is **empty**. `docs/store/submission-notes.md` tells App
+Store and Play reviewers a code that "does not expire and can be used more than once", and a code
+made on the test project **does not exist on the live one** — which that file names as the single
+most likely way to hand a reviewer a code that does not work.
+
+Make it on the live admin screen with the settings in "Making the reviewer code", and **leave the
+Expires box empty**. On 2027-01-02 the test reviewer code was found to expire in ten days while
+three sentences promised reviewers it never would.
+
+### Step 7 — open or closed, on the live site
+
+`public.security_settings`, row `invite_required`. It is a row, not a release: flipping it needs no
+build and no store review. `docs/runbook.md` → "Opening and closing sign-up" has the SQL.
+
+**Decide it deliberately.** With it **on**, nobody reaches Gyan without a code, and every person
+who tries leaves a locked account behind that you can see on the admin screen. With it **off**,
+anybody can sign up. A new production project has whatever the migration's default is — check it,
+do not assume it.
+
+### What is still only proved on the test project
+
+Said plainly, because it is the honest state of this release:
+
+- The gate, the codes, the grants, the waitlist and the code screen have **never run against the
+  live database**. They are proved by 479 checks on a throwaway Postgres built from these exact
+  migration files, 3,789 unit tests, and the founder working the whole of
+  `docs/testing/prompt-24-5.md` against the test project.
+- `npm run e2e:live` exists and signs up a real throwaway account against production, spending real
+  money at Claude. It is a deliberate act, not part of a deploy.
+- **Nothing in this repository connects GitHub to the live website.** Merging a pull request
+  changes the live site not at all. The website is rebuilt and re-pointed by hand, runbook stages
+  1 to 3, and `npm run check:deployed` is what tells you what is actually out there.
