@@ -196,6 +196,16 @@ bottom of the admin screen until it does.
 
 ## Part D — a grant changes the limits, and ending one keeps everything (10 minutes, steps 15 to 21)
 
+> **The ordinary account has to be one you OWN, not one you joined.** A grant code changes a whole
+> workspace's plan, so only the owner of that workspace can apply one. If the email you pick has
+> accepted a team invite at some point, it no longer owns a workspace — accepting an invite gives
+> up your own and moves you onto theirs — and Plan and billing will tell you so instead of taking
+> the code. Your code is not spent when that happens; Gyan stops before it even reads it.
+>
+> On the test project, the solo test account owns its own workspace and the teammate test account
+> is a member of the owner test account's team. Use the first one for this Part. (This caught the
+> founder on 2027-01-01.)
+
 15. On your ordinary account, open Settings → Plan and billing. **Note the number in the meter** —
     it will say something like "2 of 5".
 16. On the admin screen, make a code with **What the code does** set to *"An existing account gets

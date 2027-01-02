@@ -689,6 +689,55 @@ has been put back that was deliberately removed -- see `docs/decisions.md` for t
 
 ---
 
+## When somebody cannot use Gyan and has no idea why
+
+The screen says **"One last step — enter your access code"** to somebody who has never been sent a
+code and was using Gyan perfectly well yesterday.
+
+**What it means.** Their workspace is locked: `public.accounts.admitted_at` is null. Nothing else
+locks an account, and **the invite-only switch makes no difference** — `private.is_admitted` and
+`public.am_admitted` read that one column and never look at `security_settings`. That is deliberate
+(switching the gate off must not admit a queue of strangers in one go) but it means a locked account
+stays locked whatever the switch says.
+
+**Who it has happened to.** One cause is known and was fixed on 2027-01-01:
+
+| Cause | Fixed by | Still possible? |
+|---|---|---|
+| **You took them off your team.** `remove_member` hands the removed person a fresh workspace so they are not left belonging to nothing, and until `20270102120000` that workspace came out locked. | `20270102120000_removed_from_a_team_is_not_locked_out.sql` | No, once that migration is pushed |
+| They signed up while sign-up was closed and never used a code. | nothing to fix; this is the gate working | Yes, by design |
+
+**Check which it is:**
+
+```sql
+-- Locked workspaces, and who owns each one.
+select u.email, a.id, a.created_at, a.admitted_at
+from public.accounts a
+join auth.users u on u.id = a.owner_id
+where a.admitted_at is null;
+```
+
+The admin screen shows the same thing, in the **Waiting for a code** panel.
+
+**To let somebody in**, the ordinary way is to send them an access code, which they type on that
+screen. To do it by hand:
+
+```sql
+-- Admit one workspace. Put the owner's address in.
+update public.accounts set admitted_at = now()
+where owner_id = (select id from auth.users where email = 'them@example.com')
+  and admitted_at is null;
+```
+
+**Do not admit every locked account at once** to clear a backlog. With sign-up closed, that list is
+everybody who arrived without a code, which is exactly who the gate was there to stop.
+
+**What it looks like from their side**, so it is recognisable in a support message: they can sign
+in, the app opens, and then it asks for a code instead of showing Home. They are not locked out of
+their *login* and nothing of theirs is gone.
+
+---
+
 ## Opening and closing sign-up
 
 Sign-up is closed by one row, in one table, **per project**. There is no code change and no new

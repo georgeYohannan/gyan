@@ -6292,3 +6292,123 @@ begin
   end if;
 end $$;
 reset role;
+
+-- ---------------------------------------------------------------------------
+-- 43t. Being taken off a team does not lock anybody out of Gyan.
+-- ---------------------------------------------------------------------------
+-- THE CHECK THAT WAS MISSING, AND THE BUG IT WOULD HAVE CAUGHT. 20270102100000 added
+-- accounts.admitted_at and was careful about the two places an account is born -- the backfill
+-- and handle_new_user. It missed the third: public.remove_member also makes an account, for the
+-- person being taken off a team, so they are not left belonging to nothing. That insert named
+-- owner_id and plan_id and nothing else, so admitted_at came out null and somebody who had been
+-- using Gyan on a team all week was removed from it and met "One last step -- enter your access
+-- code", holding no code and with nobody to ask. 20270102120000 fixes it.
+--
+-- The gate is switched OFF for the whole of this section, on purpose. The lockout had nothing to
+-- do with invite-only: is_admitted and am_admitted read admitted_at alone and never look at
+-- security_settings, so this happened whether the gate was on or off. A check that only ran with
+-- the gate on would have called this an invite-only quirk.
+--
+-- Every step is the real function: claim_invite makes the invite, accept_invite joins the team
+-- (which is what deletes the joiner's own workspace), remove_member takes them off again.
+\echo '--- 43t. somebody removed from a team can still use gyan ---'
+do $$
+declare
+  boss uuid := gen_random_uuid();
+  mate uuid := gen_random_uuid();
+  boss_acct uuid;
+  mate_own uuid;
+  pro_plan uuid;
+  tok text;
+  fresh uuid;
+  still_mine integer;
+  refused boolean;
+  why text;
+begin
+  update public.security_settings set switched_on = false where kind = 'invite_required';
+
+  insert into auth.users (id, email) values (boss, 'boss-43t@example.com');
+  insert into auth.users (id, email) values (mate, 'mate-43t@example.com');
+
+  select id into boss_acct from public.accounts where owner_id = boss;
+  select id into mate_own  from public.accounts where owner_id = mate;
+
+  -- Free has one seat, so the boss needs a plan with room for somebody else.
+  select p.id into pro_plan from public.plans p where p.name = 'Pro';
+  update public.accounts set plan_id = pro_plan where id = boss_acct;
+
+  -- The real invite. claim_invite is the server-only function the team edge function calls.
+  select c.invite_token into tok from public.claim_invite(boss, 'mate-43t@example.com') c;
+
+  -- The real join. This is what deletes mate's own empty workspace and makes them a member.
+  perform set_config('request.jwt.claim.sub', mate::text, true);
+  set local role authenticated;
+  perform public.accept_invite(tok);
+  reset role;
+
+  if exists (select 1 from public.accounts where id = mate_own) then
+    raise notice 'FAIL: accept_invite left the joiner their own workspace, so this check proves nothing';
+    return;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', mate::text, true);
+  set local role authenticated;
+  if not public.am_admitted() then
+    raise notice 'FAIL: the team member could not use gyan even before being removed';
+    reset role;
+    return;
+  end if;
+  reset role;
+
+  -- The real removal.
+  perform set_config('request.jwt.claim.sub', boss::text, true);
+  set local role authenticated;
+  select r.new_account_id into fresh from public.remove_member(mate) r;
+  reset role;
+
+  if fresh is null then
+    raise notice 'FAIL: remove_member gave the removed person no workspace at all';
+    return;
+  end if;
+  raise notice 'PASS: a removed team member is handed a fresh workspace';
+
+  -- THE CHECK. Before 20270102120000 this said null and the next three said FAIL.
+  if (select a.admitted_at is not null from public.accounts a where a.id = fresh) then
+    raise notice 'PASS: and that workspace is admitted, not locked';
+  else
+    raise notice 'FAIL: the fresh workspace is LOCKED -- removing somebody from a team locks them out of gyan';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', mate::text, true);
+  set local role authenticated;
+  if public.am_admitted() then
+    raise notice 'PASS: so they never see the code screen';
+  else
+    raise notice 'FAIL: they are staring at a code box for a code nobody sent them';
+  end if;
+  reset role;
+
+  -- Not just the screen: the doors themselves. assert_under_limit is the one function all
+  -- fourteen creation doors in Gyan go through, so this is every one of them at once.
+  refused := false; why := '';
+  begin
+    perform private.assert_under_limit(fresh);
+  exception when others then
+    refused := true; why := sqlerrm;
+  end;
+  if not refused then
+    raise notice 'PASS: and they can make a note, on every door at once';
+  else
+    raise notice 'FAIL: they cannot make a note: %', why;
+  end if;
+
+  -- The flip side, worth one line: the boss keeps the notes, which is the founder's decision and
+  -- has nothing to do with admission. If this ever changes, somebody has deleted data.
+  select count(*) into still_mine from public.account_members am where am.account_id = boss_acct;
+  if still_mine = 1 then
+    raise notice 'PASS: and the boss is alone on the team again';
+  else
+    raise notice 'FAIL: the team has % people on it, expected 1', still_mine;
+  end if;
+end $$;
+reset role; reset request.jwt.claim.sub;

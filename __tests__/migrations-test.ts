@@ -2270,3 +2270,59 @@ describe('born locked migration', () => {
     expect(pinned.length).toBeGreaterThanOrEqual(definers.length);
   });
 });
+
+describe('removed from a team is not locked out', () => {
+  const file = fs.readFileSync(
+    path.join(dir, '20270102120000_removed_from_a_team_is_not_locked_out.sql'),
+    'utf8',
+  );
+
+  test('the fresh workspace is given an admitted_at at all', () => {
+    // The whole bug was a three-column insert where a four-column one was needed. scripts/db-check
+    // 43t proves the behaviour by removing somebody from a real team; this is the cheap guard that
+    // runs in npm run check and would notice the column going missing again.
+    expect(file).toContain('insert into public.accounts (owner_id, plan_id, admitted_at)');
+  });
+
+  test('it INHERITS admission rather than always granting it', () => {
+    // "Always admitted" would have passed 43t just as well, and would have turned remove_member
+    // into a way out of a locked account: a locked owner removes somebody and hands them an
+    // admitted workspace of their own. Inheriting says what is meant -- they could use Gyan a
+    // moment ago, so they still can -- and says nothing more.
+    expect(file).toContain('private.is_admitted(my_account)');
+  });
+
+  test('nothing else about remove_member changed', () => {
+    // A create-or-replace of a whole function is a chance to change more than was intended. Every
+    // refusal the November version made must still be in this one.
+    for (const refusal of [
+      'not_signed_in',
+      'not_owner',
+      'cannot_remove_yourself',
+      'not_a_member',
+      'cannot_remove_owner',
+      'no_free_plan',
+    ]) {
+      expect(file).toContain(refusal);
+    }
+    // And it still hands them a workspace rather than leaving them with none.
+    expect(file).toContain("values (fresh_account, p_user_id, 'owner')");
+    // THE NOTES STAY. Nothing in this file may touch the meetings table.
+    expect(file).not.toContain('meetings');
+  });
+
+  test('the file says for itself who may call it', () => {
+    // NOT because it has to. create or replace keeps the privileges a function already had, so
+    // these two lines change nothing -- I claimed otherwise about a different grant earlier on
+    // 2027-01-01 and was wrong. They are house style: every migration that defines a function
+    // states who may call it, so nobody has to read four files backwards to find out.
+    expect(file).toContain('revoke execute on function public.remove_member(uuid) from public, anon');
+    expect(file).toContain('grant execute on function public.remove_member(uuid) to authenticated');
+  });
+
+  test('search_path is pinned on every security definer function', () => {
+    const definers = file.match(/security definer/g) ?? [];
+    const pinned = file.match(/set search_path = ''/g) ?? [];
+    expect(pinned.length).toBeGreaterThanOrEqual(definers.length);
+  });
+});

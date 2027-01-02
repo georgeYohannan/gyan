@@ -19,7 +19,16 @@ export const MESSAGES = {
   tooMany: 'That is a lot of tries. Wait an hour and try again.',
   badEmail: 'That does not look like an email address. Check it and try again.',
   problem: 'Something went wrong at our end. Try again in a moment.',
-  notOwner: 'Only the account owner can use a code.',
+  // WHO SEES THIS, AND WHY THE OLD WORDING WAS NO HELP. Only somebody sitting on another
+  // person's team can ever read this line -- a workspace of one is always its own owner, so
+  // the check cannot fire for them. It said "Only the account owner can use a code", which
+  // invited the reader to wonder who owns their code. Nobody owns a code. What they are being
+  // told is that the workspace they are on is not theirs to change, and the fix is to ask the
+  // person whose workspace it is. The founder read the old line on 2027-01-01 and asked
+  // exactly that question, which is how it came to be rewritten.
+  notOwner:
+    'You are on somebody else\'s team, so this is not your workspace to change. Ask whoever '
+    + 'owns it to use the code.',
 } as const;
 
 /**

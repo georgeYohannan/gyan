@@ -1841,3 +1841,25 @@ screen, and none of it applies once `invite_required` is off.
 `MESSAGES.wrongEmailForCode` was written for the exact failure above, on the day the failure was
 designed in, and was **defined and referenced nowhere**. It could never have reached anybody. A
 message with no caller is not a message. If one is added, something must use it the same day.
+
+## 2027-01-02 — A workspace handed over by `remove_member` inherits admission, it is not simply granted
+
+When the owner takes somebody off a team, `remove_member` hands that person a fresh Free workspace,
+so they are not left belonging to nothing. Since `admitted_at` exists, that insert has to say
+something about it, and there were two ways to say it.
+
+**Chosen: inherit it from the account being left.** They could use Gyan a moment ago, so they still
+can — and nothing more than that is claimed.
+
+**Rejected: always admit the fresh workspace.** It is one word shorter, it passes exactly the same
+check, and it quietly turns `remove_member` into a way out of a locked account: a locked owner
+removes somebody and hands them an admitted workspace of their own. Whether that state is reachable
+today is beside the point. Inheriting makes the question not worth asking.
+
+**Also settled here: a locked account stays locked when the invite-only switch goes off.**
+`private.is_admitted` and `public.am_admitted` read `accounts.admitted_at` and never look at
+`security_settings`. Reading the switch would mean that closing sign-up for a week and then opening
+it admits everybody who piled up at the door in that week, in one go, with nobody having decided to
+let any of them in. The cost of keeping them separate is that a locked account is locked whatever
+the switch says — which is how one missing column in `remove_member` locked people out even with
+the gate off.

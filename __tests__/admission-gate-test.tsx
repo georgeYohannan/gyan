@@ -25,13 +25,12 @@ jest.mock('@/lib/auth', () => ({
 const mockAmAdmitted = jest.fn();
 const mockAdmitWithCode = jest.fn();
 
+// THE REAL MESSAGES, not a copy of them. This mock used to spell the four sentences out again,
+// which meant the test went on passing while the screen said something else -- and on 2027-01-01
+// one of them was rewritten and this copy was the only thing still holding the old words. Only
+// the two functions are stood in for; the wording comes from the file under test.
 jest.mock('@/lib/access-codes', () => ({
-  MESSAGES: {
-    wrongCode: 'That code did not work. Check it and try again.',
-    tooMany: 'That is a lot of tries. Wait an hour and try again.',
-    problem: 'Something went wrong at our end. Try again in a moment.',
-    notOwner: 'Only the account owner can use a code.',
-  },
+  MESSAGES: jest.requireActual('@/lib/access-codes').MESSAGES,
   amAdmitted: (...args: unknown[]) => mockAmAdmitted(...args),
   admitWithCode: (...args: unknown[]) => mockAdmitWithCode(...args),
 }));
